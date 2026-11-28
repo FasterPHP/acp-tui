@@ -108,7 +108,7 @@ describe("activity bar linger (task 6.2)", () => {
     // The muted look, read from the screen: the glyph and the title in bright black.
     await run.session.flush();
     const now = activity(run.session);
-    expect(now?.text).toBe("  ✓ edit Edit src/Pool.php");
+    expect(now?.text).toBe("  ✓ Edit src/Pool.php");
     const abs = run.session.term.buffer.active.baseY + now!.y;
     for (const x of [2, 4]) {
       const cell = run.session.cell(abs, x)!;
@@ -122,7 +122,7 @@ describe("activity bar linger (task 6.2)", () => {
     session = run.session;
     await sendPrompt(run.session, "go");
     // The last call's finished line is the first time `Edit src/Pool.php` shows with a ✓.
-    await run.session.waitFor((p) => activity(p)?.text === "  ✓ edit Edit src/Pool.php", 5000);
+    await run.session.waitFor((p) => activity(p)?.text === "  ✓ Edit src/Pool.php", 5000);
     const ended = performance.now();
     const top = boxTop(run.session);
     await run.session.waitFor((p) => bare(activity(p)), 3000);
