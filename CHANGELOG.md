@@ -8,6 +8,16 @@ No harness is enabled by default any more: you name yours when you install (see 
 
 - A fresh install enables no harness. The default configuration has every harness, `auggie` included, as a commented example and no `default_agent_server`, and acp-tui with no configuration file reads it so: plain `acp-tui` stops and says how to enable one instead of starting Auggie. Install with `bun run install-cli --harness <name>` (`auggie`, `claude`, `codex`, `opencode`, `agy` and the other examples), or uncomment the harness's entry under `agent_servers` in your file (`acp-tui config --path` prints where it is). An existing configuration file is unaffected: it is yours and is never rewritten.
 
+### Activity line and status row
+
+- The activity line shows `running` and the running turn's run time at its right (`running 7s`, `running 4m 35s`, the time in `muted`), from the prompt until the turn ends, beside the running call, the plan, `awaiting permission` or the lingering finished call, and alone when nothing else is shown. Its left names the tool call's kind before its title (`read src/foo.ts`), and so does the finished call the line lingers on (`✓ read src/foo.ts`). It replaces the turn's count there; the gap lines and the turn-end line still carry the counts.
+- The status row's `turn-state` module shows nothing while a turn runs (the word is on the activity line). A custom format still gets `running` in `{state}` and the run time in `{elapsed}`, so `"format": "{state} {elapsed}"` puts both back.
+- Elapsed times are written with a space between the units: `4m 35s`, `2h 03m`.
+
+### Keys
+
+- `super+c` copies, `super+v` pastes, `super+a` selects all in the prompt box and `super+x` cuts, beside the Ctrl keys, in a terminal that reports Cmd under the kitty keyboard protocol (Ghostty, kitty). PhpStorm and Zed keep Cmd+C, Cmd+V, Cmd+A and Cmd+X for themselves; key help and the guide name the routes there (Ctrl+C or releasing a drag, Alt+V, Ctrl+A, Ctrl+X).
+
 ### Other changes
 
 - `bun run install-cli --harness <name>[,<name>...] [--default <name>]` writes a new configuration with those harnesses in effect and the default chosen; without `--harness` the new file enables none, and the install says how to enable one. An existing file is kept, with a warning saying what to add to it.
@@ -15,6 +25,8 @@ No harness is enabled by default any more: you name yours when you install (see 
 - The Gemini CLI example is replaced by Antigravity CLI (`agy acp`), with its install and login hints.
 - The `auggie-v2` example is removed: the `auggie` entry runs Auggie 1.x, now the default. An `auggie-v2` entry you wrote yourself still works.
 - The messages for no harness enabled, several harnesses and no default, and a new file without `--harness` are laid out in short blocks, and name the harnesses most people use first (`claude`, `codex`, `opencode`, `auggie`).
+- `selection.copy_on_release` now also copies a mouse selection in the prompt box when the drag is released, with the same toast as Ctrl+C. The selection stays, so typing replaces it as before; a selection made with the keys (Shift+arrows, Ctrl+A) never copies itself.
+- A project file can no longer set `selection.copy_on_release`, so a cloned repository cannot make a drag write the clipboard.
 
 ## 0.4.0
 
