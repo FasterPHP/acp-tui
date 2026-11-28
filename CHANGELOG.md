@@ -27,6 +27,8 @@ No harness is enabled by default any more: you name yours when you install (see 
 - The messages for no harness enabled, several harnesses and no default, and a new file without `--harness` are laid out in short blocks, and name the harnesses most people use first (`claude`, `codex`, `opencode`, `auggie`).
 - `selection.copy_on_release` now also copies a mouse selection in the prompt box when the drag is released, with the same toast as Ctrl+C. The selection stays, so typing replaces it as before; a selection made with the keys (Shift+arrows, Ctrl+A) never copies itself.
 - A project file can no longer set `selection.copy_on_release`, so a cloned repository cannot make a drag write the clipboard.
+- Ctrl+O pressed again puts back what it opened: in `focus` the latest call's line closes with the call, instead of staying open. A newer call started between the presses takes over, and a line you opened yourself stays open.
+- Switching the density (`v`, the palette or the `density` setting) returns every tool call, thought and line to the new density's default, so the calls and lines you opened or closed by hand follow the switch too.
 
 ## 0.4.0
 

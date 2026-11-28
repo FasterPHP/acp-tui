@@ -13,7 +13,7 @@ import { TASK_MESSAGES } from "fake-agent";
 import { currentHit, findBar, openAndType } from "../find/find-helpers.ts";
 import { configHome } from "../pty/config-home.ts";
 import type { PtySession } from "../pty/harness.ts";
-import { INTERRUPT_ARMED, READY, withoutBar } from "../pty/regions.ts";
+import { INTERRUPT_ARMED, READY, statusRow, withoutBar } from "../pty/regions.ts";
 import { localEnv, osc52Payloads } from "../selection/pty.ts";
 import { WINDOWS } from "../windows.ts";
 import { sendPrompt, settle, startCli, type CliRun } from "./cli.ts";
@@ -209,6 +209,48 @@ describe("densities (spec Turn totals in the turn-end line: `focus`, `compact` a
       expect(rowsOf(s)[y]).toBe(`  ${T1.done}`);
     }
   }, 60000);
+});
+
+describe("Ctrl+O puts back what it opened, and a switch resets every entry (expand-and-density)", () => {
+  test("Ctrl+O twice in focus: the last line opens with its call expanded, then the screen is as it was", async () => {
+    const s = await turn1({ rows: 50 });
+    const focus = rowsOf(s).slice(0, rowOf(s, END_LINE) + 1);
+    await press(s, "Ctrl+O");
+    await s.waitFor((p) => rowsOf(p).some((r) => r.includes(TOOLS["tm-6"].title)), 5000);
+    expect(rowsOf(s).filter((r) => /^ {2}▾ /.test(r))).toEqual(["  ▾ 1 tool call"]);
+    await press(s, "Ctrl+O");
+    await s.waitFor((p) => !rowsOf(p).some((r) => r.includes(TOOLS["tm-6"].title)), 5000);
+    expect(rowsOf(s).slice(0, rowOf(s, END_LINE) + 1)).toEqual(focus);
+  }, 60000);
+
+  test("Ctrl+O twice at 63x21 (PhpStorm's pane), the conversation overflowing: the rows as before, still following", async () => {
+    const s = await turn1({ cols: 63, rows: 21 });
+    const before = rowsOf(s);
+    expect(statusRow(s)).not.toMatch(/scrolled/);
+    await press(s, "Ctrl+O");
+    await s.waitFor((p) => rowsOf(p).some((r) => r.includes(TOOLS["tm-6"].title)), 5000);
+    await press(s, "Ctrl+O");
+    await s.waitFor((p) => !rowsOf(p).some((r) => r.includes(TOOLS["tm-6"].title)), 5000);
+    await settle(s, 100);
+    expect(rowsOf(s).slice(0, rowsOf(s).findIndex((r) => r.startsWith("╭")))).toEqual(before.slice(0, before.findIndex((r) => r.startsWith("╭"))));
+    expect(statusRow(s)).not.toMatch(/scrolled/);
+  }, 60000);
+
+  test("lines opened by a click and by Ctrl+O are closed again by v through compact and verbose back to focus", async () => {
+    const s = await turn1({ rows: 70 });
+    const focus = rowsOf(s).slice(0, rowOf(s, END_LINE) + 1);
+    const middle = rowOf(s, /^ {2}▸ 3 tool calls \(1 failed\)$/);
+    s.mouseClick(10, middle);
+    await s.waitFor((p) => rowsOf(p)[middle]?.startsWith("  ▾ ") === true, 5000);
+    await press(s, "Ctrl+O");
+    await s.waitFor((p) => rowsOf(p).filter((r) => /^ {2}▾ /.test(r)).length === 2, 5000);
+    await press(s, "Tab");
+    await density(s, "compact");
+    await density(s, "verbose");
+    await density(s, "focus");
+    expect(rowsOf(s).filter((r) => /^ {2}▾ /.test(r))).toEqual([]);
+    expect(rowsOf(s).slice(0, rowOf(s, END_LINE) + 1)).toEqual(focus);
+  }, 90000);
 });
 
 describe("turn 2 (spec Turn totals: `interrupted`; tui-layout Activity line run time)", () => {
