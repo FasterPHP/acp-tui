@@ -12,7 +12,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { SELECTION_HELP } from "../../src/selection/help.ts";
 import { startPty, type OscColours, type PtySession } from "../pty/harness.ts";
-import { promptBox, promptText, READY, statusRow } from "../pty/regions.ts";
+import { promptBox, promptText, READY, RUNNING, statusRow } from "../pty/regions.ts";
 import { startCli, tempDir } from "../keys/cli-pty.ts";
 import { boxRows, inner, rowOf, startChrome, type ChromeRun } from "./cli.ts";
 import { HOSTILE_OSC52, PALETTE_AGENT_REFUSAL } from "./palette-agent.ts";
@@ -156,7 +156,7 @@ describe("every action in the palette (task 6.2)", () => {
     const run = start({ scenario: "slow-turn", delayScale: 1 });
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "go" }, "Enter");
-    await run.s.waitFor(() => statusRow(run.s).includes("running"), 5000);
+    await run.s.waitFor(() => RUNNING.test(run.s.screenText().join("\n")), 5000);
     run.s.sendKeys("Ctrl+P");
     await run.s.waitFor(/Commands \d+/, 3000);
     run.s.sendKeys({ text: "interrupt the" });
@@ -849,7 +849,7 @@ describe("Cut, Undo and Redo as palette entries (day-two-feedback task 12.3)", (
       run.s.sendKeys("Ctrl+P");
       await run.s.waitFor(/Commands \d+/, 3000);
       const all = await allRows(run.s, "Commands");
-      expect(all).toContainEqual(expect.stringMatching(/^Cut the selection +ctrl\+x$/));
+      expect(all).toContainEqual(expect.stringMatching(/^Cut the selection +ctrl\+x super\+x$/));
       expect(all).toContainEqual(expect.stringMatching(/^Undo the last edit +ctrl\+z super\+z$/));
       expect(all).toContainEqual(expect.stringMatching(/^Redo the edit +ctrl\+y ctrl\+shift\+z shift\+super\+z$/));
       run.s.sendKeys("Esc");

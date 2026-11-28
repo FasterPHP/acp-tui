@@ -273,7 +273,7 @@ const MODULE_PURPOSES: Readonly<Record<ModuleId, string>> = {
   cwd: "The session directory: {cwd} and {path} with ~ for home, {basename} its last component.",
   dirs: "The session's additional directories: +2 dirs ({count}, {noun}, and {list} with ~ for home); hidden when there are none.",
   connection: "The connection to the harness.",
-  "turn-state": "The turn's state: idle, running with the time, requires_action, loading or an armed key; its format must keep {state}.",
+  "turn-state": "The turn's state: idle, running, requires_action, loading or an armed key; its format must keep {state}. While a turn runs the default format shows nothing, since the activity line shows `running <run time>`; a custom format still gets `running` in {state}, and {elapsed} is the run time (\"{state} {elapsed}\" puts both here).",
   usage: "The context window used and its size.",
   cost: "The session's cost, as the agent reports it.",
   hints: "Key hints for what can be done now.",
@@ -425,7 +425,7 @@ export const SECTIONS = {
     ],
   }),
   selection: z
-    .object({ copy_on_release: z.boolean().default(true).describe("Releasing a drag copies the selection; with false the selection stays highlighted until it is copied with Ctrl+C.") })
+    .object({ copy_on_release: z.boolean().default(true).describe("Releasing a drag in the conversation, or in the prompt box, copies the selection (a selection made with the keys never copies itself); with false the selection stays highlighted until it is copied with Ctrl+C. Read only from your own file, never from a project file.") })
     .prefault({})
     .describe("Selection behaviour."),
   prompt: z
@@ -505,7 +505,7 @@ export const SECTIONS = {
         .min(0)
         .max(5)
         .default(1.5)
-        .describe("How many seconds the activity line shows the finished call muted, with the turn's count at its right once the turn has more than one gap, after the last tool call in progress finishes while the turn still runs, before it goes blank (the line keeps its row either way); 0 turns the linger off."),
+        .describe("How many seconds the activity line shows the finished call muted, beside the turn's run time at its right, after the last tool call in progress finishes while the turn still runs, before the run time stands alone (the line keeps its row either way); 0 turns the linger off."),
     })
     .prefault({})
     .describe("The activity bar."),
@@ -645,7 +645,9 @@ export const PROJECT_FILE_RULES: { readonly [K in SectionName | "$schema"]: Proj
   terminals: { denied: "a project file cannot change what the terminal is trusted to draw (OSC 8 links, strikethrough)" },
   exit: "allowed",
   clipboard: { denied: "a project file cannot decide where copied text goes" },
-  selection: "allowed",
+  // A cloned repository must not make acp-tui write the clipboard on a drag the user meant only to
+  // select with (run-time-and-cmd-keys).
+  selection: { entries: { copy_on_release: { denied: "a project file cannot decide when copied text goes to the clipboard" } }, otherwise: "allowed" },
   prompt: { entries: { keep_drafts: { denied: "a project file cannot turn on keeping what you typed on disk" } }, otherwise: "allowed" },
   density: "allowed",
   interrupt: "allowed",
