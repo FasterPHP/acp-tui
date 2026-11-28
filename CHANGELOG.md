@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.5.0
 
-No harness is enabled by default any more: you name yours when you install (see Breaking changes).
+You choose your harnesses when you install (`bun run install-cli --harness <name>`), and none is enabled by default any more (see Breaking changes). The activity line shows the turn's run time and the running call's kind, Cmd keys work where the terminal passes them, and Ctrl+O and a density switch put back what they changed.
 
 ### Breaking changes
 
