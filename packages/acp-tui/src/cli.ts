@@ -117,11 +117,11 @@ Harnesses:
   harness with a model is the agent you talk to. ACP and Zed call the
   harness an agent, which is why harnesses are configured under
   agent_servers.
-  A harness works once it has an agent_servers entry: the default
-  configuration has "auggie" (auggie --acp), and "acp-tui config
-  --print-default" shows examples (claude, opencode and others). Name
-  it first ("acp-tui auggie -r") or with --harness; without one, acp-tui
-  launches default_agent_server. Any other command runs only after "--".
+  A harness works once it has an agent_servers entry: the default enables
+  none; "acp-tui config --print-default" shows examples to uncomment
+  (auggie, claude, opencode, ...). Name it first ("acp-tui auggie -r") or
+  with --harness; else acp-tui launches default_agent_server, or the only
+  entry. Any other command runs only after "--".
   A new session starts in the directory argument, else in the launch one.
 
 Options:
@@ -316,7 +316,7 @@ export function parseArgs(argv: readonly string[], context: ParseContext = {}): 
       // Before a `--` the word was meant as the directory (spec "Not a directory").
       if (argv.indexOf("--", i + 1) !== -1) throw new CliArgumentError(`'${arg}' is not a directory`);
       // Anything else is refused before anything is launched; an ad hoc command goes after `--`.
-      // An example's name says which entry to uncomment: with `gemini` on the PATH, running it would
+      // An example's name says which entry to uncomment: with `agy` on the PATH, running it would
       // start the harness's own terminal interface (spec "Example harnesses are not run as commands").
       const example = exampleNamed(arg);
       if (example) throw refuseExample(example);

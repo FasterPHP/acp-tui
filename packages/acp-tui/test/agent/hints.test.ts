@@ -2,7 +2,7 @@
 // not installed" and "Harness needs a login"): the program is the command's base name, or the
 // Claude adapter's package among the arguments, whatever the entry is called.
 import { describe, expect, test } from "bun:test";
-import { AUGGIE_INSTALL_HINT, BUN_INSTALL_HINT, OPENCODE_INSTALL_HINT } from "../../src/agent/command.ts";
+import { AUGGIE_INSTALL_HINT, BUN_INSTALL_HINT, AGY_INSTALL_HINT, OPENCODE_INSTALL_HINT } from "../../src/agent/command.ts";
 import { CLAUDE_ADAPTER_PACKAGE_NAME, commandBaseName, hintsFor, PROGRAM_HINTS, programHints, programOf } from "../../src/agent/hints.ts";
 
 describe("commandBaseName", () => {
@@ -79,9 +79,17 @@ describe("hintsFor", () => {
     expect(hints.loginHint).toBeUndefined();
   });
 
+  test("agy: the install script for the platform and agy acp --login as its login command", () => {
+    expect(hintsFor("agy", ["acp"], "linux")).toEqual({ shortName: "agy", installHint: AGY_INSTALL_HINT, loginHint: "agy acp --login" });
+    expect(AGY_INSTALL_HINT).toBe("curl -fsSL https://antigravity.google/cli/install.sh | bash");
+    const win = hintsFor("C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe", ["acp"], "win32");
+    expect(win.installHint).toBe("irm https://antigravity.google/cli/install.ps1 | iex");
+    expect(win.loginHint).toBe("agy acp --login");
+  });
+
   test("an unknown program, or one only named like a known one, has none", () => {
     expect(hintsFor("my-auggie", ["--acp"], "linux")).toEqual({});
-    expect(hintsFor("gemini", ["--acp"], "linux")).toEqual({});
+    expect(hintsFor("qwen", ["--acp"], "linux")).toEqual({});
     expect(hintsFor("auggie-wrapper", [], "linux")).toEqual({});
   });
 });
