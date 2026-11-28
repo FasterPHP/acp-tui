@@ -42,7 +42,7 @@ async function held(cols: number, rows: number, env?: Record<string, string | un
   await run.session.waitFor("Task 2 done.", 10000);
   await run.session.waitFor(READY, 10000);
   await sendPrompt(run.session, "two");
-  await run.session.waitFor((p) => /^ {2}(?:\w+ )?Run tm-final\b/.test(line(p)), 10000);
+  await run.session.waitFor((p) => /^ {4}(?:\w+ )?Run tm-final\b/.test(line(p)), 10000);
   return run;
 }
 
@@ -50,7 +50,7 @@ describe("activity line run time", () => {
   test("Run time beside the running call: the call's title at the left, the run time ending where the tool lines' index ends, no count", async () => {
     const run = await held(90, 30, configEnv({ density: "compact" }));
     const text = line(run.session);
-    expect(text).toMatch(/^ {2}(?:\w+ )?Run tm-final\b.* +running \d+s$/);
+    expect(text).toMatch(/^ {4}(?:\w+ )?Run tm-final\b.* +running \d+s$/);
     expect(text).not.toMatch(/tool calls?|thoughts?/);
     // Its last column is the one a tool line's index ends in.
     const tool = withoutBar(run.session.screenText()).find((l) => /^ {2}[→←] .* #\d+$/.test(l));
@@ -63,7 +63,7 @@ describe("activity line run time", () => {
   test("the run time is there in every density", async () => {
     for (const density of ["compact", "focus", "full"] as const) {
       const run = await held(90, 30, configEnv({ density }));
-      expect(line(run.session)).toMatch(/^ {2}(?:\w+ )?Run tm-final\b.* +running \d+s$/);
+      expect(line(run.session)).toMatch(/^ {4}(?:\w+ )?Run tm-final\b.* +running \d+s$/);
       run.session.kill("SIGTERM");
       await run.session.dispose();
       session = undefined;

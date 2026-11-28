@@ -20,6 +20,7 @@ No harness is enabled by default any more: you name yours when you install (see 
 
 ### Other changes
 
+- The activity line shows the running call's kind and title in muted text, and leaves room for the tick that the lingering line adds, so when a call ends only the `✓` appears and the text does not move. The conversation's tool lines are unchanged.
 - The activity line leaves out a tool call's kind when the title's first word already names it (`Read src/a.ts`, not `read Read src/a.ts`; also `Write` and `Edit`, `Bash`, `Grep`). The conversation's tool lines keep their kind column.
 - `bun run install-cli --harness <name>[,<name>...] [--default <name>]` writes a new configuration with those harnesses in effect and the default chosen; without `--harness` the new file enables none, and the install says how to enable one. An existing file is kept, with a warning saying what to add to it.
 - Without `default_agent_server`, the only configured harness is the default; with several, `auggie` if it is one of them (as before), else plain `acp-tui` asks you to set `default_agent_server` or to name one. `acp-tui config --check` gives a notice when no harness is enabled, and a warning when several are and none is the default.

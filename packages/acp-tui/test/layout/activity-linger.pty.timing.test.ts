@@ -149,7 +149,7 @@ describe("activity bar linger (task 6.2)", () => {
     const captures = await sample(run.session, 5 * 250 + 100, 10);
     // The line's text over time, a change at a time (the kind of a running call dropped): running, finished, running, finished, ... in
     // the calls' order, so each title's finished line never follows the next call's running one.
-    const texts = captures.flatMap((c) => (!bare(c.line) ? [c.line!.text.slice(2).replace(/^(✓ |✗ )?[a-z]+ (?=[A-Z])/, "$1")] : [])).filter((t, i, all) => t !== all[i - 1]);
+    const texts = captures.flatMap((c) => (!bare(c.line) ? [c.line!.text.trimStart().replace(/^(✓ |✗ )?[a-z]+ (?=[A-Z])/, "$1")] : [])).filter((t, i, all) => t !== all[i - 1]);
     const expected = TITLES.flatMap((title) => [title, `✓ ${title}`]);
     for (const c of captures) if (c.line) expect(c.line.time).toMatch(/^running \d+s$/);
     let at = -1;
