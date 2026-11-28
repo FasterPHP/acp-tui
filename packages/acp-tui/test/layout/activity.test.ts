@@ -52,6 +52,21 @@ describe("activity bar", () => {
     expect(t({ title: "bun test", toolName: "Bash" })).toBe("  Bash bun test");
   });
 
+  test("the kind is left out when the title's first word already names it (case-insensitive; a few tool names count)", () => {
+    const t = (call: ActivityInput["running"][number]) => text({ running: [call], plan: [], permissionOpen: false }, 80);
+    expect(t({ title: "Read src/Pool.php", toolKind: "read" })).toBe("  Read src/Pool.php");
+    expect(t({ title: "read src/Pool.php", toolKind: "read" })).toBe("  read src/Pool.php");
+    expect(t({ title: "src/Pool.php", toolKind: "read" })).toBe("  read src/Pool.php");
+    expect(t({ title: "Reading src/Pool.php", toolKind: "read" })).toBe("  read Reading src/Pool.php");
+    expect(t({ title: "Write src/a.ts", toolKind: "edit" })).toBe("  Write src/a.ts");
+    expect(t({ title: "Bash ls -l", toolKind: "execute" })).toBe("  Bash ls -l");
+    expect(t({ title: "Grep foo", toolKind: "search" })).toBe("  Grep foo");
+    expect(t({ title: "Bash ls", toolKind: "read" })).toBe("  read Bash ls");
+    expect(t({ title: "Read src/a.ts", toolName: "Read" })).toBe("  Read src/a.ts");
+    const row = activityBar({ running: [{ title: "Read src/a.ts", toolKind: "read" }], plan: [], permissionOpen: false }, 80)!;
+    expect(row.find((s) => s.text === "Read src/a.ts")?.token).toBe("text");
+  });
+
   test("awaiting permission while a request is open", () => {
     expect(text({ running: [{ title: "Edit src/index.ts" }], plan: [], permissionOpen: true })).toBe("  Edit src/index.ts · awaiting permission");
     expect(text({ running: [], plan: [], permissionOpen: true })).toBe("  awaiting permission");
@@ -131,8 +146,8 @@ describe("activity bar with the run time", () => {
   });
 
   test("a kind stays when its title is dropped", () => {
-    const i = input({ running: [{ title: "Search for Route::get", toolKind: "search" }] });
-    expect(row(i, 50)).toBe(aligned("  search Search for Route::get", RIGHT, 50));
+    const i = input({ running: [{ title: "Seek for Route::get", toolKind: "search" }] });
+    expect(row(i, 50)).toBe(aligned("  search Seek for Route::get", RIGHT, 50));
     expect(row(i, 30)).toBe(aligned("  search", RIGHT, 30));
     expect(row(i, 20)).toBe(aligned("  search", RUN_TIME, 20));
   });
@@ -184,6 +199,8 @@ describe("lingerLine", () => {
     expect(text({ title: "src/Pool.php", kind: "read" })).toBe("  ✓ read src/Pool.php");
     expect(text({ title: "read", kind: "read" })).toBe("  ✓ read");
     expect(text({ title: "src/Pool.php", kind: "" })).toBe("  ✓ src/Pool.php");
+    expect(text({ title: "Read src/Pool.php", kind: "read" })).toBe("  ✓ Read src/Pool.php");
+    expect(text({ title: "Bash ls", kind: "execute" })).toBe("  ✓ Bash ls");
   });
 
   test("the glyph set's status glyphs: the ascii set's v and x", () => {

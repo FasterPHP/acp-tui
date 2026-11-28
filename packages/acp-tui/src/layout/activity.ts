@@ -1,6 +1,7 @@
 // The activity bar's content (design 6.2, D7; spec tui-layout "Activity line run time"). Pure: at
 // the left the kind and title of the most recently started tool call in progress (`read src/a.ts`,
-// the kind in its `tool.kind.<kind>` token, as in the conversation's collapsed line), the plan's
+// the kind in its `tool.kind.<kind>` token, as in the conversation's collapsed line, and left out
+// when the title's first word already names the action: `Read src/a.ts`), the plan's
 // progress with its current entry (`plan 2/5 ▸ <entry>`) and `awaiting permission`; at the right,
 // ending at the width given, `running` and the running turn's run time (`running 4m 35s`,
 // `formatElapsed`), the word in the turn-state's `running` token and the time in `muted`. When the
@@ -56,9 +57,10 @@ function parts(input: ActivityInput): Record<Part["kind"], Part | null> {
   // The running part is the call's kind and title; how many calls run is on the gap line (focus)
   // or on each call's own row.
   const title = latest ? toolTitleText(latest) : "";
-  const kind = latest ? activityKind(latest) : "";
-  // A title that is only the kind (a call with no input) shows the kind once.
-  const same = title.toLowerCase() === kind.toLowerCase();
+  // A title that is only the kind (a call with no input) shows the kind once; a title whose first
+  // word already names the action (`Read src/a.ts`) is shown alone, with no kind before it.
+  const same = latest ? title.toLowerCase() === activityKind(latest).toLowerCase() : false;
+  const kind = latest ? (same ? activityKind(latest) : kindBefore(activityKind(latest), title)) : "";
   const running: Part | null =
     title || kind
       ? { kind: "running", head: { text: kind, token: toolKindToken(latest!.toolKind) }, tail: title && !same ? title : null }
@@ -85,6 +87,30 @@ export function activityKind(call: Partial<Pick<ToolCallItem, "toolKind" | "tool
   const kind = oneLine(call.toolKind ?? "");
   if (kind !== "" && kind !== "other") return kind;
   return kind === "other" ? "" : oneLine(call.toolName ?? "");
+}
+
+/** Other first words that name a kind's action, lower case (harnesses' tool names and verbs). */
+const KIND_VERBS: Readonly<Record<string, readonly string[]>> = {
+  edit: ["write", "multiedit"],
+  execute: ["bash", "run", "shell"],
+  search: ["grep", "glob"],
+  fetch: ["webfetch"],
+};
+
+/**
+ * Whether `title`'s first word already names the action of `kind`: the kind itself, or one of
+ * `KIND_VERBS`, ignoring case (`read` and `Read src/a.ts`; `execute` and `Bash ls`). A title that
+ * is only the kind is not decided here (it shows the kind once).
+ */
+export function titleNamesKind(kind: string, title: string): boolean {
+  const k = kind.toLowerCase();
+  const first = oneLine(title).split(" ", 1)[0]!.toLowerCase();
+  return k !== "" && first !== "" && (first === k || (KIND_VERBS[k]?.includes(first) ?? false));
+}
+
+/** The kind to draw before `title` on the activity row: none when the title already names it. */
+function kindBefore(kind: string, title: string): string {
+  return titleNamesKind(kind, title) ? "" : kind;
 }
 
 /** `running <time>` on the activity line: the word in the turn-state's running token, the time in
@@ -210,7 +236,7 @@ export function lingerLine(
   // The kind first, as on the running line (`✓ read src/a.ts`); a title that is only the kind shows it once.
   const bare = oneLine(call.title);
   const kind = oneLine(call.kind ?? "");
-  const title = kind === "" ? bare : bare === "" || bare.toLowerCase() === kind.toLowerCase() ? kind : `${kind} ${bare}`;
+  const title = kind === "" || titleNamesKind(kind, bare) ? bare || kind : bare === "" || bare.toLowerCase() === kind.toLowerCase() ? kind : `${kind} ${bare}`;
   const roomFor = (right: Segment[]) => width - displayWidth(head) - 1 - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
   const wordy = runTimeOf(runTime);
   const right = roomFor(wordy) >= MIN_TAIL ? wordy : runTimeOf(runTime, false);
