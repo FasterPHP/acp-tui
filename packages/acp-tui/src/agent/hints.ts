@@ -5,7 +5,7 @@
 // and login hints cannot be settings, so they stay here, keyed by the program the entry (or an ad
 // hoc command) runs, whatever the entry is called: the command's base name, or for the Claude
 // adapter run through `bunx` or `npx`, the package among the arguments.
-import { auggieInstallHint, auggieLoginCommand, BUN_INSTALL_HINT, opencodeInstallHint } from "./command.ts";
+import { agyInstallHint, AGY_LOGIN_COMMAND, auggieInstallHint, auggieLoginCommand, BUN_INSTALL_HINT, opencodeInstallHint } from "./command.ts";
 
 /** What acp-tui can tell the user about a program it knows. */
 export interface ProgramHints {
@@ -30,6 +30,7 @@ export function programHints(platform: NodeJS.Platform = process.platform): Read
     auggie: { shortName: "auggie", installHint: auggieInstallHint(platform), loginHint: auggieLoginCommand(platform) },
     opencode: { shortName: "opencode", installHint: opencodeInstallHint(platform), loginHint: "opencode auth login" },
     "claude-agent-acp": { shortName: "claude", installHint: BUN_INSTALL_HINT },
+    agy: { shortName: "agy", installHint: agyInstallHint(platform), loginHint: AGY_LOGIN_COMMAND },
   };
 }
 
