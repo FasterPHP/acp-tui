@@ -161,10 +161,10 @@ describe("acp-tui against fake-agent at 80x24 (task 6.2; alternate screen, phase
     // open, its top border carrying the busy indicator, standing still while the request waits;
     // then the spacer, the status row and the bottom margin.
     // The activity line ends in the turn's run time, which ticks: matched, then masked.
-    expect(screen.at(-16)).toMatch(/^ {2}(?:\w+ )?Edit src\/index\.ts · awaiting permission +running \d+s$/);
-    expect(screen.slice(-17).map((l, i) => (i === 1 ? l.replace(/ +running \d+s$/, "").replace(/^ {2}edit /, "  ") : l))).toEqual([
+    expect(screen.at(-16)).toMatch(/^ {4}(?:\w+ )?Edit src\/index\.ts · awaiting permission +running \d+s$/);
+    expect(screen.slice(-17).map((l, i) => (i === 1 ? l.replace(/ +running \d+s$/, "").replace(/^ {4}edit /, "    ") : l))).toEqual([
       "",
-      "  Edit src/index.ts · awaiting permission",
+      "    Edit src/index.ts · awaiting permission",
       "",
       `╭─ ◊ Permission  edit  #2 ${"─".repeat(53)}╮`,
       `│${" ".repeat(78)}│`,

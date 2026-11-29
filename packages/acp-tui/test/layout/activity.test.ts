@@ -4,7 +4,7 @@
 // scenarios (the last is "Running turn with a plan" end to end); the width
 // policy is checked here.
 import { describe, expect, test } from "bun:test";
-import { activityBar, lingerLine, type ActivityInput } from "../../src/layout/activity.ts";
+import { activityBar, lingerLine, tickReserve, type ActivityInput } from "../../src/layout/activity.ts";
 import { displayWidth } from "../../src/layout/segments.ts";
 
 const text = (input: ActivityInput, width = 100) => activityBar(input, width)?.map((s) => s.text).join("") ?? null;
@@ -25,55 +25,56 @@ const RIGHT = `running ${RUN_TIME}`;
 
 describe("activity bar", () => {
   test("running turn with a plan: the latest title alone, and plan 2/5 ▸ the third entry", () => {
-    expect(text({ running: RUNNING, plan: PLAN, permissionOpen: false })).toBe("  Search for Route::get · plan 2/5 ▸ Write the controller test");
+    expect(text({ running: RUNNING, plan: PLAN, permissionOpen: false })).toBe("    Search for Route::get · plan 2/5 ▸ Write the controller test");
   });
 
-  test("tokens: titles in text, the plan in muted, awaiting in permission, the run time in muted", () => {
+  test("tokens: the running title in muted, the plan entry in text, awaiting in permission, the run time in muted", () => {
     const row = activityBar({ running: RUNNING, plan: PLAN, permissionOpen: true, runTime: RUN_TIME }, 140)!;
-    expect(row.find((s) => s.text === "Search for Route::get")?.token).toBe("text");
+    expect(row.find((s) => s.text === "Search for Route::get")?.token).toBe("muted");
+    expect(row.find((s) => s.text === "Write the controller test")?.token).toBe("text");
     expect(row.find((s) => s.text === "plan 2/5")?.token).toBe("muted");
     expect(row.find((s) => s.text === "awaiting permission")?.token).toBe("permission");
     expect(row.find((s) => s.text === RUN_TIME)?.token).toBe("muted");
     expect(row.find((s) => s.text === "running ")?.token).toBe("tool.running");
   });
 
-  test("the tool call's kind precedes its title, in its kind token", () => {
+  test("the tool call's kind precedes its title, both in muted", () => {
     const row = activityBar({ running: [{ title: "src/foo.ts", toolKind: "read" }], plan: [], permissionOpen: false }, 80)!;
-    expect(row.map((s) => s.text).join("")).toBe("  read src/foo.ts");
-    expect(row.find((s) => s.text === "read")?.token).toBe("tool.kind.read");
-    expect(row.find((s) => s.text === "src/foo.ts")?.token).toBe("text");
+    expect(row.map((s) => s.text).join("")).toBe("    read src/foo.ts");
+    expect(row.find((s) => s.text === "read")?.token).toBe("muted");
+    expect(row.find((s) => s.text === "src/foo.ts")?.token).toBe("muted");
   });
 
   test("a title that is only the kind shows it once; `other` and no kind show the title alone; a tool name stands in for a missing kind", () => {
     const t = (call: ActivityInput["running"][number]) => text({ running: [call], plan: [], permissionOpen: false }, 80);
-    expect(t({ title: "execute", toolKind: "execute" })).toBe("  execute");
-    expect(t({ title: "bun test", toolKind: "other" })).toBe("  bun test");
-    expect(t({ title: "bun test" })).toBe("  bun test");
-    expect(t({ title: "bun test", toolName: "Bash" })).toBe("  Bash bun test");
+    expect(t({ title: "execute", toolKind: "execute" })).toBe("    execute");
+    expect(t({ title: "bun test", toolKind: "other" })).toBe("    bun test");
+    expect(t({ title: "bun test" })).toBe("    bun test");
+    expect(t({ title: "bun test", toolName: "Bash" })).toBe("    Bash bun test");
   });
 
   test("the kind is left out when the title's first word already names it (case-insensitive; a few tool names count)", () => {
     const t = (call: ActivityInput["running"][number]) => text({ running: [call], plan: [], permissionOpen: false }, 80);
-    expect(t({ title: "Read src/Pool.php", toolKind: "read" })).toBe("  Read src/Pool.php");
-    expect(t({ title: "read src/Pool.php", toolKind: "read" })).toBe("  read src/Pool.php");
-    expect(t({ title: "src/Pool.php", toolKind: "read" })).toBe("  read src/Pool.php");
-    expect(t({ title: "Reading src/Pool.php", toolKind: "read" })).toBe("  read Reading src/Pool.php");
-    expect(t({ title: "Write src/a.ts", toolKind: "edit" })).toBe("  Write src/a.ts");
-    expect(t({ title: "Bash ls -l", toolKind: "execute" })).toBe("  Bash ls -l");
-    expect(t({ title: "Grep foo", toolKind: "search" })).toBe("  Grep foo");
-    expect(t({ title: "Bash ls", toolKind: "read" })).toBe("  read Bash ls");
-    expect(t({ title: "Read src/a.ts", toolName: "Read" })).toBe("  Read src/a.ts");
+    expect(t({ title: "Read src/Pool.php", toolKind: "read" })).toBe("    Read src/Pool.php");
+    expect(t({ title: "read src/Pool.php", toolKind: "read" })).toBe("    read src/Pool.php");
+    expect(t({ title: "src/Pool.php", toolKind: "read" })).toBe("    read src/Pool.php");
+    expect(t({ title: "Reading src/Pool.php", toolKind: "read" })).toBe("    read Reading src/Pool.php");
+    expect(t({ title: "Write src/a.ts", toolKind: "edit" })).toBe("    Write src/a.ts");
+    expect(t({ title: "Bash ls -l", toolKind: "execute" })).toBe("    Bash ls -l");
+    expect(t({ title: "Grep foo", toolKind: "search" })).toBe("    Grep foo");
+    expect(t({ title: "Bash ls", toolKind: "read" })).toBe("    read Bash ls");
+    expect(t({ title: "Read src/a.ts", toolName: "Read" })).toBe("    Read src/a.ts");
     const row = activityBar({ running: [{ title: "Read src/a.ts", toolKind: "read" }], plan: [], permissionOpen: false }, 80)!;
-    expect(row.find((s) => s.text === "Read src/a.ts")?.token).toBe("text");
+    expect(row.find((s) => s.text === "Read src/a.ts")?.token).toBe("muted");
   });
 
   test("awaiting permission while a request is open", () => {
-    expect(text({ running: [{ title: "Edit src/index.ts" }], plan: [], permissionOpen: true })).toBe("  Edit src/index.ts · awaiting permission");
-    expect(text({ running: [], plan: [], permissionOpen: true })).toBe("  awaiting permission");
+    expect(text({ running: [{ title: "Edit src/index.ts" }], plan: [], permissionOpen: true })).toBe("    Edit src/index.ts · awaiting permission");
+    expect(text({ running: [], plan: [], permissionOpen: true })).toBe("    awaiting permission");
   });
 
   test("a plan with every entry done shows its progress without an entry", () => {
-    expect(text({ running: [], plan: PLAN.map((e) => ({ ...e, status: "completed" as const })), permissionOpen: false })).toBe("  plan 5/5");
+    expect(text({ running: [], plan: PLAN.map((e) => ({ ...e, status: "completed" as const })), permissionOpen: false })).toBe("    plan 5/5");
   });
 
   test("idle, nothing running, no plan, no request, no run time: no row at all", () => {
@@ -88,16 +89,16 @@ describe("activity bar", () => {
       expect(displayWidth(row)).toBeLessThanOrEqual(width);
       return row;
     };
-    expect(at(120)).toBe("  Search for Route::get · plan 2/5 ▸ Write the controller test · awaiting permission");
-    expect(at(80)).toBe("  Search for Route::get · plan 2/5 ▸ Write the controller… · awaiting permission");
-    // 63 columns: the two titles share what is left.
-    expect(at(63)).toBe("  Search for … · plan 2/5 ▸ Write the co… · awaiting permission");
+    expect(at(120)).toBe("    Search for Route::get · plan 2/5 ▸ Write the controller test · awaiting permission");
+    expect(at(80)).toBe("    Search for Route::g… · plan 2/5 ▸ Write the controlle… · awaiting permission");
+    // 63 columns: the two titles would not both keep 12 columns beside the reserve, so the plan entry goes.
+    expect(at(63)).toBe("    Search for Route::get · plan 2/5 · awaiting permission");
     // 50 columns: no room for two titles of 12 columns, so the plan entry goes first.
-    expect(at(50)).toBe("  Search for Rou… · plan 2/5 · awaiting permission");
-    expect(at(40)).toBe("  plan 2/5 · awaiting permission");
-    expect(at(30)).toBe("  awaiting permission");
-    expect(at(22)).toBe("  awaiting permission");
-    expect(at(10)).toBe("  awaitin…");
+    expect(at(50)).toBe("    Search for R… · plan 2/5 · awaiting permission");
+    expect(at(40)).toBe("    plan 2/5 · awaiting permission");
+    expect(at(30)).toBe("    awaiting permission");
+    expect(at(22)).toBe("    awaiting permissi…");
+    expect(at(10)).toBe("    await…");
   });
 });
 
@@ -114,42 +115,42 @@ describe("activity bar with the run time", () => {
     for (const width of [40, 63, 90, 120]) {
       const out = row(input(), width);
       expect(displayWidth(out)).toBe(width);
-      expect(out.startsWith("  Search for Route::get")).toBe(true);
+      expect(out.startsWith("    Search for Route::get")).toBe(true);
       expect(out.endsWith(` ${RIGHT}`)).toBe(true);
     }
   });
 
   test("no count and no running number: the title alone at the left, `running <time>` at the right", () => {
     expect(row(input(), 100)).not.toMatch(/tool call|thought/);
-    expect(text(input(), 50)).toBe(aligned("  Search for Route::get", RIGHT, 50));
+    expect(text(input(), 50)).toBe(aligned("    Search for Route::get", RIGHT, 50));
   });
 
   test("the drop order: titles truncated, then dropped, then the plan, then the word `running`; the time and awaiting permission stay", () => {
     const i = input({ plan: PLAN, permissionOpen: true });
-    expect(row(i, 100)).toBe(aligned("  Search for Route::get · plan 2/5 ▸ Write the controller test · awaiting permission", RIGHT, 100));
-    expect(row(i, 80)).toContain("▸ Write the con… · awaiting");
-    expect(row(i, 70)).toBe("  Search for Route::g… · plan 2/5 · awaiting permission running 4m 35s");
-    expect(row(i, 60)).toBe(aligned("  plan 2/5 · awaiting permission", RIGHT, 60));
-    expect(row(i, 40)).toBe(aligned("  awaiting permission", RIGHT, 40));
+    expect(row(i, 100)).toBe("    Search for Route::get · plan 2/5 ▸ Write the controller te… · awaiting permission running 4m 35s");
+    expect(row(i, 80)).toContain("▸ Write the co… · awaiting");
+    expect(row(i, 70)).toBe("    Search for Route:… · plan 2/5 · awaiting permission running 4m 35s");
+    expect(row(i, 60)).toBe(aligned("    plan 2/5 · awaiting permission", RIGHT, 60));
+    expect(row(i, 40)).toBe(aligned("    awaiting permission", RIGHT, 40));
     // Awaiting permission is kept whole before the word `running` goes, and cut before the time is.
-    expect(row(i, 30)).toBe(aligned("  awaiting permission", RUN_TIME, 30));
-    expect(row(i, 20)).toBe("  awaiting p… 4m 35s");
+    expect(row(i, 30)).toBe(aligned("    awaiting permission", RUN_TIME, 30));
+    expect(row(i, 20)).toBe("    awaiting… 4m 35s");
     for (const width of [9, 10, 14, 16, 20]) expect(row(i, width).endsWith(` ${RUN_TIME}`)).toBe(true);
   });
 
   test("the title is dropped, then the word `running`, before the time", () => {
-    expect(row(input(), 40)).toBe(aligned("  Search for Route::get", RIGHT, 40));
-    expect(row(input(), 34)).toBe("  Search for Route… running 4m 35s");
-    expect(row(input(), 26)).toBe("  Search for Route… 4m 35s");
+    expect(row(input(), 40)).toBe(aligned("    Search for Route::get", RIGHT, 40));
+    expect(row(input(), 34)).toBe("    Search for Rou… running 4m 35s");
+    expect(row(input(), 26)).toBe("    Search for Rou… 4m 35s");
     expect(row(input(), 20)).toBe(aligned("", RIGHT, 20));
     expect(row(input(), 12)).toBe(aligned("", RUN_TIME, 12));
   });
 
   test("a kind stays when its title is dropped", () => {
     const i = input({ running: [{ title: "Seek for Route::get", toolKind: "search" }] });
-    expect(row(i, 50)).toBe(aligned("  search Seek for Route::get", RIGHT, 50));
-    expect(row(i, 30)).toBe(aligned("  search", RIGHT, 30));
-    expect(row(i, 20)).toBe(aligned("  search", RUN_TIME, 20));
+    expect(row(i, 50)).toBe(aligned("    search Seek for Route::get", RIGHT, 50));
+    expect(row(i, 30)).toBe(aligned("    search", RIGHT, 30));
+    expect(row(i, 20)).toBe(aligned("    search", RUN_TIME, 20));
   });
 
   test("`running <time>` alone is a valid row, right-aligned; too narrow, the time alone", () => {
@@ -160,7 +161,7 @@ describe("activity bar with the run time", () => {
 
   test("a plan alone keeps a space before the run time", () => {
     const out = text({ running: [], plan: PLAN, permissionOpen: false, runTime: "12s" }, 80)!;
-    expect(out.startsWith("  plan 2/5 ▸ Write the controller test")).toBe(true);
+    expect(out.startsWith("    plan 2/5 ▸ Write the controller test")).toBe(true);
     expect(out.endsWith(" running 12s")).toBe(true);
   });
 });
@@ -189,9 +190,9 @@ describe("lingerLine", () => {
     for (const width of [1, 2, 3, 4, 5, 8, 12, 30]) expect(displayWidth(lingered("Read src/Http/Router.php", false, width).text)).toBeLessThanOrEqual(width);
   });
 
-  test("a multi-line title is one line, an empty one shows the glyph alone", () => {
+  test("a multi-line title is one line, an empty one shows the glyph and its reserve alone", () => {
     expect(lingered("Run\nthe  suite\t", false).text).toBe("  ✓ Run the  suite");
-    expect(lingered("", true).text).toBe("  ✗");
+    expect(lingered("", true).text).toBe("  ✗ ");
   });
 
   test("the call's kind first, as on the running line; a title that is only the kind shows it once; none for an empty kind", () => {
@@ -206,6 +207,47 @@ describe("lingerLine", () => {
   test("the glyph set's status glyphs: the ascii set's v and x", () => {
     expect(lingerLine({ title: "Read a", failed: false }, 40, 2, { ok: "v", fail: "x" }).map((s) => s.text).join("")).toBe("  v Read a");
     expect(lingerLine({ title: "Read a", failed: true }, 40, 2, { ok: "v", fail: "x" }).map((s) => s.text).join("")).toBe("  x Read a");
+  });
+});
+
+// activity-linger-tick (design D1 and D2): the running line leaves room for the tick, so the
+// lingering line only adds it, and both are muted.
+describe("the tick appears without moving the title", () => {
+  const call = { title: "src/Pool.php", toolKind: "read" as const };
+  const running = () => activityBar({ running: [call], plan: [], permissionOpen: false, runTime: "5s" }, 80)!;
+  const joined = (row: { text: string }[]) => row.map((s) => s.text).join("");
+
+  test("the running line starts with the width of the tick and its space as blank, then the title at the same column as the lingering line's", () => {
+    const run = joined(running());
+    const linger = joined(lingerLine({ title: call.title, kind: "read", failed: false }, 80, undefined, undefined, "5s"));
+    expect(run.startsWith("    read src/Pool.php")).toBe(true);
+    expect(linger.startsWith("  ✓ read src/Pool.php")).toBe(true);
+    expect(run.indexOf("read")).toBe(linger.indexOf("read"));
+    expect(tickReserve()).toBe(2);
+  });
+
+  test("a failed call's glyph fits the same reserve, and the reserve is the widest glyph's width plus one", () => {
+    const fail = joined(lingerLine({ title: call.title, kind: "read", failed: true }, 80));
+    expect(fail.indexOf("read")).toBe(joined(running()).indexOf("read"));
+    expect(tickReserve({ ok: "v", fail: "x" })).toBe(2);
+    expect(tickReserve({ ok: "✓", fail: "[x]" })).toBe(4);
+    const wide = joined(lingerLine({ title: "a", failed: false }, 40, 2, { ok: "✓", fail: "[x]" }));
+    expect(wide).toBe("  ✓   a");
+    expect(joined(activityBar({ running: [{ title: "a" }], plan: [], permissionOpen: false }, 40, 2, { ok: "✓", fail: "[x]" })!)).toBe("      a");
+  });
+
+  test("the running title and kind are muted; the run time keeps its tokens", () => {
+    const row = running();
+    expect(row.filter((s) => ["read", "src/Pool.php"].includes(s.text)).map((s) => s.token)).toEqual(["muted", "muted"]);
+    expect(row.find((s) => s.text === "running ")?.token).toBe("tool.running");
+    expect(new Set(lingerLine({ title: call.title, kind: "read", failed: false }, 80).map((s) => s.token))).toEqual(new Set(["muted"]));
+  });
+
+  test("a narrow row counts the reserve as part of the left: the title truncates, the row never overflows", () => {
+    for (const width of [14, 20, 26, 30]) {
+      const row = joined(activityBar({ running: [call], plan: [], permissionOpen: false, runTime: "5s" }, width)!);
+      expect(displayWidth(row)).toBeLessThanOrEqual(width);
+    }
   });
 });
 
