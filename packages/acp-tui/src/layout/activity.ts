@@ -1,7 +1,8 @@
 // The activity bar's content (design 6.2, D7; spec tui-layout "Activity line run time"). Pure: at
 // the left the kind and title of the most recently started tool call in progress (`read src/a.ts`,
-// the kind in its `tool.kind.<kind>` token, as in the conversation's collapsed line, and left out
-// when the title's first word already names the action: `Read src/a.ts`), the plan's
+// the kind left out when the title's first word already names the action: `Read src/a.ts`; kind and
+// title in `muted`, and the text starting `tickReserve` columns after the gutter, where the
+// lingering line's tick goes: activity-linger-tick), the plan's
 // progress with its current entry (`plan 2/5 ▸ <entry>`) and `awaiting permission`; at the right,
 // ending at the width given, `running` and the running turn's run time (`running 4m 35s`,
 // `formatElapsed`), the word in the turn-state's `running` token and the time in `muted`. When the
@@ -14,7 +15,6 @@
 import type { Session, ToolCallItem } from "acp-model";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
 import { toolTitleText } from "../conversation/tool-title.ts";
-import { toolKindToken } from "../theme/tokens.ts";
 import { TURN_TOKENS } from "./modules.ts";
 import { displayWidth, fitSegments, segmentsWidth, truncateEnd, type Segment } from "./segments.ts";
 
@@ -31,6 +31,17 @@ export interface ActivityInput {
   runTime?: string | null;
 }
 
+type StatusGlyphs = { readonly ok: string; readonly fail: string };
+
+/**
+ * The columns the activity line keeps for the lingering line's status glyph and the space after it
+ * (activity-linger-tick design D1): the widest of the set's `ok` and `fail` glyphs plus one. The
+ * running line starts its text that far in, so the tick appears without moving the title.
+ */
+export function tickReserve(glyphs: StatusGlyphs = LIVE_GLYPHS.toolStatus): number {
+  return Math.max(displayWidth(glyphs.ok), displayWidth(glyphs.fail)) + 1;
+}
+
 export const PLAN_POINTER = "▸";
 const SEPARATOR = " · ";
 /** A title is not truncated below this many columns; it is dropped instead. */
@@ -40,6 +51,8 @@ interface Part {
   kind: "running" | "plan" | "awaiting";
   head: Segment;
   tail: string | null;
+  /** The title's token: `muted` on the running line (activity-linger-tick), `text` for the plan entry. */
+  tailToken: Segment["token"];
 }
 
 /** A part and whether its title (tail) is shown in this attempt. */
@@ -63,16 +76,16 @@ function parts(input: ActivityInput): Record<Part["kind"], Part | null> {
   const kind = latest ? (same ? activityKind(latest) : kindBefore(activityKind(latest), title)) : "";
   const running: Part | null =
     title || kind
-      ? { kind: "running", head: { text: kind, token: toolKindToken(latest!.toolKind) }, tail: title && !same ? title : null }
+      ? { kind: "running", head: { text: kind, token: "muted" }, tail: title && !same ? title : null, tailToken: "muted" }
       : null;
   let plan: Part | null = null;
   if (input.plan.length > 0) {
     const done = input.plan.filter((e) => e.status === "completed").length;
     const current = input.plan.find((e) => e.status === "in_progress") ?? input.plan.find((e) => e.status === "pending");
-    plan = { kind: "plan", head: { text: `plan ${done}/${input.plan.length}`, token: "muted" }, tail: current ? oneLine(current.content) || null : null };
+    plan = { kind: "plan", head: { text: `plan ${done}/${input.plan.length}`, token: "muted" }, tail: current ? oneLine(current.content) || null : null, tailToken: "text" };
   }
   const awaiting: Part | null = input.permissionOpen
-    ? { kind: "awaiting", head: { text: "awaiting permission", token: "permission" }, tail: null }
+    ? { kind: "awaiting", head: { text: "awaiting permission", token: "permission" }, tail: null, tailToken: "text" }
     : null;
   return { running, plan, awaiting };
 }
@@ -138,7 +151,7 @@ function render(list: readonly Shown[], widths: ReadonlyMap<Part["kind"], number
     if (tail && part.tail !== null && w !== undefined) {
       const l = lead(part);
       if (l !== "") out.push({ text: l, token: "muted" });
-      out.push({ text: truncateEnd(part.tail, w), token: "text" });
+      out.push({ text: truncateEnd(part.tail, w), token: part.tailToken });
     }
   });
   return out;
@@ -170,14 +183,20 @@ function fit(list: readonly Shown[], width: number, indent: number): Segment[] |
  * there is nothing to show. Pure, so the width policy is unit-tested without a renderer. The text
  * starts `indent` columns in (the conversation's gutter, by default).
  */
-export function activityBar(input: ActivityInput, width: number, indent: number = LIVE_GLYPHS.gutterWidth): Segment[] | null {
+export function activityBar(
+  input: ActivityInput,
+  width: number,
+  gutter: number = LIVE_GLYPHS.gutterWidth,
+  glyphs: StatusGlyphs = LIVE_GLYPHS.toolStatus,
+): Segment[] | null {
+  const indent = gutter + tickReserve(glyphs);
   const p = parts(input);
   const full = runTimeOf(input.runTime);
   const short = runTimeOf(input.runTime, false);
-  const blank: Segment = { text: " ".repeat(indent), token: "muted" };
+  const blank: Segment = { text: " ".repeat(gutter), token: "muted" };
   if (!p.running && !p.plan && !p.awaiting) {
     if (full.length === 0) return null;
-    const right = indent + segmentsWidth(full) + 1 <= width ? full : short;
+    const right = gutter + segmentsWidth(full) + 1 <= width ? full : short;
     return fitSegments(join([blank], right, width), width);
   }
   // Most detailed first: both titles, then the plan entry dropped, then the tool title (its kind
@@ -202,7 +221,7 @@ export function activityBar(input: ActivityInput, width: number, indent: number 
   }
   // Nothing fits beside the run time: `awaiting permission` (when open) is cut to the room left of
   // it, or the run time stands alone; the run time is cut only when it alone is wider than the row.
-  const right = !p.awaiting && indent + segmentsWidth(full) + 1 <= width ? full : short;
+  const right = !p.awaiting && gutter + segmentsWidth(full) + 1 <= width ? full : short;
   const room2 = width - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
   const left = p.awaiting && room2 > indent + 1 ? fitSegments(render([{ part: p.awaiting, tail: false }], new Map(), indent), room2) : [];
   return fitSegments(join(left.length > 0 ? left : [blank], right, width), width);
@@ -232,16 +251,17 @@ export function lingerLine(
   runTime: string | null = null,
 ): Segment[] {
   const glyph = call.failed ? glyphs.fail : glyphs.ok;
-  const head = `${" ".repeat(indent)}${glyph}`;
+  // The glyph padded to the reserve the running line keeps (`tickReserve`), so the title stays put.
+  const head = `${" ".repeat(indent)}${glyph}${" ".repeat(tickReserve(glyphs) - displayWidth(glyph))}`;
   // The kind first, as on the running line (`✓ read src/a.ts`); a title that is only the kind shows it once.
   const bare = oneLine(call.title);
   const kind = oneLine(call.kind ?? "");
   const title = kind === "" || titleNamesKind(kind, bare) ? bare || kind : bare === "" || bare.toLowerCase() === kind.toLowerCase() ? kind : `${kind} ${bare}`;
-  const roomFor = (right: Segment[]) => width - displayWidth(head) - 1 - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
+  const roomFor = (right: Segment[]) => width - displayWidth(head) - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
   const wordy = runTimeOf(runTime);
   const right = roomFor(wordy) >= MIN_TAIL ? wordy : runTimeOf(runTime, false);
   const room = roomFor(right);
-  const text = title === "" || room < 1 ? "" : ` ${truncateEnd(title, room)}`;
+  const text = title === "" || room < 1 ? "" : truncateEnd(title, room);
   const left: Segment[] = [{ text: `${head}${text}`, token: "muted" }];
   return fitSegments(join(left, right, width), width);
 }

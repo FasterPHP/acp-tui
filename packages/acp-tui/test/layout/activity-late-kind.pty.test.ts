@@ -25,7 +25,7 @@ test("a kind that arrives in an update shows on the activity row while the call 
   const run = startCli({ scenario: "auggie-1", delayScale: 1, cols: 90, rows: 30, agentArgs: ["--allow-indexing"] });
   session = run.session;
   await sendPrompt(run.session, "late");
-  await run.session.waitFor((p) => /^ {2}read src\/late-kind\.ts +running \d+s$/.test(line(p)), 10000);
+  await run.session.waitFor((p) => /^ {4}read src\/late-kind\.ts +running \d+s$/.test(line(p)), 10000);
 });
 
 test("the line that lingers after a call finishes names its kind too (a quick Auggie read or write)", async () => {

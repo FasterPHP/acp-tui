@@ -158,12 +158,12 @@ describe("activity bar (task 6.4)", () => {
     session = run.s;
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "go" }, "Enter");
-    await run.s.waitFor((p) => /^ {2}(?:\w+ )?Run check 5 +running \d+s$/.test(activityLine(p).trimEnd()), 5000);
+    await run.s.waitFor((p) => /^ {4}(?:\w+ )?Run check 5 +running \d+s$/.test(activityLine(p).trimEnd()), 5000);
     // The activity bar sits directly above the prompt box, after its blank row, in place of the
     // blank row above the prompt box: the conversation gave up a row.
     const screen = run.s.screenText();
     expect(screen[12]).toBe("");
-    expect(screen[13]!.trimEnd()).toMatch(/^ {2}(?:\w+ )?Run check 5 +running \d+s$/);
+    expect(screen[13]!.trimEnd()).toMatch(/^ {4}(?:\w+ )?Run check 5 +running \d+s$/);
     expect(screen[14]).toStartWith("╭");
     expect(run.s.screenText().join("\n")).toMatch(RUNNING);
   }, 20000);
@@ -174,7 +174,7 @@ describe("activity bar (task 6.4)", () => {
     session = run.s;
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "go" }, "Enter");
-    const row = /^ {2}(?:\w+ )?Search routes · plan 2\/5 ▸ Write the \S+ +running \d+s$/;
+    const row = /^ {4}(?:\w+ )?Search routes · plan 2\/5 ▸ Write the \S+ +running \d+s$/;
     await run.s.waitFor((p) => row.test(activityRow(p) ?? ""), 5000);
     // The bar sits directly above the prompt box.
     const screen = run.s.screenText();
@@ -188,7 +188,7 @@ describe("activity bar (task 6.4)", () => {
     await run.s.waitFor((p) => activityRow(p) === null, 5000);
   }, 20000);
 
-  test("Space above the running action: a blank row between the conversation's last row and the activity line, whose text starts in the column of the tool glyphs (plan-running at 90x24)", async () => {
+  test("Space above the running action: a blank row between the conversation's last row and the activity line, whose text starts after the tick's reserve, two columns past the tool glyphs (plan-running at 90x24)", async () => {
     // 90x24: the blank row is drawn where the conversation keeps its floor of 12 with it (task 13.2); at 90x12 the conversation would keep fewer than 4 rows, so the blank
     // row gives way there (spec tui-layout "Spacing gives way before content").
     const run = startCli("plan-running", 60, { cols: 90, rows: 24 });
@@ -204,10 +204,10 @@ describe("activity bar (task 6.4)", () => {
     // covered by test/layout/layout.test.ts "spacing").
     expect(rows[line - 1]).toBe("");
     expect(rows[line + 1]).toStartWith("╭");
-    // The tool lines above start their glyph in the activity line's first column.
+    // The tool lines above start their glyph where the lingering tick would go; the running text starts after the tick's reserve (two columns).
     const tool = rows.find((r) => /^ +\S .*#\d+( {2}[│█])?$/.test(r) && /(read|search)/.test(r));
     expect(tool).toBeDefined();
-    expect(rows[line]!.search(/\S/)).toBe(tool!.search(/\S/));
+    expect(rows[line]!.search(/\S/)).toBe(tool!.search(/\S/) + 2);
   }, 20000);
 
   test("Space above the prompt box when idle: after basic's turn at 63x23 a blank row and the blank activity line separate the conversation's last row from the prompt box, which rests at two text rows (day-one-feedback 13, day-two-feedback 13.2)", async () => {
@@ -231,7 +231,7 @@ describe("activity bar (task 6.4)", () => {
     run.s.sendKeys({ text: "go" }, "Enter");
     await run.s.waitFor(CARD_HEADER, 5000);
     // requires_action: the run time keeps ticking beside `awaiting permission`.
-    expect(activityRow(run.s)).toMatch(/^ {2}(?:\w+ )?Edit src\/index\.ts · awaiting permission +running \d+s$/);
+    expect(activityRow(run.s)).toMatch(/^ {4}(?:\w+ )?Edit src\/index\.ts · awaiting permission +running \d+s$/);
   }, 20000);
 
   test("idle: when the turn ends the activity line goes blank but keeps its row, so the conversation does not move (day-two-feedback 13.2)", async () => {
@@ -240,8 +240,8 @@ describe("activity bar (task 6.4)", () => {
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "go" }, "Enter");
     // The running call's title at the left (and the run time at the right).
-    await run.s.waitFor((p) => /^ {2}\S/.test(activityLine(p)), 5000);
-    expect(run.s.screenText()[13]).toMatch(/^ {2}\S/);
+    await run.s.waitFor((p) => /^ {4}\S/.test(activityLine(p)), 5000);
+    expect(run.s.screenText()[13]).toMatch(/^ {4}\S/);
     await run.s.waitFor(READY, 5000);
     await run.s.waitFor((p) => activityLine(p).trim() === "", 5000);
     await run.s.waitFor("end turn", 5000);
