@@ -50,6 +50,21 @@ export const CLIENT_INFO = { name: "acp-tui", version: "0.0.0" } as const;
 /** ACP protocol version acp-tui speaks (design 5.1); Phase 0 supports only 1. */
 export const REQUESTED_PROTOCOL_VERSION = 1;
 
+/**
+ * The `_paseo/*` notifications the bridge sends (protocol-paseo-extensions). The SDK's `client()`
+ * app drops a notification no handler names, so each is registered here and forwarded, with its
+ * method string as sent (underscore kept), to the client's `extNotification`.
+ */
+export const PASEO_NOTIFICATION_METHODS = [
+  "_paseo/turn",
+  "_paseo/permission_resolved",
+  "_paseo/connection",
+  "_paseo/timeline_reset",
+  "_paseo/workspaces_changed",
+] as const;
+
+const rawParams = (params: unknown): Record<string, unknown> => params as Record<string, unknown>;
+
 /** Thrown when the agent process exits (or its stdout closes) before completing start-up
  *  (design 5.2's "agent fails to start"). Carries the tail of its stderr for the error message. */
 export class AgentStartupError extends Error {
@@ -115,6 +130,181 @@ function raceWithExit<T>(conn: AgentConnection, agent: LaunchedAgent, command: r
   return Promise.race(racers).finally(() => guard?.end());
 }
 
+interface StampedMessage {
+  readonly method?: unknown;
+  readonly id?: unknown;
+  readonly params?: unknown;
+}
+
+/**
+ * Runs the work for incoming messages one item at a time in wire order, however late the SDK
+ * hands each message to its handler (1.5.0 starts every message's dispatch at once and walks the
+ * handlers one await at a time, so a handler registered later is entered later).
+ *
+ * The readable, before the SDK, `stamp`s each message the connection will handle with the next
+ * sequence number, held in side tables (the message is not altered): by method for notifications
+ * (the k-th handler entry for a method is the k-th message of that method, since one method always
+ * takes the same path through the SDK), by request id for requests. A handler `claim`s its slot
+ * and runs its work in it: slot n runs after slot n-1 has finished and not before. A
+ * `$/cancel_request` takes no slot; it records the slot of the last message before it, and the
+ * abort of its request (`afterSlot`, which the SDK applies synchronously on reading) runs once
+ * that slot is done. A message stamped but never claimed is skipped (see `watchGap`).
+ */
+export class OrderedQueue {
+  private nextStamp = 0;
+  private nextRun = 0;
+  private running = false;
+  private gapCheck: ReturnType<typeof setImmediate> | undefined;
+  private readonly slots = new Map<number, () => Promise<void> | void>();
+  private readonly byMethod = new Map<string, number[]>();
+  private readonly byRequest = new Map<string, number>();
+  private readonly cancelAfter = new Map<string, number>();
+  private readonly after: { after: number; work: () => void }[] = [];
+
+  constructor(private readonly handled: (method: string) => boolean) {}
+
+  /** Stamps an incoming message (readable side, synchronous). */
+  stamp(message: unknown): void {
+    if (typeof message !== "object" || message === null) return;
+    const { method, id, params } = message as StampedMessage;
+    if (typeof method !== "string") return;
+    if (method === "$/cancel_request") {
+      const requestId = (params as { requestId?: unknown } | undefined)?.requestId;
+      if (typeof requestId === "string" || typeof requestId === "number") this.cancelAfter.set(String(requestId), this.nextStamp - 1);
+      return;
+    }
+    if (!this.handled(method)) return;
+    const slot = this.nextStamp++;
+    if (id !== undefined && id !== null) this.byRequest.set(String(id), slot);
+    else this.byMethod.set(method, [...(this.byMethod.get(method) ?? []), slot]);
+  }
+
+  /** The slot of the next unclaimed notification of `method`, in handler entry. */
+  claim(method: string): number | undefined {
+    return this.byMethod.get(method)?.shift();
+  }
+
+  /** The slot of request `id`, in handler entry. */
+  claimRequest(id: unknown): number | undefined {
+    const key = String(id);
+    const slot = this.byRequest.get(key);
+    this.byRequest.delete(key);
+    return slot;
+  }
+
+  /** Queues `work` in `slot` (none: not stamped, run at once); resolves with its result. */
+  push<T>(slot: number | undefined, work: () => T | Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const run = async () => {
+        try {
+          resolve(await work());
+        } catch (error) {
+          reject(error);
+        }
+      };
+      if (slot === undefined) void run();
+      else this.fill(slot, run);
+    });
+  }
+
+  /** Queues the start of `work` in `slot` and resolves when `work` itself does, without holding up
+   *  the slots behind it (for a request whose answer waits for the user). */
+  start<T>(slot: number | undefined, work: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      void this.push(slot, () => {
+        try {
+          resolve(work());
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  }
+
+  /** Runs `work` (the abort of request `id`) once the last message stamped before its cancellation has
+   *  run; at once when the request was not cancelled by a stamped `$/cancel_request` (a closed connection). */
+  afterCancel(id: unknown, work: () => void): void {
+    const after = this.cancelAfter.get(String(id));
+    this.cancelAfter.delete(String(id));
+    if (after === undefined) {
+      work();
+      return;
+    }
+    this.after.push({ after, work });
+    this.pump();
+  }
+
+  private fill(slot: number, run: () => Promise<void>): void {
+    if (slot < this.nextRun) {
+      void run(); // given up on as a gap already
+      return;
+    }
+    this.slots.set(slot, run);
+    this.pump();
+  }
+
+  private pump(): void {
+    if (this.running) return;
+    this.running = true;
+    void (async () => {
+      try {
+        for (;;) {
+          const due = this.after.findIndex((entry) => entry.after < this.nextRun);
+          if (due >= 0) {
+            this.after.splice(due, 1)[0]!.work();
+            continue;
+          }
+          const run = this.slots.get(this.nextRun);
+          if (run) {
+            this.slots.delete(this.nextRun);
+            await run();
+            this.nextRun++;
+            continue;
+          }
+          break;
+        }
+      } finally {
+        this.running = false;
+      }
+      this.watchGap();
+    })();
+  }
+
+  /** Something waits for a slot nobody has filled. The SDK reaches a message's handler through
+   *  promise callbacks only (each earlier handler in its walk answers "not mine" at once), so a
+   *  late handler is entered within the same event-loop task; a slot still empty one task later
+   *  belongs to a message the SDK refused to parse (an update variant it does not know) and is
+   *  skipped. Nothing waits on a clock, so a gap costs one task, not a delay. */
+  private watchGap(): void {
+    if (this.gapCheck || (this.slots.size === 0 && this.after.length === 0)) return;
+    const waitingFor = this.nextRun;
+    this.gapCheck = setImmediate(() => {
+      this.gapCheck = undefined;
+      if (!this.running && this.nextRun === waitingFor && !this.slots.has(waitingFor)) this.nextRun++;
+      this.pump();
+    });
+  }
+}
+
+/** Passes the messages through unchanged and undelayed, stamping each in `queue` as it is read. */
+export function stampMessages<T>(source: ReadableStream<T>, queue: OrderedQueue): ReadableStream<T> {
+  const reader = source.getReader();
+  return new ReadableStream<T>({
+    async pull(controller) {
+      const { value, done } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      queue.stamp(value);
+      controller.enqueue(value);
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
 /** What a permission handler is told besides the request: the request's JSON-RPC id, and the
  *  signal the SDK aborts when the agent withdraws it (`$/cancel_request`). */
 export interface PermissionRequestContext {
@@ -150,20 +340,61 @@ export class AgentConnection {
         watch?.release();
       }
     };
+    // Ordered intake (see OrderedQueue): the readable stamps each message in wire order, every
+    // handler claims its slot and runs its work there, and the abort of a request runs in its
+    // place too, so what the work sees is `ordered.signal`.
+    const notificationMethods = new Set<string>(["session/update"]);
+    if (implementation.completeElicitation) notificationMethods.add("elicitation/complete");
+    if (implementation.extNotification) for (const method of PASEO_NOTIFICATION_METHODS) notificationMethods.add(method);
+    const requestMethods = new Set<string>(["session/request_permission"]);
+    if (implementation.createElicitation) requestMethods.add("elicitation/create");
+    const queue = new OrderedQueue((method) => notificationMethods.has(method) || requestMethods.has(method));
+    const orderedSignal = (signal: AbortSignal, requestId: unknown): AbortSignal => {
+      const ordered = new AbortController();
+      const abort = () => queue.afterCancel(requestId, () => ordered.abort(signal.reason));
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+      return ordered.signal;
+    };
     const app = clientApp()
-      .onRequest("session/request_permission", (ctx) =>
-        whileOpen(() => implementation.requestPermission(ctx.params, { requestId: (ctx.requestId as string | number | undefined) ?? null, signal: ctx.signal })),
-      )
-      .onNotification("session/update", (ctx) => implementation.sessionUpdate(ctx.params));
+      .onRequest("session/request_permission", (ctx) => {
+        const slot = queue.claimRequest(ctx.requestId);
+        const signal = orderedSignal(ctx.signal, ctx.requestId);
+        return queue.start(slot, () => whileOpen(() => implementation.requestPermission(ctx.params, { requestId: (ctx.requestId as string | number | undefined) ?? null, signal })));
+      })
+      .onNotification("session/update", (ctx) => {
+        const slot = queue.claim("session/update");
+        return queue.push(slot, () => implementation.sessionUpdate(ctx.params));
+      });
     if (implementation.createElicitation) {
       const create = implementation.createElicitation.bind(implementation);
-      app.onRequest("elicitation/create", (ctx) => whileOpen(() => create(ctx.params)));
+      app.onRequest("elicitation/create", (ctx) => {
+        const slot = queue.claimRequest(ctx.requestId);
+        return queue.start(slot, () => whileOpen(() => create(ctx.params)));
+      });
     }
     if (implementation.completeElicitation) {
       const complete = implementation.completeElicitation.bind(implementation);
-      app.onNotification("elicitation/complete", (ctx) => complete(ctx.params));
+      app.onNotification("elicitation/complete", (ctx) => {
+        const slot = queue.claim("elicitation/complete");
+        return queue.push(slot, () => complete(ctx.params));
+      });
     }
-    this.connection = app.connect(stream);
+    if (implementation.extNotification) {
+      const forward = implementation.extNotification.bind(implementation);
+      for (const method of PASEO_NOTIFICATION_METHODS) {
+        app.onNotification(method, rawParams, (ctx) => {
+          const slot = queue.claim(method);
+          return queue.push(slot, () => forward(method, ctx.params));
+        });
+      }
+    }
+    this.connection = app.connect({ writable: stream.writable, readable: stampMessages(stream.readable, queue) });
+  }
+
+  /** An extension method (`_paseo/import`, ...): the agent's answer, or a rejection with its error. */
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.connection.agent.request<Record<string, unknown>>(method, params);
   }
 
   initialize(params: InitializeRequest): Promise<InitializeResponse> {
