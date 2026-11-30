@@ -189,6 +189,28 @@ describe("The picker from the session list", () => {
 });
 
 describe("The workspace in the index", () => {
+  test("The real bridge's order: Workspace left out when the agent is created, back later as a new ID; the choice is recorded, then the new workspace", async () => {
+    // `--paseo-late-workspace`: the update sent when the first prompt creates the agent has no
+    // Workspace option, and the option comes back `--paseo-delay` ms after the prompt's response
+    // as the workspace the daemon made (`ws-made-1`, named after the prompt).
+    const w = world(["--paseo-remote", "--paseo-late-workspace", "--paseo-delay", "1500"]);
+    const s = start(w);
+    await s.waitFor(pickerOpen, 20000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
+    s.sendKeys({ text: "hello" }, "Enter");
+    await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
+    await s.waitFor(() => w.index().listAll().length === 1, 5000);
+    // Recorded at the first answer while the option says nothing: the picker's choice.
+    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
+    // The workspace the daemon made replaces it once the option names it.
+    await s.waitFor(() => w.index().listAll()[0]?.workspace?.id === "ws-made-1", 10000);
+    expect(w.index().listAll()).toHaveLength(1);
+    expect(w.index().listAll()[0]!).toMatchObject({ workspace: { id: "ws-made-1", name: "hello" }, title: "hello", daemon: { target: TARGET, serverId: "fake-paseo-server" } });
+  }, 40000);
+
   test("A reopened remote session is recorded with the workspace its response names", async () => {
     const w = listWorld();
     const repo = w.dir("repo");

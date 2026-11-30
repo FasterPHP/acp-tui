@@ -91,7 +91,7 @@ export function workspaceValue(session: Pick<Session, "configOptions">): string 
 }
 
 /** The session's workspace as far as it is known, or null (none chosen, a new workspace in the
- *  client's folder, or a session without the option or the metadata). */
+ *  client's folder, or a session without the option, a picker's choice or the metadata). */
 export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo"> & Partial<Pick<Session, "id">>): SessionWorkspace | null {
   const option = workspaceOption(session);
   const value = workspaceValue(session);
@@ -106,6 +106,11 @@ export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo
     const name = text(entry?.name) || (meta?.id === value ? meta.name : null) || null;
     return { id: value, name, path: text(entry?.description) || null };
   }
+  // The option says nothing (it can be left out of an update for a while, as the bridge does
+  // right after it creates the agent): the picker's choice for this session, else the response's
+  // `_meta.paseo.workspace`.
+  const chosen = session.id ? chosenWorkspaces.get(session.id) : undefined;
+  if (chosen) return { id: chosen.workspace.id, name: chosen.workspace.name, path: chosen.workspace.path || null };
   const meta = session.paseo?.session?.workspace ?? null;
   return meta !== null ? { id: meta.id, name: meta.name, path: null } : null;
 }

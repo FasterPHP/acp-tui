@@ -95,14 +95,22 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
   let fallbackTitle: string | null = null;
   let title: string | null = null;
 
+  // The workspace last written with the record (`id` and `name`), so a later change is written too.
+  let recordedWorkspace: string | null = null;
+
+  /** A Paseo session's workspace: the `Workspace` option's chosen workspace (the picker sets it
+   *  after `session/new`, whose response named none), else the picker's choice while the option
+   *  says nothing, else `_meta.paseo` of the response that created or opened it. */
+  function workspaceOf(session: Session) {
+    const known = sessionWorkspace(session);
+    return cleanWorkspace(known !== null && known.id !== null ? { id: known.id, name: known.name } : (session.paseo?.session?.workspace ?? null));
+  }
+
   function record(session: Session, recordTitle: string | null): void {
     if (!session.id) return;
     key = { agent: identity.agent, sessionId: session.id };
-    // A Paseo session's workspace: the `Workspace` option's chosen workspace (the picker sets it
-    // after `session/new`, whose response named none), else `_meta.paseo` of the response that
-    // created or opened it.
-    const known = sessionWorkspace(session);
-    const workspace = cleanWorkspace(known !== null && known.id !== null ? { id: known.id, name: known.name } : (session.paseo?.session?.workspace ?? null));
+    const workspace = workspaceOf(session);
+    recordedWorkspace = workspace ? JSON.stringify([workspace.id, workspace.name ?? null]) : null;
     // The Paseo daemon it ran on, from `initialize`'s `_meta.paseo`.
     const daemon = daemonOf(session.paseo?.agent);
     index.record({
@@ -185,6 +193,12 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
           else waiting = null;
         }
       } else if (prev.turn !== null && next.turn === null && key !== null) answered = answered || endedAnswered(next);
+      // The workspace became known, or changed, after the session was recorded (the bridge names
+      // a new workspace's ID only once the daemon has made it): written with the record again.
+      if (key !== null && next.id === key.sessionId && (next.configOptions !== prev.configOptions || next.paseo !== prev.paseo)) {
+        const workspace = workspaceOf(next);
+        if (workspace && JSON.stringify([workspace.id, workspace.name ?? null]) !== recordedWorkspace) record(next, title);
+      }
       if (next.title !== prev.title) {
         const changed = next.title ?? fallbackTitle;
         if (changed !== title) {
