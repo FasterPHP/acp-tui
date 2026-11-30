@@ -6,6 +6,8 @@ import { createSession, type PaseoAgentMeta, type Session } from "acp-model";
 import {
   applyWorkspaceChange,
   needsWorkspacePicker,
+  newWorkspaceValue,
+  rememberChosenWorkspace,
   noWorkspaceMessage,
   orderWorkspaces,
   readWorkspaceList,
@@ -71,6 +73,13 @@ describe("sessionWorkspace and workspaceParts", () => {
     expect(sessionWorkspace(session(agent(true), "new:/srv/app"))).toEqual({ id: null, name: null, path: "/srv/app" });
     expect(workspaceParts(session(agent(true), "new:/srv/app"))).toEqual(["/srv/app"]);
   });
+  test("a new workspace chosen in the picker: the chosen workspace's name and path, and its ID to record", () => {
+    const s = { ...session(agent(true), "new:/srv/app"), id: "picked-1" } as Session;
+    rememberChosenWorkspace("picked-1", { id: "ws-app", name: "app", path: "/srv/app", hostPath: "/srv/app" });
+    expect(newWorkspaceValue({ hostPath: "/srv/app" })).toBe("new:/srv/app");
+    expect(sessionWorkspace(s)).toEqual({ id: "ws-app", name: "app", path: "/srv/app" });
+    expect(workspaceParts(s)).toEqual(["app", "/srv/app"]);
+  });
   test("the response's metadata when the option says nothing", () => {
     expect(sessionWorkspace(session(agent(true), null, { id: "ws-x", name: "x" }))).toEqual({ id: "ws-x", name: "x", path: null });
   });
@@ -89,8 +98,8 @@ describe("the list, its changes and its order", () => {
   const list = readWorkspaceList({ workspaces: [{ id: "ws-app", name: "app", path: "/srv/app" }, { id: "ws-lib", name: "lib", path: "/srv/lib" }, { id: "ws-app", name: "dup" }, { name: "no id" }, 7] });
   test("read in order, without duplicates or entries without an ID", () => {
     expect(list).toEqual([
-      { id: "ws-app", name: "app", path: "/srv/app" },
-      { id: "ws-lib", name: "lib", path: "/srv/lib" },
+      { id: "ws-app", name: "app", path: "/srv/app", hostPath: "/srv/app" },
+      { id: "ws-lib", name: "lib", path: "/srv/lib", hostPath: "/srv/lib" },
     ]);
     expect(readWorkspaceList(null)).toEqual([]);
   });

@@ -62,7 +62,7 @@ import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
-import { needsWorkspacePicker, noWorkspaceMessage, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
+import { needsWorkspacePicker, newWorkspaceValue, noWorkspaceMessage, rememberChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -663,7 +663,12 @@ export async function startOn(controller: ConnectedController, options: StartLau
         if (method === WORKSPACES_CHANGED_METHOD) listener(params);
       }),
       recent: recentWorkspaceIds(index.listAll(), launch.agentName),
-      choose: (workspace) => using.setConfigOption(WORKSPACE_OPTION_ID, workspace.id),
+      // A new workspace in the chosen workspace's folder, as the bridge's `--workspace` makes one.
+      choose: async (workspace) => {
+        const sessionId = using.getSession().id;
+        if (sessionId) rememberChosenWorkspace(sessionId, workspace);
+        await using.setConfigOption(WORKSPACE_OPTION_ID, newWorkspaceValue(workspace));
+      },
     });
 
   if (!card || !daemon) return request(controller);

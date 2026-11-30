@@ -30,10 +30,28 @@ export interface PaseoWorkspace {
   readonly name: string;
   /** The host path, sanitised; "" when the bridge sent none. */
   readonly path: string;
+  /** The host path as sent: what the `Workspace` value `new:<path>` carries. */
+  readonly hostPath: string;
 }
 
-/** What a session's workspace is known to be: an existing workspace (`id`), or a new workspace in a
- *  host folder not yet made (`id` null). */
+/** The `Workspace` value for a new workspace in `workspace`'s folder, as the bridge's `--workspace`
+ *  makes one (`bridge-workspaces` "Workspaces listed in the option": `new:<path>`; Marcus, 30
+ *  November 2026). */
+export function newWorkspaceValue(workspace: Pick<PaseoWorkspace, "hostPath">): string {
+  return `new:${workspace.hostPath}`;
+}
+
+// The workspace chosen in the picker for each session, by session ID: a new workspace has no name
+// until the daemon titles it, so the one the folder was chosen by is shown and recorded meanwhile.
+const chosenWorkspaces = new Map<string, { readonly value: string; readonly workspace: PaseoWorkspace }>();
+
+/** Remembers the picker's choice for `sessionId` (set as `newWorkspaceValue(workspace)`). */
+export function rememberChosenWorkspace(sessionId: string, workspace: PaseoWorkspace): void {
+  chosenWorkspaces.set(sessionId, { value: newWorkspaceValue(workspace), workspace });
+}
+
+/** What a session's workspace is known to be: the workspace it is in, or for a new workspace not yet
+ *  made, the one its folder was chosen by in the picker (`id`; null when neither is known). */
 export interface SessionWorkspace {
   readonly id: string | null;
   readonly name: string | null;
@@ -74,11 +92,15 @@ export function workspaceValue(session: Pick<Session, "configOptions">): string 
 
 /** The session's workspace as far as it is known, or null (none chosen, a new workspace in the
  *  client's folder, or a session without the option or the metadata). */
-export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo">): SessionWorkspace | null {
+export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo"> & Partial<Pick<Session, "id">>): SessionWorkspace | null {
   const option = workspaceOption(session);
   const value = workspaceValue(session);
   if (option !== null && value !== null && value !== "" && value !== "new") {
-    if (value.startsWith("new:")) return { id: null, name: null, path: text(value.slice(4)) || null };
+    if (value.startsWith("new:")) {
+      const chosen = session.id ? chosenWorkspaces.get(session.id) : undefined;
+      if (chosen && chosen.value === value) return { id: chosen.workspace.id, name: chosen.workspace.name, path: chosen.workspace.path || null };
+      return { id: null, name: null, path: text(value.slice(4)) || null };
+    }
     const entry = entriesOf(option).find((e) => e.value === value);
     const meta = session.paseo?.session?.workspace ?? null;
     const name = text(entry?.name) || (meta?.id === value ? meta.name : null) || null;
@@ -91,7 +113,7 @@ export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo
 /** Whether a new session needs the picker (design D12a): the bridge's target is remote, it lists
  *  the extension `workspaces`, and the session's `Workspace` option has no value. Never for a
  *  local target or a direct harness (no `_meta.paseo`). */
-export function needsWorkspacePicker(session: Pick<Session, "configOptions" | "paseo">): boolean {
+export function needsWorkspacePicker(session: Pick<Session, "configOptions" | "paseo"> & Partial<Pick<Session, "id">>): boolean {
   const agent = session.paseo?.agent ?? null;
   if (agent === null || agent.daemon?.remote !== true || !hasPaseoExtension(agent, "workspaces")) return false;
   return workspaceValue(session) === "";
@@ -105,7 +127,7 @@ export function isRemotePaseo(session: Pick<Session, "paseo">): boolean {
 /** The splash's second identity row for a remote session: the workspace's name and host path, or
  *  whichever of them is known (the splash joins them with its separator, `·`); null when neither
  *  is (the launch directory is shown then). */
-export function workspaceParts(session: Pick<Session, "configOptions" | "paseo">): readonly string[] | null {
+export function workspaceParts(session: Pick<Session, "configOptions" | "paseo"> & Partial<Pick<Session, "id">>): readonly string[] | null {
   if (!isRemotePaseo(session)) return null;
   const workspace = sessionWorkspace(session);
   if (workspace === null) return null;
@@ -118,7 +140,8 @@ export function readWorkspace(value: unknown): PaseoWorkspace | null {
   if (!isRecord(value) || typeof value["id"] !== "string" || value["id"] === "") return null;
   const id = value["id"];
   const name = text(value["name"]) || text(value["title"]) || oneLine(id);
-  return { id, name, path: text(value["path"]) };
+  const hostPath = typeof value["path"] === "string" ? value["path"] : "";
+  return { id, name, path: text(hostPath), hostPath };
 }
 
 /** The workspaces of a `_paseo/workspaces/list` answer, in its order, without duplicate IDs. */

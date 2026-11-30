@@ -51,7 +51,7 @@ const prompts = (w: ListWorld) => w.received("paseo").filter((r) => r.method ===
 
 describe("Workspace picker for remote Paseo targets", () => {
   for (const [name, size] of SIZES) {
-    test(`Remote new session (${name}): recent workspace first, \`ap\` leaves only app, Enter sets Workspace before any prompt`, async () => {
+    test(`Remote new session (${name}): recent workspace first, \`ap\` leaves only app, Enter makes a new workspace in app's folder before any prompt`, async () => {
       const w = world(["--paseo-remote"]);
       w.record({ agent: "paseo", sessionId: "old-lib", directory: w.dir("repo"), title: "Earlier work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
       const s = start(w, ["paseo"], size);
@@ -73,7 +73,7 @@ describe("Workspace picker for remote Paseo targets", () => {
 
       s.sendKeys("Enter");
       await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
-      expect(configSets(w).map((r) => r.params)).toEqual([expect.objectContaining({ configId: "workspace", value: "ws-app" })]);
+      expect(configSets(w).map((r) => r.params)).toEqual([expect.objectContaining({ configId: "workspace", value: "new:/srv/app" })]);
       expect(prompts(w)).toEqual([]);
       // The splash's second identity row: the workspace and its host path, not the launch directory.
       await s.waitFor((p) => screen(p).includes("app · /srv/app"), 5000);
@@ -134,7 +134,7 @@ describe("Workspace picker for remote Paseo targets", () => {
     await s.waitFor((p) => entries(p).length === 1, 5000);
     s.sendKeys("Enter");
     await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
-    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-docs"]);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/docs"]);
   }, 40000);
 
   test("The chosen workspace is recorded in the index with the session", async () => {
@@ -181,7 +181,7 @@ describe("The picker from the session list", () => {
     await s.waitFor((p) => entries(p).length === 1, 5000);
     s.sendKeys("Enter");
     await s.waitFor((p) => !pickerOpen(p) && listRows(p).length === 0 && READY.test(screen(p)), 10000);
-    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-lib"]);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/lib"]);
     await s.waitFor((p) => screen(p).includes("lib · /srv/lib"), 5000);
   }, 40000);
 });
