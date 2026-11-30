@@ -49,6 +49,7 @@ import type { ElicitationHandler } from "../agent/client-handler.ts";
 import type { HarnessActivity } from "../agent/harness-activity.ts";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, launchArgv, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
+import { entryRun, listMetaFor, type Transport } from "../agent/transport.ts";
 import type { IndexingSink } from "../agent/indexing.ts";
 import { shortenHome } from "../layout/segments.ts";
 import type { DebugLogger } from "../log.ts";
@@ -208,6 +209,7 @@ function isDirectory(path: string): boolean {
  *  resolves false (logged); otherwise true. */
 async function scanList(
   controller: SessionController,
+  launch: Pick<LaunchDescription, "transport" | "paseoProvider">,
   cwd: string | undefined,
   logger: DebugLogger | undefined,
   each: (info: SessionInfo) => boolean,
@@ -218,7 +220,9 @@ async function scanList(
     let response;
     try {
       // Reading the pages is part of starting: a harness that goes silent here is stopped.
-      response = await controller.listSessions({ ...(cwd !== undefined ? { cwd } : {}), ...(cursor !== undefined ? { cursor } : {}) }, undefined, { startup: true });
+      // A Paseo harness lists only its entry's provider's sessions (spec tui-paseo "Sessions of a Paseo harness").
+      const meta = listMetaFor(launch);
+      response = await controller.listSessions({ ...(cwd !== undefined ? { cwd } : {}), ...(cursor !== undefined ? { cursor } : {}), ...(meta ? { _meta: meta } : {}) }, undefined, { startup: true });
     } catch (error) {
       // A harness stopped for its silence (or for printing terminal output) cannot answer the
       // rest of the start: that is the error, not a list that "failed".
@@ -283,7 +287,7 @@ async function resumeTarget(controller: SessionController, launch: LaunchDescrip
   // (design decision 13).
   if (!controller.support.list) return { sessionId, directory: launch.directory, title: null };
   let listed: SessionInfo | null = null;
-  const read = await scanList(controller, undefined, logger, (info) => {
+  const read = await scanList(controller, launch, undefined, logger, (info) => {
     if (info.sessionId !== sessionId) return false;
     listed = info;
     return true;
@@ -301,6 +305,8 @@ async function resumeTarget(controller: SessionController, launch: LaunchDescrip
 interface Candidate extends SessionTarget {
   readonly agent: string;
   readonly at: number;
+  /** How the session is opened: the launch's own for a session its harness lists, else the index's. */
+  readonly transport: Transport;
 }
 
 /**
@@ -327,12 +333,12 @@ async function latestCandidate(
   };
   // No controller: the default agent could not be started, so its list is skipped.
   if (controller?.support.list) {
-    await scanList(controller, directory, logger, (info) => {
+    await scanList(controller, launch, directory, logger, (info) => {
       // An agent that ignores the filter must not hand over another directory's session.
       if (info.cwd === directory) {
         const recorded = recordOf(launch.agentName, info.sessionId);
         const added = recorded?.addedDirectories;
-        consider({ sessionId: info.sessionId, agent: launch.agentName, directory, title: typeof info.title === "string" ? oneLine(info.title) || null : null, ...(added ? { addedDirectories: added } : {}), ...(recorded?.harness ? { harness: recorded.harness } : {}), at: instant(info.updatedAt) });
+        consider({ sessionId: info.sessionId, agent: launch.agentName, directory, title: typeof info.title === "string" ? oneLine(info.title) || null : null, ...(added ? { addedDirectories: added } : {}), ...(recorded?.harness ? { harness: recorded.harness } : {}), at: instant(info.updatedAt), transport: launch.transport ?? "direct" });
       }
       return false;
     }, onListError);
@@ -347,7 +353,7 @@ async function latestCandidate(
       // A session of an agent no longer configured could not be opened.
       continue;
     }
-    consider({ sessionId: record.sessionId, agent: record.agent, directory, title: record.title, ...(record.addedDirectories ? { addedDirectories: record.addedDirectories } : {}), ...(record.harness ? { harness: record.harness } : {}), at: instant(record.updatedAt) });
+    consider({ sessionId: record.sessionId, agent: record.agent, directory, title: record.title, ...(record.addedDirectories ? { addedDirectories: record.addedDirectories } : {}), ...(record.harness ? { harness: record.harness } : {}), at: instant(record.updatedAt), transport: record.transport ?? "direct" });
   }
   return best;
 }
@@ -427,7 +433,7 @@ async function prepareContinue(options: StartLaunchOptions): Promise<PreparedLau
     // The session's own directories (configuration, recorded, --add-dir): a harness that takes them as
     // arguments is launched with them, so a launch whose command now differs is launched again.
     const reopening = withDirectories(launch, { directory: target.directory, recorded: target.addedDirectories ?? [] });
-    if (best.agent === launch.agentName && launchArgv(reopening).join("\0") === launchArgv(launch).join("\0")) {
+    if (best.agent === launch.agentName && best.transport === (launch.transport ?? "direct") && launchArgv(reopening).join("\0") === launchArgv(launch).join("\0")) {
       // The agent that was launched (or, when it could not be, launched again: its start-up error).
       const using = controller ?? (controller = await connectLaunch(options));
       requireReopen(using, target.sessionId, reopening);
@@ -435,21 +441,31 @@ async function prepareContinue(options: StartLaunchOptions): Promise<PreparedLau
     }
     // Another agent's session (from the index), or one needing other arguments: that agent is
     // launched, and the one launched to list is closed as on exit (it has no session).
-    const entry = findAgent(catalogue(), best.agent);
-    // That harness's own template and directories replace the launched one's, and the session's
-    // directories are derived again with them.
-    const { additionalDirectoryArgs: _previousTemplate, harnessDirectories: _previousDirectories, ...launched } = launch;
+    const read = catalogue();
+    const entry = findAgent(read, best.agent);
+    // That harness's own run (its command by the session's transport, template, directories and
+    // hints) replaces the launched one's, and the session's directories are derived again with it.
+    const run = entryRun(entry, read, { recorded: best.transport, sessionId: best.sessionId });
+    const {
+      additionalDirectoryArgs: _previousTemplate,
+      harnessDirectories: _previousDirectories,
+      installHint: _previousInstall,
+      loginHint: _previousLogin,
+      startupTimeoutSeconds: _previousTimeout,
+      transport: _previousTransport,
+      paseoProvider: _previousProvider,
+      fallback: _previousFallback,
+      directRun: _previousDirect,
+      paseoRun: _previousPaseo,
+      transportNotices: _previousNotices,
+      ...launched
+    } = launch;
     const other: LaunchDescription = withDirectories(
       {
         ...launched,
         agentName: entry.name,
         agentSource: "index",
-        command: entry.command,
-        args: entry.args,
-        env: entry.env,
-        ...(entry.startupTimeoutSeconds !== undefined ? { startupTimeoutSeconds: entry.startupTimeoutSeconds } : {}),
-        ...(entry.additionalDirectoryArgs !== undefined ? { additionalDirectoryArgs: entry.additionalDirectoryArgs } : {}),
-        ...(entry.harnessDirectories !== undefined ? { harnessDirectories: entry.harnessDirectories } : {}),
+        ...run,
         directory: target.directory,
         directorySource: "index",
       },
@@ -522,7 +538,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const recorded = recordedHarness(controller.agentInfo);
   const recorder = createSessionRecorder(
     index,
-    { agent: launch.agentName, ...(recorded ? { harness: recorded } : {}), ...(launch.agentName === AD_HOC_AGENT ? { command } : {}), ...(launch.addedDirectories ? { addedDirectories: launch.addedDirectories } : {}) },
+    { agent: launch.agentName, transport: launch.transport ?? "direct", ...(recorded ? { harness: recorded } : {}), ...(launch.agentName === AD_HOC_AGENT ? { command } : {}), ...(launch.addedDirectories ? { addedDirectories: launch.addedDirectories } : {}) },
     options.now ? { now: options.now } : {},
   );
   controller.subscribe((session) => recorder.observe(session));
@@ -552,6 +568,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
     notify(ignoresDirectoriesNotice(launch));
   }
   for (const text of launch.directoryNotices ?? []) notify(text);
+  for (const text of launch.transportNotices ?? []) notify(text);
   const directories = { additionalDirectories: byArguments || byAcp ? wanted : [], send: byAcp };
 
   const target: SessionTarget | null = options.target ?? null;
