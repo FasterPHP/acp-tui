@@ -37,9 +37,11 @@ import { indexingIntercept, type IndexingSink } from "../agent/indexing.ts";
 import { createDebugLogger, type DebugLogger } from "../log.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 
-/** Why a prompt was refused: a turn is running, the session is still being opened by load or
- *  resume (spec tui-sessions "Input while history loads"), or there is no session yet. */
-export type PromptRefusal = "turn_running" | "opening" | "no_session";
+/** Why a prompt was refused: a turn is running, a turn another Paseo client started is running
+ *  (spec tui-paseo "Prompts and interrupts during a foreign turn"), the session is still being
+ *  opened by load or resume (spec tui-sessions "Input while history loads"), or there is no
+ *  session yet. */
+export type PromptRefusal = "turn_running" | "foreign_turn" | "opening" | "no_session";
 
 /** A `resource_link` block sent after a prompt's text: a file mention (task 6.7). */
 export type ResourceLinkBlock = ResourceLink & { type: "resource_link" };
@@ -553,6 +555,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
       prompt(text: string, links: readonly ResourceLinkBlock[] = []): PromptResult {
         const session = core.session;
         if (session.opening !== null) return { accepted: false, reason: "opening" };
+        // Refused here, before the bridge's own `turn_running` refusal, so nothing is sent.
+        if (session.foreignTurn !== null) return { accepted: false, reason: "foreign_turn" };
         if (session.state !== "idle") {
           return { accepted: false, reason: "turn_running" };
         }

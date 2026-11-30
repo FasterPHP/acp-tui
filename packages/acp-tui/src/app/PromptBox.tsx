@@ -70,6 +70,9 @@ import { createPromptUndo } from "./prompt-undo.ts";
 
 /** The notice for Enter while a session is being opened (spec tui-sessions "Submit during load"). */
 export const HISTORY_LOADING_NOTICE = "the history is still loading; prompt kept";
+/** Enter while a turn another Paseo client started runs: nothing is sent and the draft stays
+ *  (spec tui-paseo "Prompts and interrupts during a foreign turn"). */
+export const FOREIGN_TURN_NOTICE = "a turn started on another Paseo client is running; wait for it to end";
 
 /** The picker each pill opens (the palette's config pickers, `src/overlay/`). */
 export const PILL_PICKERS: Record<PillCategory, KeyAction<"global">> = { mode: "pickMode", model: "pickModel", thought_level: "pickThoughtLevel" };
@@ -280,6 +283,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     }
     // The text stays in the box (spec tui-sessions "Input while history loads").
     else if (result.reason === "opening") controller.notify(HISTORY_LOADING_NOTICE, "muted");
+    else if (result.reason === "foreign_turn") controller.notify(FOREIGN_TURN_NOTICE);
     else {
       const esc = escLabel();
       controller.notify(esc ? `a turn is running: ${esc} twice to cancel it` : "a turn is running");

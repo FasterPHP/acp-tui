@@ -247,7 +247,20 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
       { type: "session_update", update: { sessionUpdate: "plan", entries: [{ content: "step", priority: "high", status: "pending" }] }, at: 2 },
       turn("completed", 3),
     ]);
-    expect(session.order.map((id) => session.items.get(id)?.kind)).toEqual(["plan", "marker"]);
+    expect(session.order.map((id) => session.items.get(id)?.kind)).toEqual(["marker", "plan", "marker"]);
+  });
+
+  test("a foreign turn's start adds the muted marker `from another Paseo client` above its user message; a recovered one adds none", () => {
+    const { session } = run(paseoSession(), [turn("started", 1), chunk("user_message_chunk", "hello from the phone", 2), turn("completed", 3)]);
+    const first = session.items.get(session.order[0]!);
+    expect(first).toMatchObject({ kind: "marker", markerKind: "notice", text: "from another Paseo client", tone: "muted", origin: "other" });
+    expect(session.items.get(session.order[1]!)?.kind).toBe("user_message");
+    // A duplicate start of the same turn adds no second marker.
+    const twice = run(paseoSession(), [turn("started", 1), turn("started", 2)]).session;
+    expect(markers(twice)).toHaveLength(1);
+    const recovered = reduce(paseoSession(), turn("started", 1, { recovered: true }));
+    expect(recovered.foreignTurn).not.toBeNull();
+    expect(markers(recovered)).toEqual([]);
   });
 
   test("the harness exiting ends a foreign turn", () => {

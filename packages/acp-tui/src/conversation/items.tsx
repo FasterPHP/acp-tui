@@ -451,7 +451,9 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
           const totals = createMemo(() => ctx.turnTotals?.(props.id), undefined, { equals: sameTotals });
           return meta("muted", () => <Segments segments={turnEndLine(m, glyphs, totals() ?? null, width())} theme={theme} />);
         }
-        const token: TokenName = m.markerKind === "error" ? "danger" : "warning";
+        // A notice with the `muted` tone (the marker above a turn another Paseo client started) is
+        // drawn quietly; other notices in `warning`, errors in `danger`.
+        const token: TokenName = m.markerKind === "error" ? "danger" : m.tone === "muted" ? "muted" : "warning";
         const prefix = m.markerKind === "error" ? "error: " : "";
         return meta(token, () => <Segments segments={[{ text: prefix + m.text.replace(/\n+$/, ""), token }]} theme={theme} wrap width={width()} />);
       }

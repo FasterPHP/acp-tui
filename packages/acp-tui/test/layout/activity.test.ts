@@ -264,3 +264,48 @@ describe("lingerLine with the run time", () => {
     for (const width of [10, 14, 20, 30, 52]) expect(displayWidth(lingered(width, "1m 05s"))).toBeLessThanOrEqual(width);
   });
 });
+
+// phase-2c-acp-tui-paseo (spec tui-paseo "Foreign turns shown", design D13): a turn another Paseo
+// client started reads `running <time> (another client)` at the right; in a narrow row the left gives
+// way first, as for an own turn, then the qualifier, then the word `running`, and the time stays.
+describe("activity bar for a foreign turn", () => {
+  const foreign = (running: ActivityInput["running"], width: number, extra: Partial<ActivityInput> = {}) =>
+    text({ running, plan: [], permissionOpen: false, runTime: "12s", foreign: true, ...extra }, width);
+  const READ = [{ title: "src/foo.ts", toolKind: "read" }] as const;
+
+  test("the right part is `running <time> (another client)`, the qualifier in muted", () => {
+    const row = activityBar({ running: [...READ], plan: [], permissionOpen: false, runTime: "12s", foreign: true }, 80)!;
+    expect(row.map((s) => s.text).join("")).toBe(aligned("    read src/foo.ts", "running 12s (another client)", 80));
+    expect(row.find((s) => s.text === " (another client)")?.token).toBe("muted");
+    expect(row.find((s) => s.text === "running ")?.token).toBe("tool.running");
+  });
+
+  test("with nothing running the right part stands alone; an own turn has no qualifier", () => {
+    expect(foreign([], 60)).toBe(aligned("  ", "running 12s (another client)", 60));
+    expect(text({ running: [...READ], plan: [], permissionOpen: false, runTime: "12s" }, 80)).toBe(aligned("    read src/foo.ts", "running 12s", 80));
+  });
+
+  test("narrow rows: the title is truncated, then dropped with the kind kept, then the qualifier goes, then `running`; the time stays", () => {
+    expect(foreign([...READ], 48)).toBe(aligned("    read src/foo.ts", "running 12s (another client)", 48));
+    // The title truncated (to no less than 12 columns), then dropped; the kind stays with the qualifier.
+    expect(foreign([{ title: "src/Http/Controllers/Router.php", toolKind: "read" }], 50)).toBe(aligned("    read src/Http/Co…", "running 12s (another client)", 50));
+    expect(foreign([...READ], 47)).toBe(aligned("    read", "running 12s (another client)", 47));
+    expect(foreign([...READ], 40)).toBe(aligned("    read", "running 12s (another client)", 40));
+    // Then the qualifier goes, with the left back as wide as the row allows.
+    expect(foreign([...READ], 36)).toBe(aligned("    read src/foo.ts", "running 12s", 36));
+    expect(foreign([...READ], 20)).toBe(aligned("    read", "running 12s", 20));
+    // Then `running`; the time stays.
+    expect(foreign([...READ], 16)).toBe(aligned("    read", "12s", 16));
+  });
+
+  test("awaiting permission stays beside the qualifier until the row is too narrow for both", () => {
+    expect(foreign([], 60, { permissionOpen: true })).toBe(aligned("    awaiting permission", "running 12s (another client)", 60));
+    expect(foreign([], 40, { permissionOpen: true })).toBe(aligned("    awaiting permission", "running 12s", 40));
+  });
+
+  test("the lingering line keeps the qualifier while the title has its 12 columns", () => {
+    const line = (width: number) => lingerLine({ title: "src/foo.ts", kind: "read", failed: false }, width, 2, undefined, "12s", true).map((s) => s.text).join("");
+    expect(line(60)).toBe(aligned("  ✓ read src/foo.ts", "running 12s (another client)", 60));
+    expect(line(40)).toBe(aligned("  ✓ read src/foo.ts", "running 12s", 40));
+  });
+});

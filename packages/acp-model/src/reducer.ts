@@ -728,7 +728,10 @@ function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind:
     if (known !== null && sameTurn(known.turnId, n.turnId)) return session;
     const foreignTurn = { turnId: n.turnId, startedAt: at, recovered: n.recovered };
     const turn = session.turn === null ? emptyTurn(at, false) : session.turn.promptOpen ? session.turn : { ...session.turn, startedAt: at };
-    return settle({ ...session, foreignTurn }, turn);
+    // The marker above the turn's user message (design D6). A turn a load announced (`recovered`)
+    // has its user message in the history already, so it gets none.
+    const marked = n.recovered ? session : appendForeignMarker(session);
+    return settle({ ...marked, foreignTurn }, turn);
   }
   if (known === null || !sameTurn(known.turnId, n.turnId)) return session;
   const marker = {
@@ -752,6 +755,22 @@ function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind:
   next = { ...appendItem(next, item), nextMarkerSeq: next.nextMarkerSeq + 1 };
   const turn = next.turn === null ? null : { ...next.turn, planReportedThisTurn: false, interrupted: false };
   return settle(next, turn);
+}
+
+/** The text of the marker row above a turn another Paseo client started. */
+export const FOREIGN_TURN_MARKER = "from another Paseo client";
+
+function appendForeignMarker(session: Session): Session {
+  const item: MarkerItem = {
+    id: `marker:${session.nextMarkerSeq}`,
+    status: "final",
+    origin: "other",
+    kind: "marker",
+    markerKind: "notice",
+    text: FOREIGN_TURN_MARKER,
+    tone: "muted",
+  };
+  return { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
 }
 
 /** The permission record a `_paseo/permission_resolved` names: by tool call ID, else by Paseo's

@@ -11,7 +11,10 @@
 // them does the word `running` go before the time (run-time-and-cmd-keys design D4 and D5). The text starts in the conversation's text column, after the gutter
 // (day-one-feedback task 7.2), so it lines up with the tool glyphs above it, and at least one space
 // separates the left from the run time. `running <time>` alone is a valid row. (The turn's count that
-// focus-groups put at the right is gone: the gap lines and the turn-end line carry it.)
+// focus-groups put at the right is gone: the gap lines and the turn-end line carry it.) A turn
+// another Paseo client started reads `running <time> (another client)`, the qualifier in `muted`;
+// in a narrow row the left gives way first, then the qualifier, then the word (spec tui-paseo
+// "Foreign turns shown").
 import type { Session, ToolCallItem } from "acp-model";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
 import { toolTitleText } from "../conversation/tool-title.ts";
@@ -29,6 +32,9 @@ export interface ActivityInput {
   permissionOpen: boolean;
   /** The running turn's run time as drawn (`4m 35s`; the row adds `running`), or null (idle, or no turn yet). */
   runTime?: string | null;
+  /** The running turn is one another Paseo client started: the run time is followed by
+   *  `(another client)` (spec tui-paseo "Foreign turns shown"). */
+  foreign?: boolean;
 }
 
 type StatusGlyphs = { readonly ok: string; readonly fail: string };
@@ -126,12 +132,27 @@ function kindBefore(kind: string, title: string): string {
   return titleNamesKind(kind, title) ? "" : kind;
 }
 
+/** What follows the run time of a turn another Paseo client started, in `muted`. */
+export const FOREIGN_QUALIFIER = "(another client)";
+
 /** `running <time>` on the activity line: the word in the turn-state's running token, the time in
  *  `muted`; with `word` false the time alone (a row too narrow for both). None when no turn. */
 function runTimeOf(runTime: string | null | undefined, word = true): Segment[] {
   if (!runTime) return [];
   const time: Segment = { text: runTime, token: "muted" };
   return word ? [{ text: "running ", token: TURN_TOKENS.running }, time] : [time];
+}
+
+/**
+ * The right part's forms, widest first: for a foreign turn `running <time> (another client)`, then,
+ * for every turn, `running <time>` and the time alone (design D13 of phase-2c: the qualifier goes
+ * before the word `running`, and the time stays). Empty when no turn.
+ */
+function runTimeForms(runTime: string | null | undefined, foreign = false): Segment[][] {
+  const full = runTimeOf(runTime);
+  if (full.length === 0) return [[]];
+  const forms = [full, runTimeOf(runTime, false)];
+  return foreign ? [[...full, { text: ` ${FOREIGN_QUALIFIER}`, token: "muted" }], ...forms] : forms;
 }
 
 /** `left` then spaces then `right`, `right` ending at `width`; the spaces at least one. */
@@ -191,13 +212,14 @@ export function activityBar(
 ): Segment[] | null {
   const indent = gutter + tickReserve(glyphs);
   const p = parts(input);
-  const full = runTimeOf(input.runTime);
-  const short = runTimeOf(input.runTime, false);
+  const forms = runTimeForms(input.runTime, input.foreign === true);
+  const short = forms.at(-1)!;
+  // The widest form beside `left` columns, else the time alone.
+  const widest = (left: number) => forms.find((f) => left + segmentsWidth(f) + 1 <= width) ?? short;
   const blank: Segment = { text: " ".repeat(gutter), token: "muted" };
   if (!p.running && !p.plan && !p.awaiting) {
-    if (full.length === 0) return null;
-    const right = gutter + segmentsWidth(full) + 1 <= width ? full : short;
-    return fitSegments(join([blank], right, width), width);
+    if (short.length === 0) return null;
+    return fitSegments(join([blank], widest(gutter), width), width);
   }
   // Most detailed first: both titles, then the plan entry dropped, then the tool title (its kind
   // stays), then the kind and the plan; `running <time>` and `awaiting permission` always stay,
@@ -210,7 +232,7 @@ export function activityBar(
     [[p.plan, false], [p.awaiting, false]],
     [[p.awaiting, false]],
   ];
-  for (const right of full.length > 0 ? [full, short] : [full]) {
+  for (const right of forms) {
     const room = width - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
     for (const attempt of attempts) {
       const list = attempt.flatMap(([part, tail]) => (part && !(part.kind === "running" && !tail && part.head.text === "") ? [{ part, tail }] : []));
@@ -221,7 +243,7 @@ export function activityBar(
   }
   // Nothing fits beside the run time: `awaiting permission` (when open) is cut to the room left of
   // it, or the run time stands alone; the run time is cut only when it alone is wider than the row.
-  const right = !p.awaiting && gutter + segmentsWidth(full) + 1 <= width ? full : short;
+  const right = !p.awaiting ? widest(gutter) : short;
   const room2 = width - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
   const left = p.awaiting && room2 > indent + 1 ? fitSegments(render([{ part: p.awaiting, tail: false }], new Map(), indent), room2) : [];
   return fitSegments(join(left.length > 0 ? left : [blank], right, width), width);
@@ -249,6 +271,7 @@ export function lingerLine(
   indent: number = LIVE_GLYPHS.gutterWidth,
   glyphs: { readonly ok: string; readonly fail: string } = LIVE_GLYPHS.toolStatus,
   runTime: string | null = null,
+  foreign = false,
 ): Segment[] {
   const glyph = call.failed ? glyphs.fail : glyphs.ok;
   // The glyph padded to the reserve the running line keeps (`tickReserve`), so the title stays put.
@@ -258,8 +281,8 @@ export function lingerLine(
   const kind = oneLine(call.kind ?? "");
   const title = kind === "" || titleNamesKind(kind, bare) ? bare || kind : bare === "" || bare.toLowerCase() === kind.toLowerCase() ? kind : `${kind} ${bare}`;
   const roomFor = (right: Segment[]) => width - displayWidth(head) - (right.length > 0 ? segmentsWidth(right) + 1 : 0);
-  const wordy = runTimeOf(runTime);
-  const right = roomFor(wordy) >= MIN_TAIL ? wordy : runTimeOf(runTime, false);
+  const forms = runTimeForms(runTime, foreign);
+  const right = forms.find((f, i) => i === forms.length - 1 || roomFor(f) >= MIN_TAIL)!;
   const room = roomFor(right);
   const text = title === "" || room < 1 ? "" : truncateEnd(title, room);
   const left: Segment[] = [{ text: `${head}${text}`, token: "muted" }];

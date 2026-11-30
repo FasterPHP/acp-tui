@@ -155,6 +155,9 @@ export type MarkerItem =
       readonly kind: "marker";
       readonly markerKind: "error" | "notice";
       readonly text: string;
+      /** `muted` for a notice drawn quietly instead of in the warning colour: the marker
+       *  `from another Paseo client` above a foreign turn. Absent: the kind's own colour. */
+      readonly tone?: "muted";
     };
 
 export type Item =

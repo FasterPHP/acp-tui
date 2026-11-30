@@ -121,8 +121,9 @@ export const ActivityBar: BlockComponent = (props: BlockProps) => {
     const width = props.width - RIGHT_MARGIN - (scrollbar !== undefined && props.layout.scrollbar ? SCROLLBAR_COLUMNS : 0);
     const time = running ? runTime() : null;
     const lingering = linger();
-    if (running && lingering && tools.length === 0 && plan.length === 0 && !permissionOpen) return lingerLine(lingering, width, undefined, undefined, time);
-    return activityBar({ running: tools, plan, permissionOpen, runTime: time }, width);
+    const foreign = running && store.session.foreignTurn !== null;
+    if (running && lingering && tools.length === 0 && plan.length === 0 && !permissionOpen) return lingerLine(lingering, width, undefined, undefined, time, foreign);
+    return activityBar({ running: tools, plan, permissionOpen, runTime: time, foreign }, width);
   });
   // The line keeps its row for the whole session, blank until something has run (task 13.2).
   createEffect(() => props.onHeight(ACTIVITY_LINE_ROWS));

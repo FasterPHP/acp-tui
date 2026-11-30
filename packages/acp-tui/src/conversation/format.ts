@@ -16,7 +16,7 @@ import { toolTitleText } from "./tool-title.ts";
 import { isStoppedTool } from "./tool-state.ts";
 import { countSegments } from "./counts.ts";
 import type { TurnTotals } from "./turn-totals.ts";
-import { answeredLabel, questionLines } from "./permission-label.ts";
+import { CORRECTION_SEPARATOR, correctionLabel, optionKind, outcomeLabel, questionLines } from "./permission-label.ts";
 import { splitEmoji, type EmojiClass } from "../render/emoji/emoji.ts";
 import { terminalEmojiClasses } from "./markdown/context.ts";
 import { EMOJI_NAME_TOKEN } from "./markdown/emoji.ts";
@@ -268,16 +268,6 @@ export function planLine(entries: readonly PlanEntry[]): Segment[] {
   return [{ text: `plan ${done}/${entries.length}`, token: "muted" }];
 }
 
-const OUTCOME_LABELS: Record<string, string> = {
-  allow_once: "allow once",
-  allow_always: "allow always",
-  reject_once: "reject once",
-  reject_always: "reject always",
-};
-
-/** A request the agent withdrew (`$/cancel_request`; spec tui-agent-session "Permission withdrawal"). */
-export const WITHDRAWN_LABEL = "withdrawn by agent";
-
 /** Whether a record's question has line breaks to show expanded (its record is then collapsible). */
 export function permissionHasQuestion(item: PermissionRecordItem): boolean {
   return questionLines(item.title).length > 0;
@@ -291,25 +281,52 @@ export function permissionQuestionRows(item: PermissionRecordItem, named: readon
   );
 }
 
-/** Permission outcome one-liner without its gutter: `#2 permission  allow once  Edit src/x.ts`.
- *  `expanded` leaves the question to the card below it (when it has line breaks). */
-export function permissionLine(item: PermissionRecordItem, tool: ToolCallItem | null, width: number, expanded = false): Segment[] {
+/** The outcome's token: the chosen option's kind (here or, with Paseo, on another client) in
+ *  `tool.ok` for an allow and `tool.fail` for a reject; anything else `muted`. */
+function outcomeToken(item: PermissionRecordItem): Segment["token"] {
   const outcome = item.outcome;
-  const label =
-    outcome.type === "answered" ? (answeredLabel(item) ?? OUTCOME_LABELS[outcome.optionKind] ?? oneLine(outcome.optionKind)) : outcome.type === "withdrawn" ? WITHDRAWN_LABEL : outcome.type;
-  const token = outcome.type === "answered" ? (outcome.optionKind.startsWith("allow") ? "tool.ok" : "tool.fail") : "muted";
+  const kind = outcome.type === "answered" ? outcome.optionKind : outcome.type === "answered_elsewhere" ? optionKind(item, outcome.optionId) : null;
+  if (kind === null) return "muted";
+  return kind.startsWith("allow") ? "tool.ok" : kind.startsWith("reject") ? "tool.fail" : "muted";
+}
+
+/** Permission outcome one-liner without its gutter: `#2 permission  allow once  Edit src/x.ts`.
+ *  A lost race (Paseo) follows the user's answer with `· answered first on another client: <option
+ *  name>` in `warning`. `expanded` leaves the question to the card below it (when it has line breaks). */
+export function permissionLine(item: PermissionRecordItem, tool: ToolCallItem | null, width: number, expanded = false): Segment[] {
+  const correction = correctionLabel(item);
   const head: Segment[] = [
     { text: tool ? `#${tool.index} ` : "", token: "muted" },
     { text: "permission  ", token: "muted" },
-    { text: label, token },
+    { text: outcomeLabel(item), token: outcomeToken(item) },
+    ...(correction !== null ? [{ text: CORRECTION_SEPARATOR, token: "muted" as const }, { text: correction, token: "warning" as const }] : []),
     { text: "  ", token: "muted" },
   ];
-  if (expanded && permissionHasQuestion(item)) return fitSegments(head.slice(0, 3), width);
+  if (expanded && permissionHasQuestion(item)) return fitSegments(head.slice(0, -1), width);
   return fitWithTitle(head, { text: oneLine(item.title || tool?.title || ""), token: "text" }, [], width);
 }
 
 function stopReasonLabel(reason: string): string {
   return reason.replace(/_/g, " ");
+}
+
+/** What a turn ended a foreign turn's end line with, after acp-tui's own interrupt. */
+export const FOREIGN_INTERRUPTED = "interrupted (turn started on another client)";
+
+/** The turn-end line's first part. A foreign turn's end (spec tui-paseo "Foreign turns shown") is
+ *  read from `foreign` before the stand-in stop reason: `interrupted (turn started on another
+ *  client)` when acp-tui interrupted it, `cancelled` when another client did, `failed` with the
+ *  error (sanitised by the model), else `end turn`. An own turn's: `interrupted` when the user
+ *  interrupted it, whatever the agent answered, else the stop reason. */
+function turnEndReason(marker: Extract<MarkerItem, { markerKind: "turn_end" }>): string {
+  const foreign = marker.foreign;
+  if (foreign !== undefined) {
+    if (marker.interrupted) return FOREIGN_INTERRUPTED;
+    if (foreign.state === "cancelled") return "cancelled";
+    if (foreign.state === "failed") return foreign.error ? `failed: ${oneLine(foreign.error)}` : "failed";
+    return "end turn";
+  }
+  return marker.interrupted ? "interrupted" : stopReasonLabel(marker.stopReason);
 }
 
 /** Turn-end marker without its gutter: `end turn · 1.2s · ctx 38k/200k`; `interrupted` replaces
@@ -325,7 +342,7 @@ export function turnEndLine(
 ): Segment[] {
   const separator = glyphs.separator;
   const usage: UsageUpdate | null = marker.usage;
-  const reason = marker.interrupted ? "interrupted" : stopReasonLabel(marker.stopReason);
+  const reason = turnEndReason(marker);
   const counts = totals !== null && totals.gaps > 1 ? countSegments(totals.counts, { states: ["failed", "stopped"], kinds: ["thoughts"], separator }) : [];
   const context = usage && usage.size > 0 ? `ctx ${formatCount(usage.used)}/${formatCount(usage.size)}` : null;
   const build = (withCounts: boolean, withContext: boolean): Segment[] => {
