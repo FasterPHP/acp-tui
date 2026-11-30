@@ -43,6 +43,9 @@ export interface AppActions {
   /** `/add-dir <path>` (session/switch.ts `addDirectory`): resolves with what was done or why not.
    *  `confirm` is asked, with the text of the restart entry, only for a harness that must restart. */
   addDirectory?(path: string, confirm: (restart: string) => Promise<boolean>): Promise<AddDirectoryResult>;
+  /** "Move this session to Paseo" (session/switch.ts `moveToPaseo`): asks, moves, and says what
+   *  happened in notices; resolves once done. */
+  moveToPaseo?(): Promise<void>;
 }
 
 export interface AppContextValue {

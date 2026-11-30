@@ -1596,7 +1596,8 @@
                   "cycleThoughtLevel",
                   "keyHelp",
                   "configProblems",
-                  "addDirectory"
+                  "addDirectory",
+                  "moveToPaseo"
                 ]
               },
               {
@@ -1604,7 +1605,7 @@
               }
             ]
           },
-          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory."
+          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo."
         },
         "prompt": {
           "type": "object",

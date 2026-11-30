@@ -9,10 +9,12 @@
 // list when a "New session with <entry>" row asked it (`PaseoCardOverList`). `try again` is selected
 // when the card opens: a stray Enter only sends the session request again, which starts nothing.
 // `c` copies the start command, and so does Ctrl+C (acp-tui's copy key) while the card is open.
+// The same card asks the confirmation of "Move this session to Paseo" (design D10, step 1: `move`
+// and `cancel`, `cancel` selected), docked in the card's place while the session is idle.
 import { createEffect, createMemo, createSignal, onCleanup, onMount, For, Show, type Accessor, type JSX } from "solid-js";
 import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import type { BoxRenderable, KeyEvent } from "@opentui/core";
-import type { PaseoCardAnswer, PaseoCardAsk, PaseoCardQuestion } from "../agent/paseo-daemon.ts";
+import type { MoveCardAnswer, MoveCardAsk, MoveCardQuestion, PaseoCardAnswer, PaseoCardAsk, PaseoCardQuestion } from "../agent/paseo-daemon.ts";
 import { useApp, useConfig } from "../app/context.ts";
 import { cardMaxRows, cardSpanStyle, OPTION_GUARD_MS, type CardSegment } from "../app/permission.ts";
 import { OVERLAY_BOTTOM } from "../layout/layout.ts";
@@ -48,11 +50,36 @@ export function paseoParagraphs(question: PaseoCardQuestion): ClientParagraph[] 
   ];
 }
 
+/** The confirmation card's first line (phase-2c design D10). */
+export const MOVE_TITLE = "Move this session to Paseo";
+
+/** The confirmation card's paragraphs: the title and what the move does. */
+export function moveParagraphs(question: MoveCardQuestion): ClientParagraph[] {
+  return [
+    { text: MOVE_TITLE, token: "text" },
+    { text: `acp-tui stops ${clean(question.harness)}, Paseo reopens the session as ${clean(question.provider)}, and it is then shared with Paseo Desktop and the phone.`, token: "text" },
+  ];
+}
+
+/** Either question the card asks. */
+export type CardQuestion = PaseoCardQuestion | MoveCardQuestion;
+
+const isMove = (question: CardQuestion): question is MoveCardQuestion => "kind" in question && question.kind === "move";
+
+/** What the card draws for a question: its paragraphs, options and answers, and the command `c` copies. */
+function cardView(question: CardQuestion): { readonly paragraphs: ClientParagraph[]; readonly labels: readonly string[]; readonly answers: readonly string[]; readonly command: string | null; readonly selected: number } {
+  // `cancel` is selected on the move's card: a stray Enter stops nothing.
+  if (isMove(question)) return { paragraphs: moveParagraphs(question), labels: ["move", "cancel"], answers: ["move", "cancel"], command: null, selected: 1 };
+  const { labels, answers } = paseoOptions(question);
+  return { paragraphs: paseoParagraphs(question), labels, answers, command: question.startCommand !== null ? clean(question.startCommand) : null, selected: 0 };
+}
+
 // -- Host -----------------------------------------------------------------------------------------
 
 export interface PaseoCardOpen {
-  readonly question: PaseoCardQuestion;
-  answer(answer: PaseoCardAnswer): void;
+  readonly question: CardQuestion;
+  /** One of the question's answers (`PaseoCardAnswer`, or `MoveCardAnswer` for the move's card). */
+  answer(answer: string): void;
 }
 
 export interface PaseoCardHost {
@@ -60,6 +87,8 @@ export interface PaseoCardHost {
   readonly current: Accessor<PaseoCardOpen | null>;
   /** For the session switcher: shows the card and resolves with the answer. */
   readonly ask: PaseoCardAsk;
+  /** For "Move this session to Paseo": shows the confirmation card and resolves with the answer. */
+  readonly confirmMove: MoveCardAsk;
   /** How the card copies the command. */
   readonly clipboard: ClipboardModeSource;
   readonly copier?: (options: CopierOptions) => Copier;
@@ -81,21 +110,30 @@ export function createPaseoCardHost(options: PaseoCardHostOptions = {}): PaseoCa
     clipboard: options.clipboard ?? "auto",
     ...(options.copier ? { copier: options.copier } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
-    ask: (question) =>
-      new Promise<PaseoCardAnswer>((resolve) => {
-        options.logger?.log({ event: "paseo_card", still: question.still, direct: question.direct, command: question.startCommand !== null });
-        const open: PaseoCardOpen = {
-          question,
-          answer: (answer) => {
-            if (current() !== open) return;
-            options.logger?.log({ event: "paseo_card_answered", answer });
-            setCurrent(null);
-            resolve(answer);
-          },
-        };
-        setCurrent(open);
-      }),
+    ask: (question) => {
+      options.logger?.log({ event: "paseo_card", still: question.still, direct: question.direct, command: question.startCommand !== null });
+      return show<PaseoCardAnswer>(question);
+    },
+    confirmMove: (question) => {
+      options.logger?.log({ event: "move_card" });
+      return show<MoveCardAnswer>(question);
+    },
   };
+
+  function show<A extends string>(question: CardQuestion): Promise<A> {
+    return new Promise<A>((resolve) => {
+      const open: PaseoCardOpen = {
+        question,
+        answer: (answer) => {
+          if (current() !== open) return;
+          options.logger?.log({ event: "paseo_card_answered", answer });
+          setCurrent(null);
+          resolve(answer as A);
+        },
+      };
+      setCurrent(open);
+    });
+  }
 }
 
 // -- Card -----------------------------------------------------------------------------------------
@@ -133,11 +171,12 @@ function CardBody(props: CardBodyProps): JSX.Element {
   let box: BoxRenderable | undefined;
   const appearedAt = Date.now();
   const guarded = () => Date.now() - appearedAt < OPTION_GUARD_MS;
-  const [cursor, setCursor] = createSignal(0);
   const focused = () => store.ui.focus === "card";
   const question = () => props.open.question;
-  const options = createMemo(() => paseoOptions(question()));
-  const command = () => (question().startCommand !== null ? clean(question().startCommand) : null);
+  const view = createMemo(() => cardView(question()));
+  const [cursor, setCursor] = createSignal(cardView(props.open.question).selected);
+  const options = () => view();
+  const command = () => view().command;
 
   const copier = (props.host.copier ?? createCopier)({ renderer, mode: props.host.clipboard, ...(props.host.logger ? { logger: props.host.logger } : {}) });
   onCleanup(() => void copier.dispose());
@@ -165,7 +204,7 @@ function CardBody(props: CardBodyProps): JSX.Element {
     if (store.ui.focus === "card") store.setFocus(props.returnFocus);
   });
 
-  const page = createMemo((): CardPage => ({ kind: "client", subtitle: FROM_ACP_TUI, paragraphs: paseoParagraphs(question()), options: options().labels, cursor: cursor() }));
+  const page = createMemo((): CardPage => ({ kind: "client", subtitle: FROM_ACP_TUI, paragraphs: view().paragraphs, options: view().labels, cursor: cursor() }));
   const padding = () => config().cards.padding;
   const hints = () => hintsFor(keyMap, command() !== null);
   const whole = createMemo(() => elicitationRows(page(), props.width, { focused: false, maxRows: Number.MAX_SAFE_INTEGER, hints: hints(), padding: { rows: 0, columns: padding().columns } }).length);

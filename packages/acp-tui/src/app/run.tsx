@@ -91,7 +91,7 @@ import { openSessionIndex } from "../session/session-index.ts";
 import { SessionOpenFailure } from "../session/start.ts";
 import { createSessionStore, type SessionStore } from "../session/store.ts";
 import { watchTimelineReset } from "../session/paseo-reload.ts";
-import { createSessionSwitcher } from "../session/switch.ts";
+import { createSessionSwitcher, MOVE_REFUSED_CARD } from "../session/switch.ts";
 import { createSessionList } from "../overlay/SessionList.tsx";
 import { createCursorColour, type CursorColour } from "./cursor-colour.ts";
 import { rendererWrite } from "../renderer/write-out.ts";
@@ -425,6 +425,14 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       await using.setModel(modelId);
     },
     addDirectory: (path, confirm) => switcher.addDirectory(path, confirm),
+    // "Move this session to Paseo" (phase-2c design D10): never while one of the cards waits for an answer.
+    moveToPaseo: async () => {
+      if (cards.elicitation.current() !== null || indexing.current() !== null || paseoCard.current() !== null) {
+        notice(MOVE_REFUSED_CARD);
+        return;
+      }
+      await switcher.moveToPaseo(paseoCard.confirmMove);
+    },
   };
   const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts };
 

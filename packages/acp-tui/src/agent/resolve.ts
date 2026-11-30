@@ -245,7 +245,7 @@ export class SessionAgentError extends Error {
  *  index records with an `ad hoc` command or an agent that is no longer configured; all before
  *  anything is launched. */
 export function resolveLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session"> & { readonly addDirs?: readonly string[] }, context: ResolveContext = {}): LaunchDescription {
-  const launch = resolveAgentLaunch(options, context);
+  const launch = resolveMovedLaunch(options, context);
   // The directories are derived last: the session directory (the index's, for `--resume <id>`) and
   // the session's recorded directories are known only now.
   const configured = (context.configDirectories ?? readConfigDirectories)(launch.directory);
@@ -258,6 +258,31 @@ export function resolveLaunch(options: Pick<CliOptions, "agentName" | "agentComm
     addDirs,
     ...deriveDirectories({ harness: launch.harnessDirectories ?? [], config: configured.directories, recorded: launch.indexed?.addedDirectories ?? [], addDirs, directory: launch.directory }),
   };
+}
+
+/** The notice of `--resume <old id>` for a session moved to Paseo. */
+export function movedSessionNotice(from: string, to: string): string {
+  return `session ${from} was moved to Paseo: this is its Paseo session ${to}`;
+}
+
+/**
+ * `--resume <id>` of a direct session moved to Paseo (phase-2c design D10; spec tui-paseo "Moves
+ * recorded and undone on failure"): the Paseo session it was moved to is opened instead, through
+ * the bridge, with a notice; the direct one is never reopened (a second direct run would fork it).
+ */
+function resolveMovedLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session">, context: ResolveContext): LaunchDescription {
+  const session = options.session;
+  if (session.kind !== "resume" || options.agentCommand !== null) return resolveAgentLaunch(options, context);
+  const index = (context.index ?? (() => openSessionIndex()))();
+  const moved = index.listAll().find((r) => r.sessionId === session.id && r.movedTo !== undefined && (options.agentName === null || r.agent === options.agentName));
+  if (!moved || moved.movedTo === undefined) return resolveAgentLaunch(options, context);
+  const to = moved.movedTo;
+  const known = index.listAll().some((r) => r.agent === moved.agent && r.sessionId === to);
+  const launch = resolveAgentLaunch(
+    { ...options, session: { kind: "resume", id: to }, agentName: options.agentName ?? (known ? null : moved.agent) },
+    { ...context, index: () => index },
+  );
+  return { ...launch, transportNotices: [...(launch.transportNotices ?? []), movedSessionNotice(session.id, to)] };
 }
 
 function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session">, context: ResolveContext): LaunchDescription {

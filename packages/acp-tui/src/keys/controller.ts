@@ -109,7 +109,8 @@ export type ModuleGlobalAction =
   | "cycleThoughtLevel"
   | "keyHelp"
   | "configProblems"
-  | "addDirectory";
+  | "addDirectory"
+  | "moveToPaseo";
 
 export type GlobalHandlers = Record<Exclude<KeyAction<"global">, ModuleGlobalAction>, () => boolean>;
 

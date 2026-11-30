@@ -94,6 +94,7 @@ export function isCurrentAgent(record: Pick<SessionRecord, "agent" | "command">,
  * sessions (an agent that ignores the `cwd` filter hands over no other directory's). With `only`
  * (a harness named on the command line), only that harness's sessions: the index's records of other
  * harnesses are left out (`listed` is the current harness's, which is `only` when it is given).
+ * A session the index records as moved to Paseo (`movedTo`) is left out, listed or recorded.
  */
 export function mergeSessions(
   listed: readonly SessionInfo[],
@@ -105,6 +106,9 @@ export function mergeSessions(
   const rows = new Map<string, SessionEntry>();
   const key = (agent: string, command: readonly string[] | null, sessionId: string) =>
     JSON.stringify([agent, agent === AD_HOC_AGENT ? (command ?? []) : null, sessionId]);
+  // A direct session moved to Paseo is never offered (spec tui-paseo "Moves recorded and undone on
+  // failure"): its Paseo session is, and a direct run of the old one would fork it.
+  const moved = new Set(records.filter((r) => r.movedTo !== undefined).map((r) => key(r.agent, r.command ?? null, r.sessionId)));
   for (const info of listed) {
     if (typeof info.sessionId !== "string" || typeof info.cwd !== "string") continue;
     const cwd = oneLine(info.cwd);
@@ -112,7 +116,7 @@ export function mergeSessions(
     const sessionId = oneLine(info.sessionId);
     if (sessionId === "") continue;
     const k = key(current.name, current.command, sessionId);
-    if (rows.has(k)) continue;
+    if (rows.has(k) || moved.has(k)) continue;
     rows.set(k, {
       kind: "session",
       sessionId,
@@ -129,6 +133,7 @@ export function mergeSessions(
     if (only !== null && record.agent !== only) continue;
     const mine = isCurrentAgent(record, current);
     const k = key(record.agent, record.command ?? null, record.sessionId);
+    if (moved.has(k)) continue;
     const listedRow = rows.get(k);
     if (listedRow) {
       // The index's title wins (it records the titles the agent reports live, and a harness may

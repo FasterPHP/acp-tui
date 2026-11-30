@@ -637,6 +637,10 @@ export function PaletteOverlay(): JSX.Element {
     keyHelp: () => toggle("help"),
     configProblems: () => toggle("problems"),
     addDirectory: insertAddDirectory,
+    moveToPaseo: () => {
+      void actions.moveToPaseo?.();
+      return true;
+    },
     cycleMode: () => cycle("mode"),
     cycleThoughtLevel: () => cycle("thought_level"),
   });

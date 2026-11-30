@@ -57,3 +57,19 @@ export class DirectFallbackChosen extends Error {
     this.name = "DirectFallbackChosen";
   }
 }
+
+/** The confirmation card of "Move this session to Paseo" (phase-2c design D10, step 1): acp-tui's
+ *  own question, drawn as the "Paseo is not running" card is. */
+export interface MoveCardQuestion {
+  readonly kind: "move";
+  /** The harness's name (`claude`): `acp-tui stops <harness>`. */
+  readonly harness: string;
+  /** The entry's `paseo_provider`: `Paseo reopens the session as <provider>`. */
+  readonly provider: string;
+}
+
+/** The confirmation card's answers. */
+export type MoveCardAnswer = "move" | "cancel";
+
+/** Asks the confirmation card and resolves with the answer. */
+export type MoveCardAsk = (question: MoveCardQuestion) => Promise<MoveCardAnswer>;

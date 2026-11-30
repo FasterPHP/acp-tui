@@ -308,14 +308,15 @@ describe("Only entries that can run now are active (day-two-feedback task 13.12)
   const items = (over: Partial<PaletteFacts> = {}) => paletteItems(fullCatalogue(), { configOptions: [], mouse: "full", permissionOptions: [], facts: { ...facts, ...over } });
   const mutedIds = (over: Partial<PaletteFacts> = {}) => items(over).filter((i) => i.muted).map((i) => i.id);
 
-  test("what cannot act: interrupt while idle, clear, copy and cut with nothing to act on; nothing else", () => {
+  test("what cannot act: interrupt while idle, the move to Paseo while a turn runs, clear, copy and cut with nothing to act on; nothing else", () => {
     expect(mutedIds()).toEqual(["global.interrupt", "selection.copy", "selection.copyRich", "selection.clear", "prompt.cut"]);
-    expect(mutedIds({ idle: false, selection: true, promptSelection: true })).toEqual([]);
+    expect(mutedIds({ idle: false, selection: true, promptSelection: true })).toEqual(["global.moveToPaseo"]);
   });
 
   test("each rule on its own", () => {
     const muted = (over: Partial<PaletteFacts>, name: string) => items(over).find((i) => i.id === name)?.muted === true;
     expect([muted({}, "global.interrupt"), muted({ idle: false }, "global.interrupt")]).toEqual([true, false]);
+    expect([muted({}, "global.moveToPaseo"), muted({ idle: false }, "global.moveToPaseo")]).toEqual([false, true]);
     expect([muted({}, "selection.clear"), muted({ selection: true }, "selection.clear")]).toEqual([true, false]);
     for (const copy of ["selection.copy", "selection.copyRich"]) {
       expect([muted({}, copy), muted({ selection: true }, copy), muted({ fromConversation: true }, copy)]).toEqual([true, false, false]);

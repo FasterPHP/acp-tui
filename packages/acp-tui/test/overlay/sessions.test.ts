@@ -524,3 +524,22 @@ describe("Rows of another harness generation (auggie-1x-support task 9.3)", () =
     expect(other.some((seg) => seg.token === "text" && seg.text.includes("s-1"))).toBe(true);
   });
 });
+
+describe("Moved sessions (spec tui-paseo \"Moves recorded and undone on failure\")", () => {
+  test("a direct session moved to Paseo is never offered, whether the harness lists it or only the index has it; its Paseo session is", () => {
+    const listed: SessionInfo[] = [
+      { sessionId: "s-42", cwd: "/w", title: "Listed by the direct harness", updatedAt: "2026-11-30T10:00:00Z" },
+      { sessionId: "s-7", cwd: "/w", title: "Not moved", updatedAt: "2026-11-30T09:00:00Z" },
+    ];
+    const records = [
+      record("s-42", "fake", "/w", "2026-11-30T11:00:00Z", { transport: "direct", movedTo: "paseo-imported-1" }),
+      record("paseo-imported-1", "fake", "/w", "2026-11-30T11:00:00Z", { transport: "paseo" }),
+      record("s-9", "other", "/w", "2026-11-30T08:00:00Z", { movedTo: "paseo-imported-2" }),
+    ];
+    const rows = mergeSessions(listed, records, FAKE, "/w");
+    expect(rows.map((r) => [r.sessionId, r.transport ?? null])).toEqual([
+      ["paseo-imported-1", "paseo"],
+      ["s-7", null],
+    ]);
+  });
+});

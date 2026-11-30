@@ -349,6 +349,8 @@ async function latestCandidate(
       // An agent that ignores the filter must not hand over another directory's session.
       if (info.cwd === directory) {
         const recorded = recordOf(launch.agentName, info.sessionId);
+        // A session moved to Paseo continues as its Paseo session (the index's record of it).
+        if (recorded?.movedTo !== undefined) return false;
         const added = recorded?.addedDirectories;
         consider({ sessionId: info.sessionId, agent: launch.agentName, directory, title: typeof info.title === "string" ? oneLine(info.title) || null : null, ...(added ? { addedDirectories: added } : {}), ...(recorded?.harness ? { harness: recorded.harness } : {}), at: instant(info.updatedAt), transport: launch.transport ?? "direct" });
       }
@@ -361,6 +363,9 @@ async function latestCandidate(
     if (record.agent === AD_HOC_AGENT) {
       // An ad hoc session counts only when the same command was given after `--`.
       if (launch.agentName !== AD_HOC_AGENT || JSON.stringify(record.command ?? []) !== JSON.stringify(argv)) continue;
+    } else if (record.movedTo !== undefined) {
+      // Moved to Paseo: its Paseo session is a record of its own.
+      continue;
     } else if (agents !== null && !agents.has(record.agent)) {
       // A session of an agent no longer configured could not be opened.
       continue;
@@ -528,6 +533,12 @@ const versionNoticed = new WeakSet<object>();
 /** The Paseo bridges (by their `initialize` metadata, one object per process) whose daemon a
  *  session request has reached since `initialize` reported it unreachable. */
 const daemonReached = new WeakSet<object>();
+
+/** Records that a request on this bridge (`controller.paseo`) has reached its daemon, so a session
+ *  request on it is sent without the "Paseo is not running" card (the move's `_paseo/import`). */
+export function markDaemonReached(paseo: object): void {
+  daemonReached.add(paseo);
+}
 
 /** The harness processes (by their `support` object, which every controller on a process shares)
  *  already told that their harness ignores additional directories. */

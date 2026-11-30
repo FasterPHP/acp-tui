@@ -170,6 +170,9 @@ export interface ConnectedController extends SessionController {
   /** Pauses the start-up silence timer until the returned function is called (a card of acp-tui's
    *  own waiting for the user before a session request; agent/startup-watch.ts `hold`). */
   holdStartup?(): () => void;
+  /** An extension method (`_paseo/import`, ...) on the connection: the agent's answer, or a
+   *  rejection with its error. */
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
   kill(): void;
   /**
    * A new controller, with no session yet, over this controller's agent process and connection
@@ -488,6 +491,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           conn.watch?.release();
         };
       },
+      extMethod: (method, params) => conn.extMethod(method, params),
       kill,
       detach,
 
