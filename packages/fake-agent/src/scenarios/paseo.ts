@@ -28,7 +28,9 @@ export type PaseoImportFailure = "session_open" | "import_failed" | "already_imp
 export interface PaseoOptions {
   /** `--paseo-daemon`: `down` reports the daemon unreachable. */
   readonly daemon: "up" | "down";
-  /** `--paseo-up-after <n>`: with the daemon down, the number of session requests that fail before it is up. Absent: always down. */
+  /** `--paseo-up-after <n>`: with the daemon down, the number of requests that find it down before it is up, the
+   *  `initialize` that reports it unreachable counting as the first (`1`: up from the first session request on).
+   *  Absent: always down. */
   readonly upAfter?: number;
   /** `--paseo-target`: the daemon's target as the bridge describes it. */
   readonly target: string;
@@ -422,6 +424,10 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
 
     initialize(): Partial<InitializeResponse> {
       const down = isDown();
+      // The `initialize` that reports the daemon down is the first request to find it so: with
+      // `--paseo-up-after 1` a client that shows "Paseo is not running" and then tries again finds
+      // it up (spec tui-paseo "Started by hand, then try again").
+      if (down) failedRequests += 1;
       return {
         agentInfo: { name: "paseo-acp-bridge", title: "Paseo", version: "0.0.0-fake" },
         agentCapabilities: {
