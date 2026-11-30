@@ -28,7 +28,7 @@ import { commandDisplayName, shortHarnessName } from "../agent/harness-name.ts";
 import { recordedProfile, type HarnessProfileId } from "../agent/harness-profiles.ts";
 import type { Platform } from "../platform/paths.ts";
 import { shortenHome, truncateMiddle } from "../layout/segments.ts";
-import { AD_HOC_AGENT, oneLine, type RecordedHarness, type SessionRecord } from "../session/session-index.ts";
+import { AD_HOC_AGENT, oneLine, type RecordedHarness, type SessionRecord, type SessionTransport } from "../session/session-index.ts";
 import type { ListItem } from "./list.ts";
 
 /** The agent in use: its name, or `ad hoc` with its command. */
@@ -61,6 +61,9 @@ export interface SessionEntry {
   readonly current: boolean;
   /** The harness the index records as having recorded it (absent: an older entry, or one only the harness lists). */
   readonly harness?: RecordedHarness;
+  /** How the session is reopened: the index's transport (`direct` for a record without one); absent
+   *  for a session only the harness in use lists, which opens as that harness runs. */
+  readonly transport?: SessionTransport;
 }
 
 export type SessionListEntry = NewSessionEntry | SessionEntry;
@@ -135,6 +138,7 @@ export function mergeSessions(
         ...listedRow,
         title: record.title ?? listedRow.title,
         ...(record.harness ? { harness: record.harness } : {}),
+        ...(record.transport ? { transport: record.transport } : {}),
         updatedAt: instant(record.updatedAt) > instant(listedRow.updatedAt) ? record.updatedAt : listedRow.updatedAt,
       });
       continue;
@@ -149,6 +153,7 @@ export function mergeSessions(
       updatedAt: record.updatedAt,
       current: mine,
       ...(record.harness ? { harness: record.harness } : {}),
+      transport: record.transport ?? "direct",
     });
   }
   // Newest first; a stable order for equal times.

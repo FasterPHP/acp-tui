@@ -1,0 +1,84 @@
+// spec tui-paseo "Transport recorded with the session": the index records each session's transport
+// (`direct` or `paseo`, a record without one being `direct`), a move (`movedTo`) and a Paseo
+// session's workspace; and acp-tui 0.4.0's reader (vendored from the tag) reads an index written
+// with those fields and finds every record intact, the new fields ignored.
+import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openSessionIndex } from "../../src/session/session-index.ts";
+import { openSessionIndex as openIndex040 } from "../fixtures/index-0.4.0/session-index.ts";
+
+const T0 = Date.parse("2026-11-30T09:00:00.000Z");
+
+function stateHome(): string {
+  return mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-index-compat-"));
+}
+
+describe("Transport recorded with the session", () => {
+  test("transport, movedTo and workspace are written and read back; a record without a transport has none", () => {
+    const home = stateHome();
+    let now = T0;
+    const index = openSessionIndex({ stateHome: home, now: () => now });
+    index.record({ agent: "claude", sessionId: "p-1", directory: "/work/a", title: "through paseo", transport: "paseo", workspace: { id: "ws-1", name: "app" } });
+    index.record({ agent: "claude", sessionId: "d-1", directory: "/work/a", title: "moved", transport: "direct", movedTo: "p-1" });
+    index.record({ agent: "fake", sessionId: "old-1", directory: "/work/b", title: "older" });
+    now += 1000;
+    expect(index.find("p-1").record).toMatchObject({ transport: "paseo", workspace: { id: "ws-1", name: "app" } });
+    expect(index.find("p-1").record).not.toHaveProperty("movedTo");
+    expect(index.find("d-1").record).toMatchObject({ transport: "direct", movedTo: "p-1" });
+    expect(index.find("old-1").record).not.toHaveProperty("transport");
+  });
+
+  test("recorded again without the fields (as an older acp-tui does), the known ones stay; compaction keeps them", () => {
+    const home = stateHome();
+    const index = openSessionIndex({ stateHome: home, now: () => T0, compactAt: 3, keep: 10 });
+    index.record({ agent: "claude", sessionId: "p-1", directory: "/work/a", title: "t", transport: "paseo", movedTo: "x", workspace: { id: "ws-1", name: null } });
+    index.record({ agent: "claude", sessionId: "p-1", directory: "/work/a", title: null });
+    expect(index.find("p-1").record).toMatchObject({ transport: "paseo", movedTo: "x", workspace: { id: "ws-1", name: null } });
+    // Past the threshold: the file is rewritten with one record per session.
+    index.updateActivity({ agent: "claude", sessionId: "p-1" });
+    index.updateActivity({ agent: "claude", sessionId: "p-1" });
+    expect(openSessionIndex({ stateHome: home }).find("p-1").record).toMatchObject({ transport: "paseo", movedTo: "x", workspace: { id: "ws-1", name: null } });
+  });
+
+  test("values that are not of their kind are ignored (the file is not trusted)", () => {
+    const home = stateHome();
+    const index = openSessionIndex({ stateHome: home, now: () => T0 });
+    index.record({ agent: "claude", sessionId: "s", directory: "/w", transport: "carrier-pigeon" as never, movedTo: "  " as never, workspace: { id: "\u001b[31m", name: 3 } as never });
+    const record = index.find("s").record!;
+    expect(record).not.toHaveProperty("transport");
+    expect(record).not.toHaveProperty("movedTo");
+    expect(record).not.toHaveProperty("workspace");
+  });
+
+  test("acp-tui 0.4.0's reader finds the records an index with the new fields holds, intact, and ignores the fields", () => {
+    const home = stateHome();
+    const index = openSessionIndex({ stateHome: home, now: () => T0 });
+    index.record({ agent: "claude", sessionId: "p-1", directory: "/work/a", title: "through paseo", harness: { name: "paseo-acp-bridge", version: "0.2.0" }, transport: "paseo", workspace: { id: "ws-1", name: "app" } });
+    index.record({ agent: "claude", sessionId: "d-1", directory: "/work/a", title: "moved", addedDirectories: ["/work/lib"], transport: "direct", movedTo: "p-1" });
+    index.updateTitle({ agent: "claude", sessionId: "p-1" }, "renamed");
+
+    const old = openIndex040({ stateHome: home });
+    const records = old.listAll();
+    expect(records.map((r) => r.sessionId).sort()).toEqual(["d-1", "p-1"]);
+    expect(old.find("p-1").record).toEqual({
+      sessionId: "p-1",
+      agent: "claude",
+      directory: "/work/a",
+      title: "renamed",
+      harness: { name: "paseo-acp-bridge", version: "0.2.0" },
+      createdAt: new Date(T0).toISOString(),
+      updatedAt: new Date(T0).toISOString(),
+    });
+    expect(old.find("d-1").record).toEqual({
+      sessionId: "d-1",
+      agent: "claude",
+      directory: "/work/a",
+      title: "moved",
+      addedDirectories: ["/work/lib"],
+      createdAt: new Date(T0).toISOString(),
+      updatedAt: new Date(T0).toISOString(),
+    });
+  });
+});

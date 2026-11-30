@@ -102,7 +102,7 @@ export interface SessionController {
    *  `/add-dir`), drawn whole and copied like any item. Nothing is sent to the agent. */
   error(text: string): void;
   /** One page of `session/list` (`cwd` filters by directory); only when `support.list`. */
-  listSessions(params: { readonly cwd?: string; readonly cursor?: string }, signal?: AbortSignal, options?: { readonly startup?: boolean }): Promise<ListSessionsResponse>;
+  listSessions(params: { readonly cwd?: string; readonly cursor?: string; readonly _meta?: Record<string, unknown> }, signal?: AbortSignal, options?: { readonly startup?: boolean }): Promise<ListSessionsResponse>;
   /** Current, immutable session snapshot. */
   getSession(): Session;
   /** Registers a listener called after every state change; returns an unsubscribe function.

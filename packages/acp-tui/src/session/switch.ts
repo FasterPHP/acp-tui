@@ -42,6 +42,7 @@ import { homeDirectory } from "../config/sources.ts";
 import { shortenHome } from "../layout/segments.ts";
 import { findAgent, loadAgentCatalogue, type AgentCatalogue, type AgentEntry } from "../agent/catalogue.ts";
 import { resolveProgram } from "../agent/which.ts";
+import { entryRun, listMetaFor, type EntryRun, type Transport } from "../agent/transport.ts";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, adHocSessionMessage, deriveDirectories, hintOf, launchArgv, readConfigDirectories, unconfiguredAgentMessage, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
 import type { DebugLogger } from "../log.ts";
@@ -71,7 +72,22 @@ export const SWITCH_REFUSED_PERMISSION = "a permission request is open: answer i
 export const SWITCH_REFUSED_OPENING = "the session is still opening: wait for it before you switch sessions";
 
 /** What names the agent of a launch: the fields `launchFor` copies. */
-type AgentBase = Pick<LaunchDescription, "agentName" | "agentSource" | "command" | "args" | "env" | "installHint" | "loginHint" | "startupTimeoutSeconds" | "additionalDirectoryArgs" | "harnessDirectories">;
+type AgentBase = Pick<LaunchDescription, "agentName" | "agentSource" | "command" | "args" | "env" | "installHint" | "loginHint" | "startupTimeoutSeconds" | "additionalDirectoryArgs" | "harnessDirectories" | TransportField>;
+
+/** The fields that say how a launch's harness runs (src/agent/transport.ts). */
+type TransportField = "transport" | "paseoProvider" | "fallback" | "directRun" | "paseoRun" | "transportNotices";
+
+/** `base`'s transport fields, as spreadable properties. */
+function transportOf(base: Pick<EntryRun, TransportField>): Partial<Pick<EntryRun, TransportField>> {
+  return {
+    ...(base.transport !== undefined ? { transport: base.transport } : {}),
+    ...(base.paseoProvider !== undefined ? { paseoProvider: base.paseoProvider } : {}),
+    ...(base.fallback !== undefined ? { fallback: base.fallback } : {}),
+    ...(base.directRun !== undefined ? { directRun: base.directRun } : {}),
+    ...(base.paseoRun !== undefined ? { paseoRun: base.paseoRun } : {}),
+    ...(base.transportNotices !== undefined ? { transportNotices: base.transportNotices } : {}),
+  };
+}
 
 /** What `addDirectory` did: the directory is in the session (`how` names the route), or a message
  *  for a notice (`cancelled`: the user declined the restart, so there is nothing to say;
@@ -219,14 +235,18 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
    * (`commandKey`). An ad hoc agent, or a named one no longer configured, keeps the command it
    * was launched with.
    */
-  const currentAgentLaunch = (using: LaunchDescription): AgentBase => {
+  // A session row opens by its recorded transport (`recorded`); a new-session row by the entry's.
+  // Throws when that transport cannot run (src/agent/transport.ts `entryRun`).
+  const currentAgentLaunch = (using: LaunchDescription, recorded?: { readonly transport: Transport | null; readonly sessionId: string }): AgentBase => {
     if (using.agentName === AD_HOC_AGENT) return using;
+    const catalogue = readCatalogue();
+    let found: AgentEntry;
     try {
-      const found = findAgent(readCatalogue(), using.agentName);
-      return { agentName: found.name, agentSource: using.agentSource, command: found.command, args: found.args, env: found.env, ...hintOf(found) };
+      found = findAgent(catalogue, using.agentName);
     } catch {
       return using;
     }
+    return { agentName: found.name, agentSource: using.agentSource, ...entryRun(found, catalogue, recorded ? { recorded: recorded.transport, sessionId: recorded.sessionId } : {}) };
   };
   let state: CurrentSession | null = null;
   // What `prepare` found, until `start` uses it.
@@ -302,6 +322,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       args: base.args,
       env: base.env,
       ...hintOf(base),
+      ...transportOf(base),
       directory: dir,
       directorySource: "index",
       launchDirectory: launch.launchDirectory,
@@ -421,7 +442,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
 
     listPage: (params, signal) => {
       if (!state) return Promise.reject(new Error(`${harnessOf(launch)} has not started`));
-      return state.controller.listSessions(params, signal);
+      // A Paseo harness lists only its entry's provider's sessions (spec tui-paseo "Sessions of a Paseo harness").
+      const meta = listMetaFor(state.launch);
+      return state.controller.listSessions({ ...params, ...(meta ? { _meta: meta } : {}) }, signal);
     },
 
     records: () => index.listAll(),
@@ -458,23 +481,38 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
 
       // Which agent: the one in use for its own sessions and its own new-session row; otherwise a
       // named agent from the catalogue. The index never supplies a command (design decision 2).
+      // A session opens by its recorded transport (the index's, else, for a session the harness in
+      // use lists, that harness's), whatever the entry says now (spec tui-paseo "Transport recorded
+      // with the session").
+      const recorded = entry.kind === "session" ? { transport: entry.transport ?? (entry.current ? (previous.launch.transport ?? "direct") : null), sessionId: entry.sessionId } : undefined;
       let base: AgentBase;
-      if (entry.current) base = currentAgentLaunch(previous.launch);
-      else if (entry.kind === "session" && entry.agent === AD_HOC_AGENT) return adHocSessionMessage(entry.sessionId, entry.command);
-      else {
+      if (entry.current) {
         try {
-          const found = findAgent(readCatalogue(), entry.agent);
-          base = { agentName: found.name, agentSource: "option", command: found.command, args: found.args, env: found.env, ...hintOf(found) };
+          base = currentAgentLaunch(previous.launch, recorded);
+        } catch (error) {
+          return message(error);
+        }
+      } else if (entry.kind === "session" && entry.agent === AD_HOC_AGENT) return adHocSessionMessage(entry.sessionId, entry.command);
+      else {
+        let found: AgentEntry;
+        const catalogue = readCatalogue();
+        try {
+          found = findAgent(catalogue, entry.agent);
         } catch (error) {
           if (entry.kind === "session") return unconfiguredAgentMessage(entry.sessionId, entry.agent, error);
           return `cannot start a new session: ${message(error)}`;
         }
+        try {
+          base = { agentName: found.name, agentSource: "option", ...entryRun(found, catalogue, recorded ? { recorded: recorded.transport ?? "direct", sessionId: recorded.sessionId } : {}) };
+        } catch (error) {
+          return message(error);
+        }
       }
-      const recorded = entry.kind === "session" ? (recordedOverride ?? recordedDirectories(entry.agent, entry.sessionId)) : [];
-      const planned = entry.kind === "session" ? launchFor(base, entry.directory, { kind: "resume", id: entry.sessionId }, recorded) : launchFor(base, directory(), { kind: "new" }, recordedOverride ?? []);
+      const directories = entry.kind === "session" ? (recordedOverride ?? recordedDirectories(entry.agent, entry.sessionId)) : [];
+      const planned = entry.kind === "session" ? launchFor(base, entry.directory, { kind: "resume", id: entry.sessionId }, directories) : launchFor(base, directory(), { kind: "new" }, recordedOverride ?? []);
       // A one-off argument makes the command differ (`commandKey`), so a new process is started.
       const target: LaunchDescription = oneOffArgs && oneOffArgs.length > 0 ? { ...planned, oneOffArgs } : planned;
-      const sessionTarget: SessionTarget | null = entry.kind === "session" ? { sessionId: entry.sessionId, directory: entry.directory, title: entry.title, ...(recorded.length > 0 ? { addedDirectories: recorded } : {}), ...(entry.harness ? { harness: entry.harness } : {}) } : null;
+      const sessionTarget: SessionTarget | null = entry.kind === "session" ? { sessionId: entry.sessionId, directory: entry.directory, title: entry.title, ...(directories.length > 0 ? { addedDirectories: directories } : {}), ...(entry.harness ? { harness: entry.harness } : {}) } : null;
       // The same command (and environment) on a live connection: the agent process is kept.
       const shared = commandKey(target) === commandKey(previous.launch) && previous.controller.getSession().connection !== "disconnected";
 

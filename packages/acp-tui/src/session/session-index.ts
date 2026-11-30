@@ -61,6 +61,40 @@ export function cleanHarness(value: unknown): RecordedHarness | null {
   return name !== null && version !== null ? { name, version } : null;
 }
 
+/** How a session's harness ran: directly, or through the Paseo bridge (src/agent/transport.ts). */
+export type SessionTransport = "direct" | "paseo";
+
+/** A Paseo session's workspace, from `_meta.paseo.workspace` of its session response. */
+export interface RecordedWorkspace {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** The longest stored ID kept (a session ID, a workspace ID). */
+const ID_FIELD_MAX = 200;
+
+/** A recorded workspace cleaned for the index, or null when it has no printable ID. */
+export function cleanWorkspace(value: unknown): RecordedWorkspace | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const id = typeof raw["id"] === "string" ? oneLine(raw["id"]).slice(0, ID_FIELD_MAX) : "";
+  if (id === "") return null;
+  const name = typeof raw["name"] === "string" ? oneLine(raw["name"]).slice(0, ID_FIELD_MAX) || null : null;
+  return { id, name };
+}
+
+/** A recorded transport, or null when it is not one (a record without one is `direct`). */
+function cleanTransport(value: unknown): SessionTransport | null {
+  return value === "direct" || value === "paseo" ? value : null;
+}
+
+/** A session ID another field points at, cleaned, or null. */
+function cleanId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = oneLine(value).slice(0, ID_FIELD_MAX);
+  return id === "" ? null : id;
+}
+
 /** One session as the index knows it. Times are ISO 8601 instants (UTC). */
 export interface SessionRecord {
   readonly sessionId: string;
@@ -79,6 +113,12 @@ export interface SessionRecord {
   /** The harness that recorded the session, from its `agentInfo` (absent for entries written before
    *  the field existed, and when the harness reported none). */
   readonly harness?: RecordedHarness;
+  /** How the session's harness ran; absent means `direct` (entries written before the field existed). */
+  readonly transport?: SessionTransport;
+  /** The ID of the Paseo session this direct session was moved to (absent: not moved). */
+  readonly movedTo?: string;
+  /** A Paseo session's workspace (absent: none reported, or a direct session). */
+  readonly workspace?: RecordedWorkspace;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -97,6 +137,12 @@ export interface RecordInput extends SessionKey {
   readonly addedDirectories?: readonly string[];
   /** The harness that is recording the session. */
   readonly harness?: RecordedHarness;
+  /** How the harness runs; absent: written without one (read as `direct`). */
+  readonly transport?: SessionTransport;
+  /** The Paseo session a direct session was moved to. */
+  readonly movedTo?: string;
+  /** A Paseo session's workspace. */
+  readonly workspace?: RecordedWorkspace;
   /** Creation and last-activity time, as epoch milliseconds; default now. */
   readonly at?: number;
 }
@@ -196,6 +242,10 @@ function readRecord(value: unknown): SessionRecord | null {
   const addedDirectories = Array.isArray(added) && added.every(isString) ? (added as string[]).map(oneLine).filter((d) => d !== "") : [];
   // Optional, and ignored unless it holds a printable name and version.
   const harness = cleanHarness(r["harness"]);
+  // Optional, ignored when not one of their kind (an older acp-tui ignores them altogether).
+  const transport = cleanTransport(r["transport"]);
+  const movedTo = cleanId(r["movedTo"]);
+  const workspace = cleanWorkspace(r["workspace"]);
   return {
     sessionId: oneLine(r["sessionId"]),
     agent: oneLine(r["agent"]),
@@ -204,6 +254,9 @@ function readRecord(value: unknown): SessionRecord | null {
     title: r["title"] === null ? null : oneLine(r["title"]) || null,
     ...(addedDirectories.length > 0 ? { addedDirectories } : {}),
     ...(harness ? { harness } : {}),
+    ...(transport ? { transport } : {}),
+    ...(movedTo ? { movedTo } : {}),
+    ...(workspace ? { workspace } : {}),
     createdAt: r["createdAt"],
     updatedAt: r["updatedAt"],
   };
@@ -260,6 +313,10 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
         ...line.record,
         // An older acp-tui recording the session again leaves the harness out: the known one stays.
         ...(line.record.harness ?? previous.harness ? { harness: (line.record.harness ?? previous.harness)! } : {}),
+        // So do the transport, a move and the workspace.
+        ...(line.record.transport ?? previous.transport ? { transport: (line.record.transport ?? previous.transport)! } : {}),
+        ...(line.record.movedTo ?? previous.movedTo ? { movedTo: (line.record.movedTo ?? previous.movedTo)! } : {}),
+        ...(line.record.workspace ?? previous.workspace ? { workspace: (line.record.workspace ?? previous.workspace)! } : {}),
         createdAt: Date.parse(previous.createdAt) < Date.parse(line.record.createdAt) ? previous.createdAt : line.record.createdAt,
         title: line.record.title ?? previous.title,
         updatedAt: Date.parse(previous.updatedAt) > Date.parse(line.record.updatedAt) ? previous.updatedAt : line.record.updatedAt,
@@ -399,6 +456,9 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
       const at = iso(input.at ?? now());
       const title = input.title == null ? null : oneLine(input.title) || null;
       const harness = cleanHarness(input.harness);
+      const transport = cleanTransport(input.transport);
+      const movedTo = cleanId(input.movedTo);
+      const workspace = cleanWorkspace(input.workspace);
       const record: SessionRecord = {
         sessionId: oneLine(input.sessionId),
         agent: oneLine(input.agent),
@@ -407,6 +467,9 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
         title,
         ...(input.addedDirectories && input.addedDirectories.length > 0 ? { addedDirectories: input.addedDirectories.map(oneLine).filter((d) => d !== "") } : {}),
         ...(harness ? { harness } : {}),
+        ...(transport ? { transport } : {}),
+        ...(movedTo ? { movedTo } : {}),
+        ...(workspace ? { workspace } : {}),
         createdAt: at,
         updatedAt: at,
       };

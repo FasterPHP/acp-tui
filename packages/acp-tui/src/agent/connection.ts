@@ -406,10 +406,10 @@ export async function listSessions(
   conn: AgentConnection,
   agent: LaunchedAgent,
   command: readonly string[],
-  params: { readonly cwd?: string; readonly cursor?: string },
+  params: { readonly cwd?: string; readonly cursor?: string; readonly _meta?: Record<string, unknown> },
   options: NewSessionOptions & { readonly signal?: AbortSignal; readonly startup?: boolean } = {},
 ): Promise<ListSessionsResponse> {
-  const request: ListSessionsRequest = { ...(params.cwd !== undefined ? { cwd: params.cwd } : {}), ...(params.cursor !== undefined ? { cursor: params.cursor } : {}) };
+  const request: ListSessionsRequest = { ...(params.cwd !== undefined ? { cwd: params.cwd } : {}), ...(params.cursor !== undefined ? { cursor: params.cursor } : {}), ...(params._meta !== undefined ? { _meta: params._meta } : {}) };
   options.logger?.log({ event: "session_list_request", cwd: params.cwd ?? null, cursor: params.cursor !== undefined });
   const response = await raceWithExit(conn, agent, command, conn.listSessions(request, options.signal), options.startup ? "session/list" : undefined);
   options.logger?.log({ event: "session_list_response", count: response.sessions.length, more: response.nextCursor != null });
