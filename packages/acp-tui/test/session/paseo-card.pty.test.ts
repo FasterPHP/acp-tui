@@ -8,7 +8,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
-import { READY } from "../pty/regions.ts";
+import { READY, statusRow } from "../pty/regions.ts";
 import { boxRows } from "../overlay/cli.ts";
 import { bgAt, DARK, same, surface } from "../pty/surfaces-helpers.ts";
 import { localEnv, osc52Payloads } from "../selection/pty.ts";
@@ -396,5 +396,24 @@ describe.skipIf(process.platform === "win32")("Paseo not running card over the s
     expect(card(s)).toEqual([]);
     expect(w.events("paseo_card")).toHaveLength(1);
     expect(w.received("bridge").map((r) => r.method)).toEqual(["initialize"]);
+  }, 40000);
+});
+
+describe.skipIf(process.platform === "win32")("Status row while the card is open", () => {
+  test("opening alone: no idle beside it, and the hints name keys that work (Tab does leave the card for the prompt box)", async () => {
+    const w = listWorld();
+    pure(w);
+    const s = start(w, ["pure"]);
+    await s.waitFor(shown, 20000);
+    const row = () => statusRow(s);
+    await s.waitFor(() => /opening\s*$/.test(row()), 5000);
+    expect(row()).not.toContain("idle");
+    expect(row()).toContain("1-9 select");
+    expect(row()).toContain("enter answer");
+    // Tab does move focus: the prompt box's hints replace the card's.
+    s.sendKeys("Tab");
+    await s.waitFor(() => !row().includes("1-9 select"), 5000);
+    expect(row()).not.toContain("idle");
+    expect(row()).toMatch(/opening\s*$/);
   }, 40000);
 });

@@ -249,6 +249,9 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
     fields: ["state", "elapsed"],
     defaults: defaults("{state}", 100, "status.fg"),
     render: (view, s) => {
+      // While the harness starts or the session opens the connection says `starting` or `opening`
+      // at the right; `idle` beside it would contradict it (the start-up cards leave the two side by side).
+      if ((view.connection === "starting" || view.connection === "opening") && !view.opening && view.ui.armed === null) return null;
       const elapsed = view.turnStartedAt === null ? null : formatElapsed(view.now - view.turnStartedAt);
       const armed = view.ui.armed;
       const state = armed

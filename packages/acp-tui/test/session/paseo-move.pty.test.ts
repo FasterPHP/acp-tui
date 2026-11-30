@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
-import { promptText, READY } from "../pty/regions.ts";
+import { promptText, READY, statusRow } from "../pty/regions.ts";
 import { draftFileName } from "../../src/session/drafts.ts";
 import { listWorld, type ListWorld } from "./list-world.ts";
 
@@ -117,6 +117,9 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect(flat(s)).toContain(CARD_TEXT);
     expect(flat(s)).toContain("1 move");
     expect(flat(s)).toContain("2 cancel");
+    // The session is open and idle: the status row says so, with the card's keys (Tab leaves for the prompt box).
+    expect(statusRow(s)).toMatch(/idle .*1-9 select .*enter answer .*tab prompt .*connected\s*$/);
+    expect(statusRow(s)).not.toContain("opening");
     // Nothing is started before the answer.
     expect(existsSync(argsFile)).toBe(false);
     const [direct] = launched(w);
