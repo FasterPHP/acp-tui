@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+acp-tui runs a harness through Paseo: the session is one Paseo Desktop, the phone app and acp-tui all see, and any of them can carry on with it. It is opt-in per harness and needs the `paseo-acp-bridge` program on the `PATH`. The settings and what to expect are in [docs/configuration.md](docs/configuration.md#paseo).
+
+### Paseo
+
+- `paseo_provider` on an `agent_servers` entry runs that harness through Paseo, with `paseo.command` (default `paseo-acp-bridge`) and `paseo.args` in your own file; a project file cannot set them. `"fallback": "direct"` runs the entry's own command when the bridge is not installed or you choose `run <name> directly`, and says the session is not in Paseo.
+- Sessions keep their transport: the index records whether a session went through Paseo or ran directly, and it reopens that way. `-r` and `-c` list the sessions of the entry's provider.
+- When Paseo is not running, a card (`Paseo is not running`) offers `try again`, `run <name> directly` and `cancel`, and `c` or Ctrl+C copies the command that starts it. acp-tui never starts Paseo.
+- The splash and the `agent` module show Paseo's harness and model (`Harness: Claude via Paseo`).
+- A turn another client started appears with a muted `from another Paseo client` marker, `running <time> (another client)` on the activity line and its own end line. A prompt is refused while it runs, and the double Esc stops it.
+- A permission answered on another client closes its card and is recorded as `answered on another client: <option>`; a lost race says which answer came first.
+- The connection state (`reconnecting to Paseo`, `disconnected from Paseo`), a reload when Paseo resets a session's history, and the Ctrl+D hint `the turn goes on in Paseo`.
+- For a Paseo on another machine, a workspace picker for a new session, the workspace shown in place of the launch directory (splash and status row), and remote sessions in the session list marked `(remote)` under `Paseo (<host>, <name>)`.
+- `Move this session to Paseo` (palette entry and `/move-to-paseo`) imports a direct session into Paseo and reopens it there, with its draft.
+
+### Fixes
+
+- Messages from the harness are handled in the order it sent them. Before, a quick burst could be handled out of order, so for example a notice that a permission was answered elsewhere could arrive after the cancellation that closes its card.
+
 ## 0.5.0
 
 You choose your harnesses when you install (`bun run install-cli --harness <name>`), and none is enabled by default any more (see Breaking changes). The activity line shows the turn's run time and the running call's kind, Cmd keys work where the terminal passes them, and Ctrl+O and a density switch put back what they changed.
