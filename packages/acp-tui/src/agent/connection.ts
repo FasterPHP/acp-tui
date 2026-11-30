@@ -50,6 +50,21 @@ export const CLIENT_INFO = { name: "acp-tui", version: "0.0.0" } as const;
 /** ACP protocol version acp-tui speaks (design 5.1); Phase 0 supports only 1. */
 export const REQUESTED_PROTOCOL_VERSION = 1;
 
+/**
+ * The `_paseo/*` notifications the bridge sends (protocol-paseo-extensions). The SDK's `client()`
+ * app drops a notification no handler names, so each is registered here and forwarded, with its
+ * method string as sent (underscore kept), to the client's `extNotification`.
+ */
+export const PASEO_NOTIFICATION_METHODS = [
+  "_paseo/turn",
+  "_paseo/permission_resolved",
+  "_paseo/connection",
+  "_paseo/timeline_reset",
+  "_paseo/workspaces_changed",
+] as const;
+
+const rawParams = (params: unknown): Record<string, unknown> => params as Record<string, unknown>;
+
 /** Thrown when the agent process exits (or its stdout closes) before completing start-up
  *  (design 5.2's "agent fails to start"). Carries the tail of its stderr for the error message. */
 export class AgentStartupError extends Error {
@@ -115,6 +130,58 @@ function raceWithExit<T>(conn: AgentConnection, agent: LaunchedAgent, command: r
   return Promise.race(racers).finally(() => guard?.end());
 }
 
+/** Runs work one item at a time in the order it was put there, awaiting each item. */
+export class OrderedQueue {
+  private tail: Promise<unknown> = Promise.resolve();
+
+  /** Queues `work`; resolves with its result, or rejects with its error. A failing item does not stop the next. */
+  push<T>(work: () => T | Promise<T>): Promise<T> {
+    const run = this.tail.then(work);
+    this.tail = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Queues the start of `work` and resolves when `work` itself does, without holding up the items
+   *  behind it (for a request whose answer waits for the user). */
+  start<T>(work: () => Promise<T>): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      void this.push(() => {
+        try {
+          resolve(work());
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
+  }
+}
+
+/** How many microtask turns a message is given to reach its handler before the next is handed on. The
+ *  SDK walks the registered handlers one await at a time (about two turns each), and acp-tui registers
+ *  fewer than ten, so this is far more than needed; the burst test in paseo-extensions.test.ts fails if
+ *  it is ever too few. A macrotask per message would be the SDK's own 2.x fix, but it lets frames
+ *  draw between a stream's messages, which a long replay and the streaming tests do not want. */
+const HANDLER_TURNS = 64;
+
+/** Lets each message reach its handler before the next is handed on. */
+export function oneMessageAtATime<T>(source: ReadableStream<T>): ReadableStream<T> {
+  const reader = source.getReader();
+  return new ReadableStream<T>({
+    async pull(controller) {
+      const { value, done } = await reader.read();
+      if (done) {
+        controller.close();
+        return;
+      }
+      controller.enqueue(value);
+      for (let turn = 0; turn < HANDLER_TURNS; turn++) await undefined;
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
 /** What a permission handler is told besides the request: the request's JSON-RPC id, and the
  *  signal the SDK aborts when the agent withdraws it (`$/cancel_request`). */
 export interface PermissionRequestContext {
@@ -150,20 +217,49 @@ export class AgentConnection {
         watch?.release();
       }
     };
+    // Ordered intake. Handlers are the only place the SDK hands a message over, and (1.5.0) it
+    // starts every message's dispatch at once, so a handler registered later sees its message later
+    // and a `$/cancel_request` aborts its request's signal as soon as it is read, ahead of earlier
+    // messages whose handlers are still working. Two measures keep the wire order:
+    //  1. `oneMessageAtATime` lets each message reach its handler before the next is read, so handlers are entered in wire order;
+    //  2. every handler, as its first and synchronous act, puts its work on `queue`, which runs one
+    //     item at a time, awaiting each; the abort of a request is put on the same queue, and what
+    //     the work sees is `ordered.signal`. A request's item only starts its handler (the answer
+    //     can wait for the user without holding up the items behind it).
+    const queue = new OrderedQueue();
+    const orderedSignal = (signal: AbortSignal): AbortSignal => {
+      const ordered = new AbortController();
+      const abort = () => queue.push(() => ordered.abort(signal.reason));
+      if (signal.aborted) abort();
+      else signal.addEventListener("abort", abort, { once: true });
+      return ordered.signal;
+    };
     const app = clientApp()
-      .onRequest("session/request_permission", (ctx) =>
-        whileOpen(() => implementation.requestPermission(ctx.params, { requestId: (ctx.requestId as string | number | undefined) ?? null, signal: ctx.signal })),
-      )
-      .onNotification("session/update", (ctx) => implementation.sessionUpdate(ctx.params));
+      .onRequest("session/request_permission", (ctx) => {
+        const signal = orderedSignal(ctx.signal);
+        return queue.start(() => whileOpen(() => implementation.requestPermission(ctx.params, { requestId: (ctx.requestId as string | number | undefined) ?? null, signal })));
+      })
+      .onNotification("session/update", (ctx) => queue.push(() => implementation.sessionUpdate(ctx.params)));
     if (implementation.createElicitation) {
       const create = implementation.createElicitation.bind(implementation);
-      app.onRequest("elicitation/create", (ctx) => whileOpen(() => create(ctx.params)));
+      app.onRequest("elicitation/create", (ctx) => queue.start(() => whileOpen(() => create(ctx.params))));
     }
     if (implementation.completeElicitation) {
       const complete = implementation.completeElicitation.bind(implementation);
-      app.onNotification("elicitation/complete", (ctx) => complete(ctx.params));
+      app.onNotification("elicitation/complete", (ctx) => queue.push(() => complete(ctx.params)));
     }
-    this.connection = app.connect(stream);
+    if (implementation.extNotification) {
+      const forward = implementation.extNotification.bind(implementation);
+      for (const method of PASEO_NOTIFICATION_METHODS) {
+        app.onNotification(method, rawParams, (ctx) => queue.push(() => forward(method, ctx.params)));
+      }
+    }
+    this.connection = app.connect({ writable: stream.writable, readable: oneMessageAtATime(stream.readable) });
+  }
+
+  /** An extension method (`_paseo/import`, ...): the agent's answer, or a rejection with its error. */
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.connection.agent.request<Record<string, unknown>>(method, params);
   }
 
   initialize(params: InitializeRequest): Promise<InitializeResponse> {
