@@ -15,9 +15,31 @@ export type { SanitiseMode } from "./sanitiser.ts";
 
 export { reduce } from "./reducer.ts";
 
+export {
+  hasPaseoExtension,
+  parsePaseoAgentMeta,
+  parsePaseoNotification,
+  parsePaseoSessionMeta,
+  PASEO_CONNECTION_METHOD,
+  PASEO_PERMISSION_RESOLVED_METHOD,
+  PASEO_TIMELINE_RESET_METHOD,
+  PASEO_TURN_METHOD,
+} from "./paseo.ts";
+export type {
+  PaseoAgentMeta,
+  PaseoConnectionState,
+  PaseoDaemonInfo,
+  PaseoNotification,
+  PaseoRuntime,
+  PaseoSessionMeta,
+  PaseoTurnEndState,
+  PaseoTurnState,
+} from "./paseo.ts";
+
 export { createSession } from "./types.ts";
 export type {
   AgentCommand,
+  ForeignTurn,
   AgentInfo,
   AgentMessageItem,
   ConnectionState,
@@ -30,6 +52,7 @@ export type {
   MarkerItem,
   ModelDebugInfo,
   ModelEvent,
+  PaseoState,
   PermissionOutcome,
   PermissionRecordItem,
   PlanItem,
