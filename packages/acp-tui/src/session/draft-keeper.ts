@@ -47,6 +47,9 @@ export interface SwitchDrafts {
   enter(harness: string, sessionId: string): void;
   /** The switch failed after `leave`: the box as it was. */
   rollback(snapshot: Draft | null): void;
+  /** A session moved to another ID (to Paseo) and opened: the draft kept for `from` is put in the
+   *  box and no longer kept under `from`. */
+  carry?(from: DraftKey, to: DraftKey): void;
 }
 
 export interface DraftKeeper extends SwitchDrafts {
@@ -131,6 +134,16 @@ export function createDraftKeeper(options: DraftKeeperOptions): DraftKeeper {
     rollback(snapshot) {
       pending = null;
       handle?.replace(snapshot);
+    },
+
+    // `to` is the session now in use: the draft is in its box, and exit or the next switch keeps it under `to`.
+    carry(from, _to) {
+      if (!options.enabled()) return;
+      const draft = store.load(from);
+      store.remove(from);
+      if (draft === null) return;
+      if (handle) handle.restore(draft);
+      else pending = draft;
     },
   };
 }

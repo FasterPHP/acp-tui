@@ -129,6 +129,9 @@ export const NOT_MOVED_OR_REOPENED_NOTICE = "the session was not moved to Paseo,
 /** The error line when the import happened but the Paseo session could not be opened. */
 export const movedButNotOpened = (id: string, failure: string): string => `the session was moved to Paseo as ${oneLine(id)}, but it could not be opened: ${failure}; reopen it with acp-tui --resume ${oneLine(id)}`;
 
+/** The notice when the import happened but the Paseo session could not be opened. */
+export const MOVED_NOT_OPENED_NOTICE = "moved to Paseo, but the session could not be opened here";
+
 /** What `moveToPaseo` did. */
 export type MoveResult = "moved" | "not_moved" | "refused" | "cancelled";
 
@@ -1004,10 +1007,16 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     });
     if (failure !== null) {
       // The import happened but the load did not: the session is in Paseo, so the direct one is not
-      // reopened (it would fork); the failure is the conversation's last line, with how to open it.
+      // reopened (it would fork), and the Paseo session is recorded for `--resume`, as the load
+      // would have; the failure is the conversation's last line, with how to open it. The bridge
+      // was ended by the failed open; the draft stays with the direct session.
+      index.record({ agent: found.name, sessionId: imported, directory: sessionDirectory, title, transport: "paseo" });
       (state ?? using).controller.error(movedButNotOpened(imported, failure));
+      notify(MOVED_NOT_OPENED_NOTICE);
       return "moved";
     }
+    // The draft goes with the session to its new ID.
+    options.drafts?.carry?.({ harness: found.name, sessionId }, { harness: found.name, sessionId: imported });
     notify(movedNotice(provider));
     return "moved";
   }

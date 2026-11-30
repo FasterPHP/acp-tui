@@ -7,7 +7,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
-import { READY } from "../pty/regions.ts";
+import { promptText, READY } from "../pty/regions.ts";
+import { draftFileName } from "../../src/session/drafts.ts";
 import { listWorld, type ListWorld } from "./list-world.ts";
 
 let session: PtySession | null = null;
@@ -78,6 +79,29 @@ async function openAndAsk(w: ListWorld, repo: string): Promise<PtySession> {
   await s.waitFor((p) => flat(p).includes("Paseo Desktop and the phone"), 10000);
   return s;
 }
+
+/** Opens `s-42` directly, types `draft` in the prompt box and runs the command from the palette (a
+ *  typed `/move-to-paseo` needs an empty box), up to the confirmation card. */
+async function askWithDraft(w: ListWorld, repo: string, draft: string): Promise<PtySession> {
+  const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 120, rows: 32 }));
+  await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
+  await s.waitFor(READY, 10000);
+  s.sendKeys({ text: draft });
+  await s.waitFor((p) => promptText(p).join("").includes(draft), 5000);
+  s.sendKeys("Ctrl+P");
+  await s.waitFor((p) => screen(p).includes("Move this session to Paseo"), 5000);
+  s.sendKeys({ text: "Move this session" });
+  await s.waitFor((p) => !screen(p).includes("Detach and exit"), 5000);
+  s.sendKeys("Enter");
+  await s.waitFor((p) => flat(p).includes("Paseo Desktop and the phone"), 10000);
+  return s;
+}
+
+/** The kept draft file of `fake`'s session `id`. */
+const draftFile = (w: ListWorld, id: string) => join(w.stateHome, "acp-tui", "drafts", draftFileName({ harness: "fake", sessionId: id }));
+
+/** Compared without white space (a long error line wraps inside a path). */
+const bare = (text: string) => text.replace(/\s+/g, "");
 
 const CARD_TEXT = "acp-tui stops fake, Paseo reopens the session as fake2, and it is then shared with Paseo Desktop and the phone.";
 
@@ -266,4 +290,77 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     s.sendKeys("Ctrl+D");
     expect(await s.wait(10000)).toBe(0);
   }, 60000);
+
+  test("Import done, load failed: the error line says how to reopen it, the direct harness is not relaunched, the move is recorded, nothing is left running, and a later --resume of the old ID opens the Paseo session", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w, ["--paseo-import-load-fail"]);
+    directSession(w, repo);
+    const s = await openAndAsk(w, repo);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor((p) => bare(flat(p)).includes(bare("reopen it with acp-tui --resume paseo-imported-1")), 20000);
+    const failure = "cannot open session paseo-imported-1 with harness 'fake': the harness answered Paseo could not open session paseo-imported-1: the provider exited while loading it (-32603)";
+    expect(bare(flat(s))).toContain(bare(`the session was moved to Paseo as paseo-imported-1, but it could not be opened: ${failure}; reopen it with acp-tui --resume paseo-imported-1`));
+    // The direct harness and the bridge, and nothing else; both ended.
+    const pids = launched(w);
+    expect(pids).toHaveLength(2);
+    await s.waitFor(() => pids.every((pid) => !alive(pid)), 10000);
+    expect(w.received("fake").filter((r) => r.method === "session/load")).toHaveLength(1);
+    expect(flat(s)).not.toContain("it runs directly again");
+    // The border's last notice is the move's, not the direct session's "use move to Paseo".
+    expect(flat(s)).toContain("moved to Paseo, but the session could not be opened here");
+    expect(flat(s)).not.toContain("use move to Paseo");
+    const records = w.index().listAll();
+    expect(records.find((r) => r.sessionId === "paseo-imported-1")).toMatchObject({ agent: "fake", transport: "paseo", directory: repo });
+    expect(records.find((r) => r.sessionId === "s-42")).toMatchObject({ transport: "direct", movedTo: "paseo-imported-1" });
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    await s.dispose();
+
+    // A working bridge later: --resume of the old ID opens the Paseo session.
+    const paseoStore = w.sessions("paseo-store", [{ sessionId: "paseo-imported-1", cwd: repo, title: "Imported", turns: [{ user: "question in Paseo", agent: "answer in Paseo" }] }]);
+    stubBridge(w, ["--sessions", paseoStore]);
+    const t = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 120, rows: 32 }));
+    await t.waitFor((p) => screen(p).includes("answer in Paseo"), 20000);
+    await t.waitFor((p) => flat(p).includes("session s-42 was moved to Paseo: this is its Paseo session paseo-imported-1"), 10000);
+    expect(w.received("fake").filter((r) => r.method === "session/load")).toHaveLength(1);
+    t.sendKeys("Ctrl+D");
+    expect(await t.wait(10000)).toBe(0);
+  }, 90000);
+
+  test("A draft goes with the move: the Paseo session's prompt box opens with it, and the old ID keeps none", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    const s = await askWithDraft(w, repo, "half a thought");
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
+    await s.waitFor((p) => promptText(p).join("") === "half a thought", 10000);
+    expect(existsSync(draftFile(w, "s-42"))).toBe(false);
+    // Kept under the new ID at exit.
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    expect(existsSync(draftFile(w, "s-42"))).toBe(false);
+    expect((JSON.parse(readFileSync(draftFile(w, "paseo-imported-1"), "utf8")) as { text: string }).text).toBe("half a thought");
+  }, 90000);
+
+  test("A draft stays where it was when the import fails: the reopened direct session's prompt box holds it", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w, ["--paseo-import-fail=session_open"]);
+    directSession(w, repo);
+    const s = await askWithDraft(w, repo, "half a thought");
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor((p) => flat(p).includes("the session was not moved to Paseo; it runs directly again"), 20000);
+    await s.waitFor((p) => promptText(p).join("") === "half a thought", 10000);
+    expect(w.received("fake").filter((r) => r.method === "session/load")).toHaveLength(2);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    expect((JSON.parse(readFileSync(draftFile(w, "s-42"), "utf8")) as { text: string }).text).toBe("half a thought");
+    expect(existsSync(draftFile(w, "paseo-imported-1"))).toBe(false);
+  }, 90000);
 });
