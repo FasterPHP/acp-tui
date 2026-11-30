@@ -327,6 +327,14 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
     requestPermission: (request, context) => route(request.sessionId)?.client.requestPermission(request, context) ?? Promise.resolve({ outcome: { outcome: "cancelled" } }),
     sessionUpdate: (params) => route(params.sessionId)?.client.sessionUpdate(params) ?? Promise.resolve(),
   };
+  // Paseo's extension notifications reach the active session's model in wire order; the model acts
+  // on one only when the harness advertised its extension and the session ID (if any) is its own.
+  routed.extNotification = (method, params) => {
+    const sessionId = typeof (params as { sessionId?: unknown } | null)?.sessionId === "string" ? (params as { sessionId: string }).sessionId : null;
+    if (sessionId !== null && route(sessionId) === null) return Promise.resolve();
+    active.dispatch({ type: "paseo_notification", method, params, at: now() });
+    return Promise.resolve();
+  };
   // Elicitation goes to the active controller's handler.
   if (options.elicitation) {
     routed.createElicitation = (request) => active.handler.client.createElicitation!(request);
