@@ -17,7 +17,9 @@ export function groupOf(item: Item): ItemGroup {
     case "plan":
       return "plan";
     case "marker":
-      return "marker";
+      // The marker above a turn another Paseo client started opens that turn, so it is spaced as a
+      // user message: a blank row above it, and one between it and the message below.
+      return item.markerKind === "notice" && item.tone === "muted" ? "user" : "marker";
     default:
       return "activity";
   }

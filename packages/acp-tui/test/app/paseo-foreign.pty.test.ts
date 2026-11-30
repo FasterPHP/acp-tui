@@ -21,10 +21,10 @@ interface Run {
   readonly methods: (method: string) => Record<string, unknown>[];
 }
 
-function startPaseo(args: readonly string[], size = { cols: 100, rows: 30 }): Run {
+function startPaseo(args: readonly string[], size = { cols: 100, rows: 30 }, extra: Record<string, unknown> = {}): Run {
   const w = listWorld();
   const repo = w.dir("repo");
-  w.configure({ paseo: ["--scenario", "paseo", ...args] });
+  w.configure({ paseo: ["--scenario", "paseo", ...args] }, extra);
   session = w.start(["paseo"], { cwd: repo, ...size });
   const s = session;
   return { s, w, methods: (method) => w.received("paseo").filter((e) => e.method === method).map((e) => e.params ?? {}) };
@@ -143,6 +143,33 @@ describe("Permissions answered on another client", () => {
     await r.s.waitFor(READY, 5000);
     expect(r.methods("session/prompt")).toHaveLength(1);
   }, 40000);
+});
+
+describe("Foreign turn spacing", () => {
+  // The marker opens a turn as an own user message would: a blank row of margin above it after an
+  // end line, in every density (an own message's card adds its padding row on top of that margin).
+  for (const density of ["compact", "normal", "focus"]) {
+    test(`Marker after an earlier turn is spaced as an own user message (${density})`, async () => {
+      const r = startPaseo([], { cols: 100, rows: 40 }, { density });
+      await r.s.waitFor(READY, 15000);
+      r.s.sendKeys({ text: "foreign" }, "Enter");
+      await r.s.waitFor("Finished on the other client.", 15000);
+      await r.s.waitFor((p) => p.screenText().filter((t) => t.includes("end turn")).length >= 2, 5000);
+      await r.s.waitFor(READY, 5000);
+      r.s.sendKeys({ text: "second own" }, "Enter");
+      await r.s.waitFor("Paseo fake: second own", 10000);
+      await r.s.waitFor((p) => p.screenText().filter((t) => t.includes("end turn")).length >= 3, 5000);
+      const rows = r.s.screenText();
+      const ends = rows.flatMap((t, i) => (t.includes("end turn") ? [i] : []));
+      const gap = (from: number, to: number) => rows.slice(from + 1, to).filter((t) => t.trim() === "").length;
+      const marker = row(r.s, "from another Paseo client");
+      const own = row(r.s, "second own");
+      const lastEnd = ends.filter((i) => i < own).at(-1)!;
+      expect(marker).toBeGreaterThan(ends[0]!);
+      expect(gap(ends[0]!, marker)).toBe(1);
+      expect(gap(lastEnd, own)).toBe(2);
+    }, 60000);
+  }
 });
 
 describe("Permission withdrawal", () => {
