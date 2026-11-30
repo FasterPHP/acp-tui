@@ -15,7 +15,7 @@
 //   title is the first line of the first prompt, cut to 80 columns.
 //
 // The index sanitises and flattens every title again before it is stored.
-import { sessionWorkspace } from "./workspace.ts";
+import { daemonOf, sessionWorkspace } from "./workspace.ts";
 import type { Session } from "acp-model";
 import { takeWidth } from "../layout/segments.ts";
 import { cleanWorkspace, oneLine, type RecordedHarness, type SessionIndex, type SessionKey, type SessionTransport } from "./session-index.ts";
@@ -103,12 +103,15 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
     // created or opened it.
     const known = sessionWorkspace(session);
     const workspace = cleanWorkspace(known !== null && known.id !== null ? { id: known.id, name: known.name } : (session.paseo?.session?.workspace ?? null));
+    // The Paseo daemon it ran on, from `initialize`'s `_meta.paseo`.
+    const daemon = daemonOf(session.paseo?.agent);
     index.record({
       ...key,
       ...(identity.command ? { command: identity.command } : {}),
       ...(identity.harness ? { harness: identity.harness } : {}),
       ...(identity.transport ? { transport: identity.transport } : {}),
       ...(workspace ? { workspace } : {}),
+      ...(daemon ? { daemon } : {}),
       directory: session.cwd ?? "",
       title: recordTitle,
       ...(addedDirectories && addedDirectories.length > 0 ? { addedDirectories } : {}),

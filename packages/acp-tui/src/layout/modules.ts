@@ -207,6 +207,12 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
     fields: ["cwd", "path", "basename"],
     defaults: defaults("{cwd}", 30, "muted", { maxWidth: 40 }),
     render: (view, s) => {
+      // A remote Paseo session: the workspace, as the splash shows it, never the launch directory
+      // (spec tui-paseo "Workspace shown for remote sessions"); `basename` is the workspace's name.
+      if (view.workspace && view.workspace.length > 0) {
+        const where = truncateMiddle(view.workspaceText ?? view.workspace.join(" · "), s.maxWidth ?? 40);
+        return fromTemplate(s, { cwd: where, path: where, basename: truncateMiddle(view.workspace[0]!, s.maxWidth ?? 40) });
+      }
       const path = view.cwd === null ? null : truncateMiddle(shortenHome(view.cwd, view.home, view.platform), s.maxWidth ?? 40);
       const base = view.cwd === null ? null : baseName(view.cwd, view.platform);
       return fromTemplate(s, { cwd: path, path, basename: base === null ? null : truncateMiddle(base, s.maxWidth ?? 40) });

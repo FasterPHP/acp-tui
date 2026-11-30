@@ -51,13 +51,13 @@ const prompts = (w: ListWorld) => w.received("paseo").filter((r) => r.method ===
 
 describe("Workspace picker for remote Paseo targets", () => {
   for (const [name, size] of SIZES) {
-    test(`Remote new session (${name}): recent workspace first, \`ap\` leaves only app, Enter sets Workspace before any prompt`, async () => {
+    test(`Remote new session (${name}): recent workspace first, \`ap\` leaves only app, Enter makes a new workspace in app's folder before any prompt`, async () => {
       const w = world(["--paseo-remote"]);
       w.record({ agent: "paseo", sessionId: "old-lib", directory: w.dir("repo"), title: "Earlier work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
       const s = start(w, ["paseo"], size);
       await s.waitFor((p) => entries(p).length === 2, 20000);
       const rows = pickerRows(s);
-      expect(rows[0]).toContain(`Choose a workspace on ${TARGET}`);
+      expect(rows[0]).toContain(size.cols >= 100 ? "Choose a workspace on Paseo (build-host, paseo)" : "Choose a workspace on Paseo (build-h");
       for (const row of rows) expect(row.length).toBeLessThanOrEqual(size.cols);
       const listed = entries(s);
       expect(listed[0]).toMatch(/^lib\s+\/srv\/lib$/);
@@ -73,15 +73,16 @@ describe("Workspace picker for remote Paseo targets", () => {
 
       s.sendKeys("Enter");
       await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
-      expect(configSets(w).map((r) => r.params)).toEqual([expect.objectContaining({ configId: "workspace", value: "ws-app" })]);
+      expect(configSets(w).map((r) => r.params)).toEqual([expect.objectContaining({ configId: "workspace", value: "new:/srv/app" })]);
       expect(prompts(w)).toEqual([]);
       // The splash's second identity row: the workspace and its host path, not the launch directory.
-      await s.waitFor((p) => screen(p).includes("app · /srv/app"), 5000);
-      // The splash's rows (above the prompt box): the launch directory is not among them; the
-      // status row's `cwd` module below still names it.
-      const rowsAbove = s.screenText().slice(0, s.screenText().findIndex((r) => r.startsWith("╭")));
-      expect(rowsAbove.find((r) => r.includes("Harness:"))).toBeDefined();
-      expect(rowsAbove.join("\n")).not.toContain("repo");
+      await s.waitFor((p) => p.screenText().some((r) => r.trim() === "app · /srv/app") && screen(p).includes("Harness:"), 5000);
+      // Neither the splash nor the status row names the launch directory: the status row's `cwd`
+      // module shows the workspace too.
+      expect(s.screenText().find((r) => r.includes("Harness:"))).toBeDefined();
+      expect(screen(s)).not.toContain("repo");
+      const status = s.screenText().find((r) => /\bidle\b/.test(r))!;
+      expect(status).toContain(size.cols >= 100 ? "app · /srv/app" : "app");
     }, 40000);
 
     test(`Esc (${name}): exit status 1 with \`no workspace chosen for <target>\` below the command line`, async () => {
@@ -134,7 +135,7 @@ describe("Workspace picker for remote Paseo targets", () => {
     await s.waitFor((p) => entries(p).length === 1, 5000);
     s.sendKeys("Enter");
     await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
-    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-docs"]);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/docs"]);
   }, 40000);
 
   test("The chosen workspace is recorded in the index with the session", async () => {
@@ -149,6 +150,7 @@ describe("Workspace picker for remote Paseo targets", () => {
     await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
     await s.waitFor(() => w.index().listAll().length === 1, 5000);
     expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
+    expect(w.index().listAll()[0]!.daemon).toEqual({ target: TARGET, serverId: "fake-paseo-server" });
   }, 40000);
 });
 
@@ -181,7 +183,7 @@ describe("The picker from the session list", () => {
     await s.waitFor((p) => entries(p).length === 1, 5000);
     s.sendKeys("Enter");
     await s.waitFor((p) => !pickerOpen(p) && listRows(p).length === 0 && READY.test(screen(p)), 10000);
-    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-lib"]);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/lib"]);
     await s.waitFor((p) => screen(p).includes("lib · /srv/lib"), 5000);
   }, 40000);
 });
@@ -201,22 +203,34 @@ describe("The workspace in the index", () => {
 });
 
 describe("Workspace shown for remote sessions", () => {
-  test("Session list: a remote session's row shows its workspace name in place of the directory", async () => {
-    const w = world(["--paseo-remote"]);
-    const repo = w.dir("repo");
-    w.record({ agent: "paseo", sessionId: "remote-1", directory: repo, title: "Remote work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
-    const s = start(w, ["-a", "paseo", "--resume"]);
-    await s.waitFor((p) => listBody(p).some((r) => r.includes("Remote work")), 20000);
-    // The workspace's name is shown once the harness has said its target is remote.
-    await s.waitFor((p) => /Remote work.*\blib\s*$/.test(listBody(p).find((r) => r.includes("Remote work")) ?? ""), 10000);
-    expect(listBody(s).find((r) => r.includes("Remote work"))).not.toContain("repo");
-  }, 40000);
+  for (const [name, size] of SIZES) {
+    test(`Session list (${name}): a remote harness's rows show \`<workspace> (remote)\`, name the Paseo, and ignore the directory scope`, async () => {
+      const w = world(["--paseo-remote"]);
+      w.dir("repo");
+      // Recorded in another directory than the launch directory: still shown in "this directory".
+      w.record({ agent: "paseo", sessionId: "remote-1", directory: w.dir("elsewhere"), title: "Remote work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+      const s = start(w, ["-a", "paseo", "--resume"], size);
+      const row = (p: PtySession) => listBody(p).find((r) => r.includes("Remote work")) ?? "";
+      // At 63 columns the directory column is the first to give way (the list's drop order), so the
+      // row shows the Paseo's name and the time.
+      const wanted = size.cols >= 100 ? /Paseo \(build-host, paseo\).*\blib \(remote\)\s*$/ : /Paseo \(build-host, paseo\)/;
+      await s.waitFor((p) => wanted.test(row(p)), 20000);
+      for (const r of listRows(s)) expect(r.length).toBeLessThanOrEqual(size.cols);
+      expect(row(s)).not.toContain("elsewhere");
+      expect(listRows(s)[0]).toContain("Sessions in");
+    }, 40000);
 
-  test("Session list on a local target keeps the directory", async () => {
-    const w = world([]);
-    const repo = w.dir("repo");
-    w.record({ agent: "paseo", sessionId: "local-1", directory: repo, title: "Local work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
-    const s = start(w, ["-a", "paseo", "--resume"]);
-    await s.waitFor((p) => listBody(p).some((r) => r.includes("Local work") && r.includes("repo")), 20000);
-  }, 40000);
+    test(`Session list on a local target (${name}): the directory, the scope applies, and the Paseo is local`, async () => {
+      const w = world([]);
+      const repo = w.dir("repo");
+      w.record({ agent: "paseo", sessionId: "local-1", directory: repo, title: "Local work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+      w.record({ agent: "paseo", sessionId: "local-2", directory: w.dir("elsewhere"), title: "Elsewhere work", transport: "direct" });
+      const s = start(w, ["-a", "paseo", "--resume"], size);
+      const wanted = size.cols >= 100 ? /Local work.*Paseo \(local, paseo\).*repo/ : /Local work.*Paseo \(local, paseo\)/;
+      await s.waitFor((p) => listBody(p).some((r) => wanted.test(r)), 20000);
+      await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+      expect(listBody(s).some((r) => r.includes("Elsewhere work"))).toBe(false);
+      expect(listBody(s).join("\n")).not.toContain("(remote)");
+    }, 40000);
+  }
 });

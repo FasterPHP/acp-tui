@@ -362,7 +362,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     listPage: switcher.listPage,
     records: switcher.records,
     generation: switcher.generation,
-    remote: switcher.remote,
+    paseo: switcher.paseo,
     choose: switcher.choose,
     current: switcher.current,
     starting: switcher.starting,

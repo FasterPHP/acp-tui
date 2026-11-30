@@ -30,7 +30,7 @@
 //   the session is still being opened; nothing is sent then. An `ad hoc`
 //   session that is not the agent in use's, and a session of an agent no
 //   longer configured, are refused with a message before anything runs.
-import type { WorkspacePickerAsk } from "./workspace.ts";
+import { paseoName, type CurrentPaseo, type WorkspacePickerAsk } from "./workspace.ts";
 import type { Draft } from "./drafts.ts";
 import type { SwitchDrafts } from "./draft-keeper.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
@@ -182,8 +182,9 @@ export interface SessionSwitcher {
   current(): CurrentSession | null;
   /** The generation of the harness in use, once it has answered `initialize` and has a profile, else null. */
   generation(): HarnessProfileId | null;
-  /** True once the harness in use has answered `initialize` as a Paseo bridge on a remote target. */
-  remote(): boolean;
+  /** Once the harness in use has answered `initialize` as a Paseo bridge: how it is named
+   *  (`Paseo (<host>, <entry>)`) and whether its daemon is remote; else null. */
+  paseo(): CurrentPaseo | null;
   /** Before the full-screen app: for `--resume <id>` and `--continue`, launches and initialises
    *  the agent and finds the session (`prepareLaunch`); nothing for a new session or the list.
    *  Throws the agent's start-up errors and `SessionOpenFailure`, nothing left running. */
@@ -572,7 +573,13 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     records: () => index.listAll(),
 
     generation: () => state?.controller.profile?.generation ?? null,
-    remote: () => state?.controller.paseo?.daemon?.remote === true,
+    paseo: () => {
+      const meta = state?.controller.paseo;
+      if (!meta || !state) return null;
+      const remote = meta.daemon?.remote === true;
+      const entry = state.launch.agentName === AD_HOC_AGENT ? commandDisplayName(state.launch.command) : state.launch.agentName;
+      return { name: paseoName(meta.daemon?.target ?? null, remote, entry), remote };
+    },
 
     refusal,
 

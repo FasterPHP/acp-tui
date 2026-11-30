@@ -82,7 +82,8 @@ export function createWorkspacePickerHost(options: { readonly logger?: DebugLogg
 
 /** The list item of a workspace: its name, and its host path as a detail; the filter matches both. */
 export function workspaceItem(workspace: PaseoWorkspace): ListItem {
-  return { id: workspace.id, group: null, title: workspace.name, details: [workspace.path], search: workspace.path };
+  // Without a host path no new workspace can be made there: listed, muted, not chosen.
+  return { id: workspace.id, group: null, title: workspace.name, details: [workspace.path], search: workspace.path, ...(workspace.hostPath === "" ? { muted: true } : {}) };
 }
 
 function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
@@ -172,7 +173,7 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
 
   function choose(): void {
     const chosen = shown()[selected()];
-    if (!chosen || busy()) return;
+    if (!chosen || busy() || chosen.hostPath === "") return;
     batch(() => {
       setBusy(true);
       setFooter({ text: `choosing ${chosen.name}…`, token: "muted" });
@@ -202,7 +203,7 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
     const items = shown().map(workspaceItem);
     const empty = reading() ? "" : filter() !== "" ? "no matches" : `Paseo at ${oneLine(question.target)} has no workspaces`;
     const result = overlayLayout({
-      title: `Choose a workspace on ${oneLine(question.target)}`,
+      title: `Choose a workspace on ${question.name}`,
       filter: filter(),
       placeholder: "type to filter by name or path",
       items,

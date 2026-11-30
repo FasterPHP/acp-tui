@@ -6,10 +6,17 @@ import { createSession, type PaseoAgentMeta, type Session } from "acp-model";
 import {
   applyWorkspaceChange,
   needsWorkspacePicker,
+  newWorkspaceValue,
+  rememberChosenWorkspace,
   noWorkspaceMessage,
   orderWorkspaces,
   readWorkspaceList,
   recentWorkspaceIds,
+  daemonOf,
+  paseoName,
+  sameDaemon,
+  targetHost,
+  isLocalTarget,
   sessionWorkspace,
   workspaceParts,
 } from "../../src/session/workspace.ts";
@@ -71,6 +78,13 @@ describe("sessionWorkspace and workspaceParts", () => {
     expect(sessionWorkspace(session(agent(true), "new:/srv/app"))).toEqual({ id: null, name: null, path: "/srv/app" });
     expect(workspaceParts(session(agent(true), "new:/srv/app"))).toEqual(["/srv/app"]);
   });
+  test("a new workspace chosen in the picker: the chosen workspace's name and path, and its ID to record", () => {
+    const s = { ...session(agent(true), "new:/srv/app"), id: "picked-1" } as Session;
+    rememberChosenWorkspace("picked-1", { id: "ws-app", name: "app", path: "/srv/app", hostPath: "/srv/app" });
+    expect(newWorkspaceValue({ hostPath: "/srv/app" })).toBe("new:/srv/app");
+    expect(sessionWorkspace(s)).toEqual({ id: "ws-app", name: "app", path: "/srv/app" });
+    expect(workspaceParts(s)).toEqual(["app", "/srv/app"]);
+  });
   test("the response's metadata when the option says nothing", () => {
     expect(sessionWorkspace(session(agent(true), null, { id: "ws-x", name: "x" }))).toEqual({ id: "ws-x", name: "x", path: null });
   });
@@ -89,8 +103,8 @@ describe("the list, its changes and its order", () => {
   const list = readWorkspaceList({ workspaces: [{ id: "ws-app", name: "app", path: "/srv/app" }, { id: "ws-lib", name: "lib", path: "/srv/lib" }, { id: "ws-app", name: "dup" }, { name: "no id" }, 7] });
   test("read in order, without duplicates or entries without an ID", () => {
     expect(list).toEqual([
-      { id: "ws-app", name: "app", path: "/srv/app" },
-      { id: "ws-lib", name: "lib", path: "/srv/lib" },
+      { id: "ws-app", name: "app", path: "/srv/app", hostPath: "/srv/app" },
+      { id: "ws-lib", name: "lib", path: "/srv/lib", hostPath: "/srv/lib" },
     ]);
     expect(readWorkspaceList(null)).toEqual([]);
   });
@@ -119,5 +133,39 @@ describe("the list, its changes and its order", () => {
   });
   test("the message after Esc", () => {
     expect(noWorkspaceMessage("build-host:6767")).toBe("no workspace chosen for build-host:6767");
+  });
+});
+
+describe("which daemon", () => {
+  test("daemonOf reads the target and the server ID (from _meta.paseo, else daemon.serverId)", () => {
+    expect(daemonOf(agent(true))).toEqual({ target: "build-host:6767", serverId: "s" });
+    expect(daemonOf({ ...agent(true), serverId: null })).toEqual({ target: "build-host:6767", serverId: "s" });
+    expect(daemonOf(null)).toBeNull();
+  });
+  test("sameDaemon compares server IDs, else targets, else cannot tell", () => {
+    expect(sameDaemon({ serverId: "a", target: "x" }, { serverId: "a", target: "y" })).toBe(true);
+    expect(sameDaemon({ serverId: "a", target: "x" }, { serverId: "b", target: "x" })).toBe(false);
+    expect(sameDaemon({ target: "x" }, { serverId: "b", target: "x" })).toBe(true);
+    expect(sameDaemon({ serverId: "a" }, { target: "x" })).toBeNull();
+    expect(sameDaemon(undefined, { target: "x" })).toBeNull();
+  });
+  test("recent workspaces come from records of the same server, else of the same entry", () => {
+    const rec = (agentName: string, ws: string, day: number, daemon?: object) =>
+      ({ agent: agentName, sessionId: ws + day, directory: "/", title: null, createdAt: `2026-11-0${day}T00:00:00Z`, updatedAt: `2026-11-0${day}T00:00:00Z`, workspace: { id: ws, name: ws }, ...(daemon ? { daemon } : {}) }) as unknown as SessionRecord;
+    const records = [rec("other", "ws-app", 3, { serverId: "s" }), rec("paseo", "ws-lib", 2, { serverId: "elsewhere" }), rec("paseo", "ws-docs", 1)];
+    expect(recentWorkspaceIds(records, "paseo", { target: "build-host:6767", serverId: "s" })).toEqual(["ws-app", "ws-docs"]);
+    expect(recentWorkspaceIds(records, "paseo")).toEqual(["ws-lib", "ws-docs"]);
+  });
+  test("the Paseo's name: host part of the target, or local", () => {
+    expect(targetHost("build-host:6767")).toBe("build-host");
+    expect(targetHost("[::1]:6767")).toBe("::1");
+    expect(targetHost("ws://gpu-box:6767/path")).toBe("gpu-box");
+    expect(targetHost("gpu-box")).toBe("gpu-box");
+    expect(paseoName("build-host:6767", true, "paseo")).toBe("Paseo (build-host, paseo)");
+    expect(paseoName("127.0.0.1:6767", false, "claude")).toBe("Paseo (local, claude)");
+    expect(isLocalTarget("127.0.0.1:6767")).toBe(true);
+    expect(isLocalTarget("localhost:6767")).toBe(true);
+    expect(isLocalTarget("/home/u/.paseo")).toBe(true);
+    expect(isLocalTarget("build-host:6767")).toBe(false);
   });
 });
