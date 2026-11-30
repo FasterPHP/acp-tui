@@ -205,6 +205,17 @@ export interface SessionSwitcher {
   /** Whether the session in use has had no answered prompt and was not opened from history (the
    *  indexing card's allow would then start a new session). */
   fresh(): boolean;
+  /**
+   * The reload after `_paseo/timeline_reset` (spec tui-paseo "Reload on a timeline reset"): reopens
+   * the session in use by `session/load` on the same connection, its items replaced through the
+   * batched replay, the draft kept and the view at the end. Unlike a switch it is not refused
+   * while another client's turn runs (`reloadBlocked` says when it must wait). Resolves with null
+   * once done, else with the failure, which is also added to the conversation as an error line.
+   */
+  reload(): Promise<string | null>;
+  /** True while a reload must wait: an own prompt is open, a permission request is open, the
+   *  session is opening or another switch is in progress. */
+  reloadBlocked(): boolean;
   /** Detaches every agent this run has started and not yet closed (exit). */
   detach(): Promise<void>;
 }
@@ -286,6 +297,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     ...(options.onHarnessInitialized ? { onHarnessInitialized: options.onHarnessInitialized } : {}),
     ...(options.onHarnessActivity ? { onHarnessActivity: options.onHarnessActivity } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.notify ? { notify: (text: string) => options.notify?.(text) } : {}),
   };
   const notify = (text: string): void => options.notify?.(text);
 
@@ -294,6 +306,17 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     if (!session?.id) return null;
     if (session.turn?.openPermissionToolCallId) return SWITCH_REFUSED_PERMISSION;
     if (session.state !== "idle") return SWITCH_REFUSED_RUNNING;
+    if (session.opening !== null) return SWITCH_REFUSED_OPENING;
+    return null;
+  }
+
+  /** What stops a reload now: the same as a switch, except that another client's turn may run. */
+  function reloadRefusal(): string | null {
+    const session = state?.controller.getSession();
+    if (!session?.id) return "no session";
+    if (switching) return "another session is being opened";
+    if (session.turn?.openPermissionToolCallId) return SWITCH_REFUSED_PERMISSION;
+    if (session.turn?.promptOpen === true) return SWITCH_REFUSED_RUNNING;
     if (session.opening !== null) return SWITCH_REFUSED_OPENING;
     return null;
   }
@@ -459,6 +482,29 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
 
     allowIndexing,
 
+    async reload() {
+      const using = state;
+      if (!using?.controller.getSession().id) return `${harnessOf(launch)} has no session to reload`;
+      const session = using.controller.getSession();
+      const launched = using.launch;
+      // Always the session itself, never a new one: Paseo has it, whatever was answered here.
+      const entry: SessionListEntry = {
+        kind: "session",
+        sessionId: session.id!,
+        agent: launched.agentName,
+        command: launched.agentName === AD_HOC_AGENT ? launchArgv(launched) : null,
+        directory: directory(),
+        title: session.title ?? null,
+        updatedAt: null,
+        current: true,
+      };
+      const failure = await open(entry, launched.addedDirectories ?? undefined, undefined, true);
+      if (failure !== null) (state ?? using).controller.error(failure);
+      return failure;
+    },
+
+    reloadBlocked: () => reloadRefusal() !== null,
+
     fresh: () => isFresh(state),
 
     async detach() {
@@ -471,9 +517,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
 
   /** Opens a row of the list; `recordedOverride` replaces the index's record of the session's
    *  directories (`/add-dir`: the list with the new directory, before the index has it). */
-  async function open(entry: SessionListEntry, recordedOverride?: readonly string[], oneOffArgs?: readonly string[]): Promise<string | null> {
+  async function open(entry: SessionListEntry, recordedOverride?: readonly string[], oneOffArgs?: readonly string[], reloading = false): Promise<string | null> {
     {
-      const refused = refusal();
+      const refused = reloading ? reloadRefusal() : refusal();
       if (refused) return refused;
       if (switching) return "another session is being opened";
       const previous = state;

@@ -235,7 +235,9 @@ function sameViewInputs(a: Session, b: Session): boolean {
     a.configOptions === b.configOptions &&
     a.modes === b.modes &&
     a.models === b.models &&
-    a.usage === b.usage
+    a.usage === b.usage &&
+    // Paseo's link state and runtime (the `connection` module, the detach hint).
+    a.paseo === b.paseo
   );
 }
 
