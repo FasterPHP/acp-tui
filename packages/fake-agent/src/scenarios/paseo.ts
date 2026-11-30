@@ -7,6 +7,8 @@
 // Prompt words (the first word of the prompt, case-insensitive; anything else is answered with one line):
 //
 //   own turns        `hold`     runs until `session/cancel`, then ends `cancelled`.
+//                    `reset-in-turn` a turn in which `_paseo/timeline_reset` (`stale_cursor`) arrives, then `--paseo-cut` ms later it ends.
+//                    `crash`    a turn in which the link drops (`_paseo/connection` reconnecting) and then the process exits with code 3.
 //                    `cut`      a turn in which Paseo's link drops (`_paseo/connection` reconnecting, `--paseo-cut` ms later connected).
 //                    `indexing` a turn whose agent text is Auggie's "Indexing disabled for current workspace" line (what an
 //                               Auggie 1.x behind the bridge would send; acp-tui must show it as text, never as a card).
@@ -395,7 +397,18 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       await notifyTurn(ctx.sessionId, turnId, "completed", "self");
       return { stopReason: "end_turn" };
     }
-    if (word === "cut") {
+    if (word === "crash") {
+      await say("About to crash. ");
+      await h.notify("_paseo/connection", { state: "reconnecting", target });
+      await pause(50);
+      process.exit(3);
+    }
+    if (word === "reset-in-turn") {
+      await say("Working through the change. ");
+      await playReset(ctx.sessionId, "stale_cursor");
+      await pause(options.cutMs, ctx.cancelled);
+      await say("Done after the reset.");
+    } else if (word === "cut") {
       await say("Working through the change. ");
       await h.notify("_paseo/connection", { state: "reconnecting", target });
       await pause(options.cutMs, ctx.cancelled);
