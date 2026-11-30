@@ -278,7 +278,7 @@ function SessionListOverlay(props: {
     const s = props.state();
     if (s === null) return [];
     const current = s.current;
-    const sessions = mergeSessions(listed(), records(), current, scope() === "directory" ? s.directory : null, s.only);
+    const sessions = mergeSessions(listed(), records(), current, scope() === "directory" ? s.directory : null, s.only, paseo());
     return [...newSessionEntries(s.only === null ? s.agents : s.agents.filter((a) => a === s.only), current), ...sessions];
   });
   const items = createMemo(() => entries().map((entry) => ({ entry, item: sessionListItem(entry, { now: now(), home, generation: harnessGeneration(), paseo: paseo() }) })));

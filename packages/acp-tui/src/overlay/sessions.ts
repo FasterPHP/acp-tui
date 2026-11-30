@@ -85,6 +85,9 @@ export type SessionListEntry = NewSessionEntry | SessionEntry;
 /** The directory of the session in use, or every directory (`toggleScope`, Tab). */
 export type SessionScope = "directory" | "all";
 
+/** After a remote session's workspace or host path in the directory column. */
+export const REMOTE_MARK = " (remote)";
+
 /** A directory is cut in the middle to this many columns in a row. */
 export const DIRECTORY_COLUMNS = 28;
 
@@ -115,14 +118,19 @@ export function mergeSessions(
   current: CurrentAgent,
   directory: string | null = null,
   only: string | null = null,
+  /** The harness in use as a Paseo bridge: a remote one's rows ignore the directory scope. */
+  currentPaseo: CurrentPaseo | null = null,
 ): SessionEntry[] {
+  // A remote harness's sessions have host directories, which no local directory matches: shown in
+  // every scope (Marcus, 30 November 2026).
+  const currentRemote = currentPaseo?.remote === true;
   const rows = new Map<string, SessionEntry>();
   const key = (agent: string, command: readonly string[] | null, sessionId: string) =>
     JSON.stringify([agent, agent === AD_HOC_AGENT ? (command ?? []) : null, sessionId]);
   for (const info of listed) {
     if (typeof info.sessionId !== "string" || typeof info.cwd !== "string") continue;
     const cwd = oneLine(info.cwd);
-    if (directory !== null && cwd !== directory) continue;
+    if (directory !== null && cwd !== directory && !currentRemote) continue;
     const sessionId = oneLine(info.sessionId);
     if (sessionId === "") continue;
     const k = key(current.name, current.command, sessionId);
@@ -141,9 +149,10 @@ export function mergeSessions(
     });
   }
   for (const record of records) {
-    if (directory !== null && record.directory !== directory) continue;
     if (only !== null && record.agent !== only) continue;
     const mine = isCurrentAgent(record, current);
+    const remote = mine ? currentRemote : record.daemon?.target ? !isLocalTarget(record.daemon.target) : false;
+    if (directory !== null && record.directory !== directory && !remote) continue;
     const k = key(record.agent, record.command ?? null, record.sessionId);
     const listedRow = rows.get(k);
     if (listedRow) {
@@ -263,7 +272,9 @@ export function sessionListItem(
   const agent = entry.agent === AD_HOC_AGENT && entry.command && entry.command.length > 0 ? oneLine(shortHarnessName(entry.command, context.platform)) : agentName(entry.agent);
   const directory = shortenHome(entry.directory, context.home);
   const paseo = rowPaseo(entry, context.paseo ?? null);
-  const where = paseo?.remote === true && entry.workspace ? entry.workspace : truncateMiddle(directory, DIRECTORY_COLUMNS);
+  // A remote session's directory column: its workspace's name, else its host path, marked
+  // `(remote)` (the details are drawn in `muted`).
+  const where = paseo?.remote === true ? `${truncateMiddle(entry.workspace ?? oneLine(entry.directory), DIRECTORY_COLUMNS - REMOTE_MARK.length)}${REMOTE_MARK}` : truncateMiddle(directory, DIRECTORY_COLUMNS);
   return {
     id: `session:${JSON.stringify([entry.agent, entry.command, entry.sessionId])}`,
     group: null,

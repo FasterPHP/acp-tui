@@ -203,22 +203,34 @@ describe("The workspace in the index", () => {
 });
 
 describe("Workspace shown for remote sessions", () => {
-  test("Session list: a remote session's row shows its workspace name in place of the directory", async () => {
-    const w = world(["--paseo-remote"]);
-    const repo = w.dir("repo");
-    w.record({ agent: "paseo", sessionId: "remote-1", directory: repo, title: "Remote work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
-    const s = start(w, ["-a", "paseo", "--resume"]);
-    await s.waitFor((p) => listBody(p).some((r) => r.includes("Remote work")), 20000);
-    // The workspace's name is shown once the harness has said its target is remote.
-    await s.waitFor((p) => /Remote work.*\blib\s*$/.test(listBody(p).find((r) => r.includes("Remote work")) ?? ""), 10000);
-    expect(listBody(s).find((r) => r.includes("Remote work"))).not.toContain("repo");
-  }, 40000);
+  for (const [name, size] of SIZES) {
+    test(`Session list (${name}): a remote harness's rows show \`<workspace> (remote)\`, name the Paseo, and ignore the directory scope`, async () => {
+      const w = world(["--paseo-remote"]);
+      w.dir("repo");
+      // Recorded in another directory than the launch directory: still shown in "this directory".
+      w.record({ agent: "paseo", sessionId: "remote-1", directory: w.dir("elsewhere"), title: "Remote work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+      const s = start(w, ["-a", "paseo", "--resume"], size);
+      const row = (p: PtySession) => listBody(p).find((r) => r.includes("Remote work")) ?? "";
+      // At 63 columns the directory column is the first to give way (the list's drop order), so the
+      // row shows the Paseo's name and the time.
+      const wanted = size.cols >= 100 ? /Paseo \(build-host, paseo\).*\blib \(remote\)\s*$/ : /Paseo \(build-host, paseo\)/;
+      await s.waitFor((p) => wanted.test(row(p)), 20000);
+      for (const r of listRows(s)) expect(r.length).toBeLessThanOrEqual(size.cols);
+      expect(row(s)).not.toContain("elsewhere");
+      expect(listRows(s)[0]).toContain("Sessions in");
+    }, 40000);
 
-  test("Session list on a local target keeps the directory", async () => {
-    const w = world([]);
-    const repo = w.dir("repo");
-    w.record({ agent: "paseo", sessionId: "local-1", directory: repo, title: "Local work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
-    const s = start(w, ["-a", "paseo", "--resume"]);
-    await s.waitFor((p) => listBody(p).some((r) => r.includes("Local work") && r.includes("repo")), 20000);
-  }, 40000);
+    test(`Session list on a local target (${name}): the directory, the scope applies, and the Paseo is local`, async () => {
+      const w = world([]);
+      const repo = w.dir("repo");
+      w.record({ agent: "paseo", sessionId: "local-1", directory: repo, title: "Local work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+      w.record({ agent: "paseo", sessionId: "local-2", directory: w.dir("elsewhere"), title: "Elsewhere work", transport: "direct" });
+      const s = start(w, ["-a", "paseo", "--resume"], size);
+      const wanted = size.cols >= 100 ? /Local work.*Paseo \(local, paseo\).*repo/ : /Local work.*Paseo \(local, paseo\)/;
+      await s.waitFor((p) => listBody(p).some((r) => wanted.test(r)), 20000);
+      await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+      expect(listBody(s).some((r) => r.includes("Elsewhere work"))).toBe(false);
+      expect(listBody(s).join("\n")).not.toContain("(remote)");
+    }, 40000);
+  }
 });
