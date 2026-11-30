@@ -12,7 +12,7 @@
 // is both steps for a new session, as before. Switching sessions (task 7.4,
 // design decision 7): `reuse` gives a new controller over the same agent
 // process and connection, and the agent's messages are routed to it.
-import { createSession, parsePaseoAgentMeta, reduce, type ModelEvent, type Session, type SessionOpenMode } from "acp-model";
+import { createSession, parsePaseoAgentMeta, reduce, type ModelEvent, type PaseoAgentMeta, type Session, type SessionOpenMode } from "acp-model";
 import type { Implementation, ListSessionsResponse, ResourceLink } from "@agentclientprotocol/sdk";
 import { createClientHandler, type ClientHandler, type ClientHandlerOptions, type ElicitationHandler } from "../agent/client-handler.ts";
 import {
@@ -164,6 +164,12 @@ export interface SessionController {
 /** A controller that can also kill its agent at once (a start-up that failed), and hand its
  *  agent process and connection on to another session (mvp-sessions design decision 7). */
 export interface ConnectedController extends SessionController {
+  /** `initialize`'s `agentCapabilities._meta.paseo`, read and sanitised (a Paseo bridge); null for
+   *  any other harness. Absent on controllers made without `initialize` (tests). */
+  readonly paseo?: PaseoAgentMeta | null;
+  /** Pauses the start-up silence timer until the returned function is called (a card of acp-tui's
+   *  own waiting for the user before a session request; agent/startup-watch.ts `hold`). */
+  holdStartup?(): () => void;
   kill(): void;
   /**
    * A new controller, with no session yet, over this controller's agent process and connection
@@ -439,7 +445,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
   // A Paseo bridge hides the real harness, so no profile applies behind it (tui-paseo "Harness and
   // model through Paseo"); the model reads `agentCapabilities._meta` the same way.
   const agentCapabilitiesMeta: unknown = init.agentCapabilities?._meta;
-  const profile = parsePaseoAgentMeta(agentCapabilitiesMeta) === null ? profileFor(agentInfo) : null;
+  const paseo = parsePaseoAgentMeta(agentCapabilitiesMeta);
+  const profile = paseo === null ? profileFor(agentInfo) : null;
   intercept = indexingIntercept(profile, options.indexing);
   const loginOptions = { harness: options.harness, loginHint: loginCommandFor(profile, options.loginHint) };
 
@@ -471,6 +478,16 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
       support,
       agentInfo,
       profile,
+      paseo,
+      holdStartup() {
+        conn.watch?.hold();
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          conn.watch?.release();
+        };
+      },
       kill,
       detach,
 

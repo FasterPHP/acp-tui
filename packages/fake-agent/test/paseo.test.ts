@@ -95,8 +95,8 @@ describe("paseo scenario: initialize and sessions", () => {
     });
   });
 
-  test("a stopped daemon answers every session request with daemon_unreachable until --paseo-up-after have failed", async () => {
-    await run(["--paseo-daemon", "down", "--paseo-up-after", "1"], async (cx) => {
+  test("a stopped daemon answers every session request with daemon_unreachable until --paseo-up-after requests, initialize the first, have found it down", async () => {
+    await run(["--paseo-daemon", "down", "--paseo-up-after", "2"], async (cx) => {
       const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
       expect(meta?.daemon).toMatchObject({ state: "unreachable", target: "127.0.0.1:6767", startCommand: "systemctl --user start paseo.service" });
       const error = (await rejectionOf(newSession(cx))) as RequestError;

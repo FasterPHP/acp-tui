@@ -35,7 +35,7 @@
 import { writeCrashReport } from "../crash-report.ts";
 import { render } from "@opentui/solid";
 import { sanitise } from "acp-model";
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import type { CliRenderer, HostClipboardService } from "@opentui/core";
 import { captureConsole } from "../agent/console-capture.ts";
 import { AgentStartupError } from "../agent/connection.ts";
@@ -100,6 +100,8 @@ import { createConfiguredTheme } from "../theme/configured.ts";
 import { createPalette } from "../overlay/Overlay.tsx";
 import { createCards } from "../card/ChromeCard.tsx";
 import { createIndexingHost } from "../card/indexing.tsx";
+import { createPaseoCardHost, PaseoCardOverList } from "../card/paseo.tsx";
+import { SESSION_LIST_OVERLAY } from "../session/store.ts";
 import { chainIntercepts, createScrollbar } from "../conversation/scrollbar.ts";
 import { registerGrammars } from "../conversation/grammars.ts";
 import { createSelection } from "../selection/select.tsx";
@@ -281,7 +283,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     fresh: () => switcher.fresh(),
     logger: options.logger,
   });
-  const cards = createCards({ clipboard: clipboardMode }, indexing);
+  const paseoCard = createPaseoCardHost({ clipboard: clipboardMode, logger: options.logger });
+  const cards = createCards({ clipboard: clipboardMode }, indexing, paseoCard);
   // Selection and copy: the selection's mouse hook behind the policy check, and its component in
   // the App's overlay slot (src/selection/).
   const selection = createSelection({ clipboard: clipboardMode });
@@ -330,6 +333,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     cancelled: () => lifecycleRef?.shuttingDown ?? false,
     elicitation: cards.elicitation,
     indexing,
+    paseoCard: paseoCard.ask,
     pace,
     // On Windows a harness run through npm's `.cmd` shim retitles the tab (windows-support D5).
     onHarnessInitialized: () => {
@@ -382,7 +386,13 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     }
     if (changed.includes("markdown") || changed.includes("tool_output") || changed.includes("cards")) setRenderSettings(renderSettings(next));
   };
-  const overlays = [sessionList.overlay, palette.overlay, selection.overlay, find.overlay, links.overlay, hover.overlay];
+  // Over the session list, the "Paseo is not running" card a "New session with <entry>" row asked.
+  const paseoOverList = () => (
+    <Show when={store.ui.overlay === SESSION_LIST_OVERLAY}>
+      <PaseoCardOverList host={paseoCard} />
+    </Show>
+  );
+  const overlays = [sessionList.overlay, paseoOverList, palette.overlay, selection.overlay, find.overlay, links.overlay, hover.overlay];
   const overlay = () => <>{overlays.map((o) => o())}</>;
 
   const actions: AppActions = {
