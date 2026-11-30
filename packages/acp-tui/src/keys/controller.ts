@@ -149,6 +149,8 @@ export interface KeyController {
   /** The session list says what its footer's message is, so the copy key copies it (spec
    *  tui-sessions "Session list messages can be copied"); null once the list closes. */
   setMessageSource(source: (() => string | null) | null): void;
+  /** The message source set now, so a card over the list can put it back when it closes. */
+  messageSourceNow(): (() => string | null) | null;
   /** The text of the message an open overlay shows and offers for copying, or null. */
   messageText(): string | null;
   /** The permission card's focus stops (mvp-chrome-and-keys design D6), while it is mounted. */
@@ -398,6 +400,7 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
     setMessageSource(source) {
       messageSource = source;
     },
+    messageSourceNow: () => messageSource,
     messageText: () => messageSource?.() ?? null,
     setCardStops(stops) {
       cardStops = stops;

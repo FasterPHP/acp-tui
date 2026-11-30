@@ -42,7 +42,8 @@ import { homeDirectory } from "../config/sources.ts";
 import { shortenHome } from "../layout/segments.ts";
 import { findAgent, loadAgentCatalogue, type AgentCatalogue, type AgentEntry } from "../agent/catalogue.ts";
 import { resolveProgram } from "../agent/which.ts";
-import { entryRun, listMetaFor, type EntryRun, type Transport } from "../agent/transport.ts";
+import { directFallback, entryRun, listMetaFor, type EntryRun, type Transport } from "../agent/transport.ts";
+import { DirectFallbackChosen, type PaseoCardAsk } from "../agent/paseo-daemon.ts";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, adHocSessionMessage, deriveDirectories, hintOf, launchArgv, readConfigDirectories, unconfiguredAgentMessage, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
 import type { DebugLogger } from "../log.ts";
@@ -133,6 +134,8 @@ export interface SessionSwitcherOptions {
   readonly onHarnessActivity?: (activity: HarnessActivity) => void;
   /** Reads the agent catalogue (each time the list asks); default `loadAgentCatalogue()`. */
   readonly catalogue?: () => AgentCatalogue;
+  /** Asks the "Paseo is not running" card (src/card/paseo.tsx) for a bridge that cannot reach its daemon. */
+  readonly paseoCard?: PaseoCardAsk;
   /** The configuration's additional directories now (a change applies to the next session
    *  started); default reads the configuration files for the session directory. */
   readonly configDirectories?: (directory: string) => readonly string[];
@@ -286,7 +289,47 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     ...(options.onHarnessInitialized ? { onHarnessInitialized: options.onHarnessInitialized } : {}),
     ...(options.onHarnessActivity ? { onHarnessActivity: options.onHarnessActivity } : {}),
     ...(options.now ? { now: options.now } : {}),
+    ...(options.paseoCard ? { paseoCard: options.paseoCard } : {}),
   };
+  // The harnesses the user chose `run <name> directly` for on the "Paseo is not running" card: for
+  // the rest of the run their new sessions run the entry's own command too, from the session list's
+  // "New session with <name>" row as well (a session recorded through Paseo still opens through it).
+  const directChosen = new Set<string>();
+  /** A new session's launch, switched to the entry's own command once the user chose it this run. */
+  const stickyDirect = <T extends AgentBase>(base: T): T => (directChosen.has(base.agentName) && base.transport === "paseo" ? (directFallback(base) ?? base) : base);
+  /**
+   * After `run <name> directly` at start-up: the bridge (with no session) is closed as on exit and
+   * the entry's own command is launched for a new session in the same directory, with the fallback's
+   * notice.
+   */
+  async function startDirect(from: LaunchDescription, bridge: ConnectedController, chosen: DirectFallbackChosen): Promise<void> {
+    const switched = directFallback(from);
+    if (switched === null) throw chosen;
+    directChosen.add(from.agentName);
+    void bridge.detach();
+    const launched = withDirectories({ ...switched, session: { kind: "new" } }, { directory: from.directory });
+    const controller = await connectLaunch({ launch: launched, ...common });
+    started.add(controller);
+    try {
+      await startOn(controller, {
+        launch: launched,
+        index,
+        notify,
+        cancelled,
+        ...common,
+        onConnected: (c, recorder) => {
+          state = { launch: launched, controller: c, recorder, opened: false };
+        },
+        attach: (c) => {
+          if (from === launch) store.attach(c);
+          else store.replace(c);
+        },
+      });
+    } catch (error) {
+      controller.kill();
+      throw error;
+    }
+  }
   const notify = (text: string): void => options.notify?.(text);
 
   function refusal(): string | null {
@@ -376,6 +419,10 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           },
         });
       } catch (error) {
+        if (error instanceof DirectFallbackChosen && found.target === null) {
+          await startDirect(found.launch, found.controller, error);
+          return;
+        }
         found.controller.kill();
         throw error;
       }
@@ -409,20 +456,25 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       // The agent has no session yet unless one was started on it since.
       const controller = state.recorder === null ? state.controller : state.controller.reuse();
       const left = state;
-      await startOn(controller, {
-        launch: target,
-        index,
-        notify,
-        cancelled,
-        ...common,
-        onConnected: (c, recorder) => {
-          state = { launch: target, controller: c, recorder, opened: false };
-        },
-        attach: (c) => {
-          options.drafts?.leave(left);
-          store.replace(c);
-        },
-      });
+      try {
+        await startOn(controller, {
+          launch: target,
+          index,
+          notify,
+          cancelled,
+          ...common,
+          onConnected: (c, recorder) => {
+            state = { launch: target, controller: c, recorder, opened: false };
+          },
+          attach: (c) => {
+            options.drafts?.leave(left);
+            store.replace(c);
+          },
+        });
+      } catch (error) {
+        if (!(error instanceof DirectFallbackChosen)) throw error;
+        await startDirect(target, controller, error);
+      }
     },
 
     agents: () => {
@@ -472,6 +524,13 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
   /** Opens a row of the list; `recordedOverride` replaces the index's record of the session's
    *  directories (`/add-dir`: the list with the new directory, before the index has it). */
   async function open(entry: SessionListEntry, recordedOverride?: readonly string[], oneOffArgs?: readonly string[]): Promise<string | null> {
+    const result = await openOnce(entry, recordedOverride, oneOffArgs);
+    // `run <name> directly` on the card: everything was put back, and the row opens again, now
+    // with the entry's own command (`stickyDirect`).
+    return result === DIRECT_CHOSEN ? openOnce(entry, recordedOverride, oneOffArgs).then((again) => (again === DIRECT_CHOSEN ? null : again)) : result;
+  }
+
+  async function openOnce(entry: SessionListEntry, recordedOverride?: readonly string[], oneOffArgs?: readonly string[]): Promise<string | null | typeof DIRECT_CHOSEN> {
     {
       const refused = refusal();
       if (refused) return refused;
@@ -508,6 +567,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           return message(error);
         }
       }
+      if (entry.kind === "new") base = stickyDirect(base);
       const directories = entry.kind === "session" ? (recordedOverride ?? recordedDirectories(entry.agent, entry.sessionId)) : [];
       const planned = entry.kind === "session" ? launchFor(base, entry.directory, { kind: "resume", id: entry.sessionId }, directories) : launchFor(base, directory(), { kind: "new" }, recordedOverride ?? []);
       // A one-off argument makes the command differ (`commandKey`), so a new process is started.
@@ -545,10 +605,11 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
             state = { launch: target, controller: c, recorder, opened: false };
           },
           attach: (c, how) => {
+            // Once only: a `try again` on the "Paseo is not running" card attaches its new controller too.
+            if (!attached) snapshot = options.drafts?.leave(previous) ?? null;
             attached = true;
             // The session left keeps its draft (and the box is emptied) when it can be reopened;
             // `state` is still the old session's here (`onConnected` set the new one's launch).
-            snapshot = options.drafts?.leave(previous) ?? null;
             state = { ...state!, opened: how === "open" };
             try {
               store.replace(c);
@@ -582,6 +643,10 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
         if (attached) {
           store.replace(previous.recorder ? previous.controller : null);
           options.drafts?.rollback(snapshot);
+        }
+        if (error instanceof DirectFallbackChosen && entry.kind === "new") {
+          directChosen.add(base.agentName);
+          return DIRECT_CHOSEN;
         }
         if (error instanceof SessionOpenFailure) return error.message;
         return entry.kind === "session" ? `cannot open session ${entry.sessionId} with ${agentLabel(target)}: ${message(error)}` : `cannot start a new session with ${agentLabel(target)}: ${message(error)}`;
@@ -713,6 +778,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     return failure;
   }
 }
+
+/** `openOnce` after `run <name> directly`: the row is opened again. */
+const DIRECT_CHOSEN = Symbol("direct chosen");
 
 /** The argument that lets Auggie index the workspaces it has no rule for, and save allow rules. */
 export const ALLOW_INDEXING_ARG = "--allow-indexing";
