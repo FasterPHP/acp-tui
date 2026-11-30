@@ -101,6 +101,7 @@ import { createPalette } from "../overlay/Overlay.tsx";
 import { createCards } from "../card/ChromeCard.tsx";
 import { createIndexingHost } from "../card/indexing.tsx";
 import { createPaseoCardHost, PaseoCardOverList } from "../card/paseo.tsx";
+import { createWorkspacePickerHost } from "../overlay/WorkspacePicker.tsx";
 import { SESSION_LIST_OVERLAY } from "../session/store.ts";
 import { chainIntercepts, createScrollbar } from "../conversation/scrollbar.ts";
 import { registerGrammars } from "../conversation/grammars.ts";
@@ -284,6 +285,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     logger: options.logger,
   });
   const paseoCard = createPaseoCardHost({ clipboard: clipboardMode, logger: options.logger });
+  // The workspace picker for a new session on a remote Paseo target (src/overlay/WorkspacePicker.tsx).
+  const workspacePicker = createWorkspacePickerHost({ logger: options.logger });
   const cards = createCards({ clipboard: clipboardMode }, indexing, paseoCard);
   // Selection and copy: the selection's mouse hook behind the policy check, and its component in
   // the App's overlay slot (src/selection/).
@@ -334,6 +337,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     elicitation: cards.elicitation,
     indexing,
     paseoCard: paseoCard.ask,
+    workspacePicker: workspacePicker.ask,
     pace,
     // On Windows a harness run through npm's `.cmd` shim retitles the tab (windows-support D5).
     onHarnessInitialized: () => {
@@ -358,6 +362,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     listPage: switcher.listPage,
     records: switcher.records,
     generation: switcher.generation,
+    remote: switcher.remote,
     choose: switcher.choose,
     current: switcher.current,
     starting: switcher.starting,
@@ -392,7 +397,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       <PaseoCardOverList host={paseoCard} />
     </Show>
   );
-  const overlays = [sessionList.overlay, paseoOverList, palette.overlay, selection.overlay, find.overlay, links.overlay, hover.overlay];
+  const overlays = [sessionList.overlay, paseoOverList, workspacePicker.overlay, palette.overlay, selection.overlay, find.overlay, links.overlay, hover.overlay];
   const overlay = () => <>{overlays.map((o) => o())}</>;
 
   const actions: AppActions = {

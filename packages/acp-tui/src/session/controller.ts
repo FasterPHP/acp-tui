@@ -170,6 +170,12 @@ export interface ConnectedController extends SessionController {
   /** Pauses the start-up silence timer until the returned function is called (a card of acp-tui's
    *  own waiting for the user before a session request; agent/startup-watch.ts `hold`). */
   holdStartup?(): () => void;
+  /** An extension method on the harness's connection (`_paseo/import`, `_paseo/workspaces/list`):
+   *  the agent's answer, or a rejection with its error. */
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Calls `listener` with every extension notification the harness sends on this connection
+   *  (`_paseo/workspaces_changed`), before the model reads it; returns the unsubscribe. */
+  onExtNotification(listener: (method: string, params: unknown) => void): () => void;
   kill(): void;
   /**
    * A new controller, with no session yet, over this controller's agent process and connection
@@ -340,7 +346,15 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
   };
   // Paseo's extension notifications reach the active session's model in wire order; the model acts
   // on one only when the harness advertised its extension and the session ID (if any) is its own.
+  const extListeners = new Set<(method: string, params: unknown) => void>();
   routed.extNotification = (method, params) => {
+    for (const listener of [...extListeners]) {
+      try {
+        listener(method, params);
+      } catch {
+        // a listener never stops the model reading the notification
+      }
+    }
     const sessionId = typeof (params as { sessionId?: unknown } | null)?.sessionId === "string" ? (params as { sessionId: string }).sessionId : null;
     if (sessionId !== null && route(sessionId) === null) return Promise.resolve();
     active.dispatch({ type: "paseo_notification", method, params, at: now() });
@@ -487,6 +501,11 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           released = true;
           conn.watch?.release();
         };
+      },
+      extMethod: (method, params) => conn.extMethod(method, params),
+      onExtNotification(listener) {
+        extListeners.add(listener);
+        return () => void extListeners.delete(listener);
       },
       kill,
       detach,

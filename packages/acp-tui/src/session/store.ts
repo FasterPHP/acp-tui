@@ -24,6 +24,8 @@ import { createConversationViewModel, type ConversationViewModel } from "../conv
 /** What the store needs from a session source; `SessionController` satisfies it. */
 /** The `ui.overlay` name of the session list (the palette's is `palette`). */
 export const SESSION_LIST_OVERLAY = "sessions";
+/** The `ui.overlay` name of the workspace picker (src/overlay/WorkspacePicker.tsx). */
+export const WORKSPACE_PICKER_OVERLAY = "workspaces";
 
 export interface SessionSource {
   getSession(): Session;

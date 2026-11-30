@@ -75,6 +75,8 @@ export type SessionListHost = Pick<
 > & {
   /** The generation of the harness in use once it has answered `initialize` and has a profile, else null. */
   generation?(): HarnessProfileId | null;
+  /** True once the harness in use has answered `initialize` as a Paseo bridge on a remote target. */
+  remote?(): boolean;
   /** Esc at start-up: starts a new session (the app reports a failure as a start-up failure). */
   startNew(): void;
   /** Clock for the activity times; default `Date.now`. */
@@ -136,6 +138,8 @@ function SessionListOverlay(props: {
   const [records, setRecords] = createSignal<readonly SessionRecord[]>([]);
   // The harness's generation once it has answered `initialize` (rows another generation recorded are muted).
   const [harnessGeneration, setHarnessGeneration] = createSignal<HarnessProfileId | null>(null);
+  // Whether the harness in use is a Paseo bridge on a remote target, read when the generation is.
+  const [remote, setRemote] = createSignal(false);
   const [cursor, setCursor] = createSignal<string | null>(null);
   const [reading, setReading] = createSignal(false);
   // The harness is still starting (a `--resume` list opened before it was up), and a choice made
@@ -189,6 +193,7 @@ function SessionListOverlay(props: {
           setListed((rows) => [...rows, ...response.sessions]);
           // The harness has answered, so its generation is known whatever moment the list opened at.
           setHarnessGeneration(host.generation?.() ?? null);
+          setRemote(host.remote?.() ?? false);
           setCursor(response.nextCursor ?? null);
           setReading(false);
         });
@@ -217,6 +222,7 @@ function SessionListOverlay(props: {
       setRecords(host.records());
       setHeld(null);
       setHarnessGeneration(host.generation?.() ?? null);
+          setRemote(host.remote?.() ?? false);
     });
     lastOffset = 0;
     lastIndex = 0;
@@ -233,6 +239,7 @@ function SessionListOverlay(props: {
         batch(() => {
           setStarting(false);
           setHarnessGeneration(host.generation?.() ?? null);
+          setRemote(host.remote?.() ?? false);
         });
         readPage(null);
       },
@@ -273,7 +280,7 @@ function SessionListOverlay(props: {
     const sessions = mergeSessions(listed(), records(), current, scope() === "directory" ? s.directory : null, s.only);
     return [...newSessionEntries(s.only === null ? s.agents : s.agents.filter((a) => a === s.only), current), ...sessions];
   });
-  const items = createMemo(() => entries().map((entry) => ({ entry, item: sessionListItem(entry, { now: now(), home, generation: harnessGeneration() }) })));
+  const items = createMemo(() => entries().map((entry) => ({ entry, item: sessionListItem(entry, { now: now(), home, generation: harnessGeneration(), remote: remote() }) })));
   const shown = createMemo(() => {
     const matching = new Set(filterItems(items().map((i) => i.item), filter()).map((i) => i.id));
     return items().filter((i) => matching.has(i.item.id));

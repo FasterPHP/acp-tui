@@ -62,6 +62,7 @@ import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
+import { needsWorkspacePicker, noWorkspaceMessage, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -138,6 +139,9 @@ export interface StartLaunchOptions {
   /** Asks the "Paseo is not running" card (src/card/paseo.tsx) when a Paseo bridge's `initialize`
    *  reports the daemon unreachable; without it the session request is sent as for any harness. */
   readonly paseoCard?: PaseoCardAsk;
+  /** Asks the workspace picker (src/overlay/WorkspacePicker.tsx) for a new session on a remote Paseo
+   *  target whose `Workspace` option has no value; without it the session starts with none. */
+  readonly workspacePicker?: WorkspacePickerAsk;
 }
 
 export interface StartedSession {
@@ -608,6 +612,11 @@ export async function startOn(controller: ConnectedController, options: StartLau
         throw error;
       }
       options.attach?.(using, "new");
+      if (options.workspacePicker && needsWorkspacePicker(using.getSession())) {
+        const chosen = await pickWorkspace(using, options.workspacePicker, paseo?.daemon?.target ?? launch.agentName);
+        if (cancelled()) return null;
+        if (chosen === null) throw new SessionOpenFailure(noWorkspaceMessage(paseo?.daemon?.target ?? launch.agentName));
+      }
       return { controller: using, recorder, mode: "new" };
     }
     // Nothing is sent, and nothing attached, to an agent that cannot reopen sessions.
@@ -643,6 +652,19 @@ export async function startOn(controller: ConnectedController, options: StartLau
     recorder.opened(using.getSession(), { title: target.title });
     return { controller: using, recorder, mode };
   };
+
+  /** The workspace picker over `using`'s connection (design D12a): the daemon's workspaces, this
+   *  harness's recent ones first, the choice set as the `Workspace` option. */
+  const pickWorkspace = (using: ConnectedController, ask: WorkspacePickerAsk, target: string) =>
+    ask({
+      target,
+      list: async () => readWorkspaceList(await using.extMethod(WORKSPACES_LIST_METHOD, {})),
+      onChange: (listener) => using.onExtNotification((method, params) => {
+        if (method === WORKSPACES_CHANGED_METHOD) listener(params);
+      }),
+      recent: recentWorkspaceIds(index.listAll(), launch.agentName),
+      choose: (workspace) => using.setConfigOption(WORKSPACE_OPTION_ID, workspace.id),
+    });
 
   if (!card || !daemon) return request(controller);
   const harness = launch.agentName === AD_HOC_AGENT ? commandDisplayName(launch.command) : launch.agentName;

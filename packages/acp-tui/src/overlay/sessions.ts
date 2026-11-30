@@ -64,6 +64,17 @@ export interface SessionEntry {
   /** How the session is reopened: the index's transport (`direct` for a record without one); absent
    *  for a session only the harness in use lists, which opens as that harness runs. */
   readonly transport?: SessionTransport;
+  /** A Paseo session's workspace name (the harness's list, else the index); absent without one. */
+  readonly workspace?: string;
+}
+
+/** A listed session's workspace name from its `_meta.paseo.workspace`, sanitised, or null. */
+export function listedWorkspaceName(info: SessionInfo): string | null {
+  const meta = (info as { _meta?: unknown })._meta;
+  const paseo = typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>)["paseo"] : undefined;
+  const workspace = typeof paseo === "object" && paseo !== null ? (paseo as Record<string, unknown>)["workspace"] : undefined;
+  const name = typeof workspace === "object" && workspace !== null ? (workspace as Record<string, unknown>)["name"] : undefined;
+  return typeof name === "string" ? oneLine(name) || null : null;
 }
 
 export type SessionListEntry = NewSessionEntry | SessionEntry;
@@ -113,7 +124,9 @@ export function mergeSessions(
     if (sessionId === "") continue;
     const k = key(current.name, current.command, sessionId);
     if (rows.has(k)) continue;
+    const workspace = listedWorkspaceName(info);
     rows.set(k, {
+      ...(workspace !== null ? { workspace } : {}),
       kind: "session",
       sessionId,
       agent: current.name,
@@ -139,6 +152,7 @@ export function mergeSessions(
         title: record.title ?? listedRow.title,
         ...(record.harness ? { harness: record.harness } : {}),
         ...(record.transport ? { transport: record.transport } : {}),
+        ...(listedRow.workspace ?? record.workspace?.name ? { workspace: (listedRow.workspace ?? record.workspace?.name)! } : {}),
         updatedAt: instant(record.updatedAt) > instant(listedRow.updatedAt) ? record.updatedAt : listedRow.updatedAt,
       });
       continue;
@@ -154,6 +168,7 @@ export function mergeSessions(
       current: mine,
       ...(record.harness ? { harness: record.harness } : {}),
       transport: record.transport ?? "direct",
+      ...(record.workspace?.name ? { workspace: record.workspace.name } : {}),
     });
   }
   // Newest first; a stable order for equal times.
@@ -224,7 +239,15 @@ export function detailDropOrder(scope: SessionScope): readonly number[] {
  *  as details, one per column (empty when unknown, so the columns stay in place). */
 export function sessionListItem(
   entry: SessionListEntry,
-  context: { readonly now: number; readonly home: string | null; readonly platform?: Platform; readonly generation?: HarnessProfileId | null },
+  context: {
+    readonly now: number;
+    readonly home: string | null;
+    readonly platform?: Platform;
+    readonly generation?: HarnessProfileId | null;
+    /** The harness in use runs through Paseo on a remote target: its sessions' directory column shows
+     *  their workspace's name (spec tui-paseo "Workspace shown for remote sessions"). */
+    readonly remote?: boolean;
+  },
 ): ListItem {
   if (entry.kind === "new") {
     const agent = agentName(entry.agent);
@@ -233,15 +256,16 @@ export function sessionListItem(
   // An ad hoc row names its harness by a short name from the recorded command, not `ad hoc`.
   const agent = entry.agent === AD_HOC_AGENT && entry.command && entry.command.length > 0 ? oneLine(shortHarnessName(entry.command, context.platform)) : agentName(entry.agent);
   const directory = shortenHome(entry.directory, context.home);
+  const where = context.remote === true && entry.current && entry.workspace ? entry.workspace : truncateMiddle(directory, DIRECTORY_COLUMNS);
   return {
     id: `session:${JSON.stringify([entry.agent, entry.command, entry.sessionId])}`,
     group: null,
     title: entry.title ?? entry.sessionId,
-    details: [agent, activityTime(entry.updatedAt, context.now), truncateMiddle(directory, DIRECTORY_COLUMNS)],
+    details: [agent, activityTime(entry.updatedAt, context.now), where],
     // Drawn muted, and still chosen (to show why it cannot be opened), once the harness is known.
     ...(otherGeneration(entry, context.generation ?? null) ? { dim: true } : {}),
     // The filter matches the title, the agent or the directory (spec tui-sessions "Filter").
-    search: [agent, entry.directory, directory].join(" "),
+    search: [agent, entry.directory, directory, entry.workspace ?? ""].join(" "),
   };
 }
 

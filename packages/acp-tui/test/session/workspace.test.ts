@@ -1,0 +1,123 @@
+// A Paseo session's workspace as the picker, the splash, the session list and the index read it
+// (src/session/workspace.ts; spec tui-paseo "Workspace picker for remote Paseo targets").
+import { describe, expect, test } from "bun:test";
+import type { SessionConfigOption } from "@agentclientprotocol/sdk";
+import { createSession, type PaseoAgentMeta, type Session } from "acp-model";
+import {
+  applyWorkspaceChange,
+  needsWorkspacePicker,
+  noWorkspaceMessage,
+  orderWorkspaces,
+  readWorkspaceList,
+  recentWorkspaceIds,
+  sessionWorkspace,
+  workspaceLine,
+} from "../../src/session/workspace.ts";
+import { workspaceItem } from "../../src/overlay/WorkspacePicker.tsx";
+import { filterItems } from "../../src/overlay/list.ts";
+import type { SessionRecord } from "../../src/session/session-index.ts";
+
+const agent = (remote: boolean, extensions: string[] = ["workspaces"]): PaseoAgentMeta => ({
+  version: "0.1.0",
+  extensions,
+  provider: null,
+  serverId: "s",
+  daemon: { state: "connected", target: "build-host:6767", remote, startCommand: null, serverId: "s", version: null },
+});
+
+function option(currentValue: string): SessionConfigOption {
+  return {
+    id: "workspace",
+    name: "Workspace",
+    type: "select",
+    currentValue,
+    options: [
+      { value: "", name: "No workspace chosen" },
+      { value: "new:/srv/app", name: "New workspace in /srv/app" },
+      { value: "ws-app", name: "app", description: "/srv/app" },
+      { value: "ws-lib", name: "lib", description: "/srv/lib" },
+    ],
+  } as SessionConfigOption;
+}
+
+function session(meta: PaseoAgentMeta | null, value: string | null, workspace: { id: string; name: string | null } | null = null): Session {
+  const base = createSession();
+  return {
+    ...base,
+    configOptions: value === null ? [] : [option(value)],
+    paseo: meta === null ? null : { agent: meta, session: { agentId: "a", serverId: "s", provider: "fake", status: "new", host: null, workspace, runtime: null }, connection: null, reset: null },
+  } as Session;
+}
+
+describe("needsWorkspacePicker", () => {
+  test("remote, with the extension, and no value: the picker opens", () => {
+    expect(needsWorkspacePicker(session(agent(true), ""))).toBe(true);
+  });
+  test("never for a local target, without the extension, with a value, without the option, or for a direct harness", () => {
+    expect(needsWorkspacePicker(session(agent(false), ""))).toBe(false);
+    expect(needsWorkspacePicker(session(agent(true, ["turn"]), ""))).toBe(false);
+    expect(needsWorkspacePicker(session(agent(true), "new:/srv/app"))).toBe(false);
+    expect(needsWorkspacePicker(session(agent(true), null))).toBe(false);
+    expect(needsWorkspacePicker(session(null, ""))).toBe(false);
+  });
+});
+
+describe("sessionWorkspace and workspaceLine", () => {
+  test("a chosen workspace: its name and host path from the option's entry", () => {
+    expect(sessionWorkspace(session(agent(true), "ws-app"))).toEqual({ id: "ws-app", name: "app", path: "/srv/app" });
+    expect(workspaceLine(session(agent(true), "ws-app"))).toBe("app · /srv/app");
+  });
+  test("a new workspace in a host folder: the path alone", () => {
+    expect(sessionWorkspace(session(agent(true), "new:/srv/app"))).toEqual({ id: null, name: null, path: "/srv/app" });
+    expect(workspaceLine(session(agent(true), "new:/srv/app"))).toBe("/srv/app");
+  });
+  test("the response's metadata when the option says nothing", () => {
+    expect(sessionWorkspace(session(agent(true), null, { id: "ws-x", name: "x" }))).toEqual({ id: "ws-x", name: "x", path: null });
+  });
+  test("no line on a local target, or with nothing chosen", () => {
+    expect(workspaceLine(session(agent(false), "ws-app"))).toBeNull();
+    expect(workspaceLine(session(agent(true), ""))).toBeNull();
+  });
+  test("names are sanitised onto one line", () => {
+    const s = session(agent(true), "ws-app");
+    (s.configOptions[0] as unknown as { options: { value: string; name: string; description?: string }[] }).options[2] = { value: "ws-app", name: "a\u001b[31mpp\nx", description: "/srv/\u0007app" };
+    expect(workspaceLine(s)).not.toMatch(/[\u0000-\u001f]/);
+  });
+});
+
+describe("the list, its changes and its order", () => {
+  const list = readWorkspaceList({ workspaces: [{ id: "ws-app", name: "app", path: "/srv/app" }, { id: "ws-lib", name: "lib", path: "/srv/lib" }, { id: "ws-app", name: "dup" }, { name: "no id" }, 7] });
+  test("read in order, without duplicates or entries without an ID", () => {
+    expect(list).toEqual([
+      { id: "ws-app", name: "app", path: "/srv/app" },
+      { id: "ws-lib", name: "lib", path: "/srv/lib" },
+    ]);
+    expect(readWorkspaceList(null)).toEqual([]);
+  });
+  test("upsert adds or replaces in place; remove takes out; anything else is ignored", () => {
+    const added = applyWorkspaceChange(list, { kind: "upsert", workspace: { id: "ws-docs", name: "docs", path: "/srv/docs" } });
+    expect(added.map((w) => w.name)).toEqual(["app", "lib", "docs"]);
+    expect(applyWorkspaceChange(added, { kind: "upsert", workspace: { id: "ws-app", name: "app2", path: "/srv/app" } }).map((w) => w.name)).toEqual(["app2", "lib", "docs"]);
+    expect(applyWorkspaceChange(added, { kind: "remove", id: "ws-lib" }).map((w) => w.name)).toEqual(["app", "docs"]);
+    expect(applyWorkspaceChange(list, { kind: "other" })).toBe(list);
+  });
+  test("recent workspaces first, most recent first, then the daemon's order", () => {
+    const records = [
+      { agent: "paseo", sessionId: "1", directory: "/", title: null, createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", workspace: { id: "ws-app", name: "app" } },
+      { agent: "paseo", sessionId: "2", directory: "/", title: null, createdAt: "2026-11-02T00:00:00Z", updatedAt: "2026-11-02T00:00:00Z", workspace: { id: "ws-lib", name: "lib" } },
+      { agent: "other", sessionId: "3", directory: "/", title: null, createdAt: "2026-11-03T00:00:00Z", updatedAt: "2026-11-03T00:00:00Z", workspace: { id: "ws-app", name: "app" } },
+    ] as unknown as SessionRecord[];
+    const recent = recentWorkspaceIds(records, "paseo");
+    expect(recent).toEqual(["ws-lib", "ws-app"]);
+    expect(orderWorkspaces(list, recent).map((w) => w.name)).toEqual(["lib", "app"]);
+    expect(orderWorkspaces(list, []).map((w) => w.name)).toEqual(["app", "lib"]);
+  });
+  test("the filter matches the name and the path", () => {
+    const items = list.map(workspaceItem);
+    expect(filterItems(items, "ap").map((i) => i.title)).toEqual(["app"]);
+    expect(filterItems(items, "srv/lib").map((i) => i.title)).toEqual(["lib"]);
+  });
+  test("the message after Esc", () => {
+    expect(noWorkspaceMessage("build-host:6767")).toBe("no workspace chosen for build-host:6767");
+  });
+});
