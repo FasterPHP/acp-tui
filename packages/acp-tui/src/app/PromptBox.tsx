@@ -42,6 +42,7 @@
 // becomes a mention, drawn in the accent colour and tracked as a range of the
 // draft (task 6.7); on send each intact mention follows the text as a
 // `resource_link` (./mention-draft.ts).
+import { FOREIGN_TURN_NOTICE } from "../agent/paseo-error.ts";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { useRenderer } from "@opentui/solid";
 import { CliRenderEvents, decodePasteBytes, type BoxRenderable, type MouseEvent, type OptimizedBuffer, type PasteEvent, type TextareaRenderable, type TextRenderable } from "@opentui/core";
@@ -70,9 +71,6 @@ import { createPromptUndo } from "./prompt-undo.ts";
 
 /** The notice for Enter while a session is being opened (spec tui-sessions "Submit during load"). */
 export const HISTORY_LOADING_NOTICE = "the history is still loading; prompt kept";
-/** Enter while a turn another Paseo client started runs: nothing is sent and the draft stays
- *  (spec tui-paseo "Prompts and interrupts during a foreign turn"). */
-export const FOREIGN_TURN_NOTICE = "a turn started on another Paseo client is running; wait for it to end";
 
 /** The picker each pill opens (the palette's config pickers, `src/overlay/`). */
 export const PILL_PICKERS: Record<PillCategory, KeyAction<"global">> = { mode: "pickMode", model: "pickModel", thought_level: "pickThoughtLevel" };
@@ -283,6 +281,8 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     }
     // The text stays in the box (spec tui-sessions "Input while history loads").
     else if (result.reason === "opening") controller.notify(HISTORY_LOADING_NOTICE, "muted");
+    // Enter while a turn another Paseo client started runs: nothing is sent and the draft stays
+    // (spec tui-paseo "Prompts and interrupts during a foreign turn").
     else if (result.reason === "foreign_turn") controller.notify(FOREIGN_TURN_NOTICE);
     else {
       const esc = escLabel();
