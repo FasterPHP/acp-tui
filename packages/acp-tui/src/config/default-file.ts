@@ -25,6 +25,7 @@ import type { z } from "zod";
 import { BLOCK_NAMES, DEFAULT_LAYOUT } from "../layout/layout.ts";
 import { MODULE_IDS, MODULES } from "../layout/modules.ts";
 import { KEY_ACTIONS, KEY_CONTEXTS } from "../keys/keymap.ts";
+import { CLAUDE_EXAMPLE_COMMAND } from "../agent/command.ts";
 import { AGENT_EXAMPLES, type AgentExample } from "../agent/examples.ts";
 import { TERMINAL_TABLE, type TerminalCapabilities } from "../renderer/capabilities.ts";
 import { describeSchema } from "./load.ts";
@@ -221,7 +222,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
     return [
       ...comment(describeOf(schema) ?? "", indent),
       ...comment("Each entry takes:", indent),
-      ...(["command", "args", "env", "additional_directory_args", "additional_directories"] as const).flatMap((field) => fieldLines(field, fields[field]!, indent)),
+      ...(["command", "args", "env", "additional_directory_args", "additional_directories", "paseo_provider", "fallback"] as const).flatMap((field) => fieldLines(field, fields[field]!, indent)),
       ...comment('The harness runs in the session directory, so give paths in "command" and "args" as absolute paths.', indent),
       ...comment(
         ctx.shipped
@@ -231,6 +232,12 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       ),
       `${indent}"${key}": {`,
       ...AGENT_EXAMPLES.flatMap((example, i) => [...(i > 0 ? [""] : []), ...exampleLines(example, inner, ctx)]),
+      "",
+      ...comment(
+        `${EXAMPLE} claude run through Paseo, so Paseo's apps show the session too. paseo_provider is Paseo's own name for the provider, and the bridge (the paseo section below) must be installed. The command and args are not run through Paseo; they run only if the entry also sets fallback to "direct", when the bridge is missing or you choose to run the harness directly.`,
+        inner,
+      ),
+      ...commentedOut([`"claude-paseo": { "command": ${JSON.stringify(CLAUDE_EXAMPLE_COMMAND[0])}, "args": ${JSON.stringify(CLAUDE_EXAMPLE_COMMAND.slice(1)).replace(/","/g, '", "')}, "paseo_provider": "claude" },`], inner),
       `${indent}},`,
     ];
   },
@@ -242,6 +249,12 @@ const SPECIALS: Readonly<Record<string, Special>> = {
     if (name !== null) return [...leafComment(schema, indent), `${indent}"${key}": ${JSON.stringify(name)},`];
     return [...leafComment(schema, indent), ...comment(`${EXAMPLE} claude as the default harness, once its entry above is enabled.`, indent), ...commentedOut([`"${key}": "claude",`], indent)];
   },
+
+  // The bridge's command is commented out, since only a harness with paseo_provider uses it.
+  paseo: (key, schema, indent) => [
+    ...comment(`${describeOf(schema) ?? ""} command is a list: the program, then any leading arguments. ${ABSENT}`, indent),
+    ...commentedOut([`"${key}": { "command": ["paseo-acp-bridge"], "args": [] },`], indent),
+  ],
 
   // Read only from a project file (configured-harnesses D8), so this file names it without setting it.
   additional_directories: (_key, schema, indent) => comment(describeOf(schema) ?? "", indent),

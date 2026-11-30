@@ -193,8 +193,18 @@ const AgentServer = z
       .array(z.string().min(1))
       .optional()
       .describe("Directories added to every session of this harness, beside the session directory: through ACP's additionalDirectories when the harness advertises it, else through additional_directory_args. `~` stands for your home directory and a relative path is taken from the directory of your configuration file. A directory that does not exist is a warning and left out. A change applies to the next session started. An agent such as Auggie indexes every directory added to it."),
+    paseo_provider: z
+      .string()
+      .min(1)
+      .optional()
+      .describe("Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, for example claude), never inferred. acp-tui then starts the bridge named in paseo.command with --provider <this>, in place of this entry's command and args (kept for fallback), so the session is one Paseo can see. Read only from your own file."),
+    fallback: z
+      .literal("direct")
+      .optional()
+      .describe("Only \"direct\", and only with paseo_provider: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly, and say so. This session is then not in Paseo. Without it acp-tui never runs the harness directly in place of Paseo."),
   })
-  .describe("A harness in Zed's shape (Zed calls it an agent server): command, args and env.");
+  .refine((entry) => entry.fallback === undefined || entry.paseo_provider !== undefined, { message: "needs paseo_provider", path: ["fallback"] })
+  .describe("A harness in Zed's shape (Zed calls it an agent server): command, args and env; with paseo_provider, run through Paseo.");
 
 export const AgentServerSchema = AgentServer;
 
@@ -387,6 +397,13 @@ export const SECTIONS = {
     .array(z.string().min(1))
     .default([])
     .describe("Read only from a project's .acp-tui.jsonc: directories added to every session started in that project, whichever harness runs it, beside the session directory: through ACP's additionalDirectories, or the harness's additional_directory_args. In your own file this key is reported and ignored: give directories to the harnesses that should get them, in agent_servers.<name>.additional_directories. A relative path is taken from the project file's directory. A directory that does not exist is a warning and left out. A project file may add only directories inside the parent of its own directory, never the home directory or one of its ancestors, and none below a component starting with a dot. They follow the harness entry's own directories, without repeats and without the session directory. A change applies to the next session started. An agent such as Auggie indexes every directory added to it."),
+  paseo: z
+    .object({
+      command: z.array(z.string().min(1)).min(1).default(["paseo-acp-bridge"]).describe("The bridge program and its leading arguments, as a list: the first is looked up on the PATH only. acp-tui runs it, for each agent_servers entry that has paseo_provider, as command, then args, then --provider <paseo_provider>."),
+      args: z.array(z.string()).default([]).describe("Arguments added after command for every harness run through Paseo, for example --home, --host or --workspace with their values."),
+    })
+    .prefault({})
+    .describe("How acp-tui starts the Paseo bridge for harnesses with paseo_provider. Read only from your own file, never from a project file: it names a program to run."),
   mouse: listed(z.enum(MOUSE_POLICIES).default("full"), {
     heading: "Mouse policy",
     values: [
@@ -640,6 +657,7 @@ export const PROJECT_FILE_RULES: { readonly [K in SectionName | "$schema"]: Proj
   agent_startup_timeout_seconds: { denied: "a project file cannot decide how long a harness it did not choose is waited for" },
   // Limited entry by entry when the file is loaded (config/directories.ts), not denied as a whole.
   additional_directories: "allowed",
+  paseo: { denied: "a project file cannot choose the program that is run for a harness" },
   mouse: "allowed",
   wheel_lines: "allowed",
   terminals: { denied: "a project file cannot change what the terminal is trusted to draw (OSC 8 links, strikethrough)" },

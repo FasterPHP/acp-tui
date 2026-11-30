@@ -65,12 +65,22 @@
               "type": "string",
               "minLength": 1
             }
+          },
+          "paseo_provider": {
+            "description": "Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, for example claude), never inferred. acp-tui then starts the bridge named in paseo.command with --provider <this>, in place of this entry's command and args (kept for fallback), so the session is one Paseo can see. Read only from your own file.",
+            "type": "string",
+            "minLength": 1
+          },
+          "fallback": {
+            "description": "Only \"direct\", and only with paseo_provider: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly, and say so. This session is then not in Paseo. Without it acp-tui never runs the harness directly in place of Paseo.",
+            "type": "string",
+            "const": "direct"
           }
         },
         "required": [
           "command"
         ],
-        "description": "A harness in Zed's shape (Zed calls it an agent server): command, args and env."
+        "description": "A harness in Zed's shape (Zed calls it an agent server): command, args and env; with paseo_provider, run through Paseo."
       }
     },
     "default_agent_server": {
@@ -92,6 +102,33 @@
       "items": {
         "type": "string",
         "minLength": 1
+      }
+    },
+    "paseo": {
+      "description": "How acp-tui starts the Paseo bridge for harnesses with paseo_provider. Read only from your own file, never from a project file: it names a program to run.",
+      "default": {},
+      "type": "object",
+      "properties": {
+        "command": {
+          "default": [
+            "paseo-acp-bridge"
+          ],
+          "description": "The bridge program and its leading arguments, as a list: the first is looked up on the PATH only. acp-tui runs it, for each agent_servers entry that has paseo_provider, as command, then args, then --provider <paseo_provider>.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "args": {
+          "default": [],
+          "description": "Arguments added after command for every harness run through Paseo, for example --home, --host or --workspace with their values.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
       }
     },
     "mouse": {
