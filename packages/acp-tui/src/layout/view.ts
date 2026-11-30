@@ -47,6 +47,9 @@ export interface SessionView {
   /** A remote Paseo session's workspace name and host path (src/session/workspace.ts), shown on the
    *  splash in place of the directory; null otherwise. Absent in fixtures built by hand. */
   workspace?: readonly string[] | null;
+  /** The same joined by the splash's separator (the glyph set's `splash.separator`), for the `cwd`
+   *  module; null without a workspace. */
+  workspaceText?: string | null;
   /** Current model name from the `model` config option, else the legacy model state, if the
    *  agent reported either. */
   model: string | null;
@@ -144,6 +147,9 @@ export interface ViewInput {
   density?: string;
   densitySetting?: string;
   ui?: Partial<SessionView["ui"]>;
+  /** What joins a remote session's workspace name and path (the glyph set's `splash.separator`;
+   *  default ` · `). */
+  workspaceSeparator?: string;
 }
 
 export const DEFAULT_UI: SessionView["ui"] = {
@@ -249,6 +255,7 @@ export function deriveSessionView(session: Session, input: ViewInput = {}): Sess
     agentVersion: runtime !== null ? null : clean(agent?.version),
     viaPaseo: runtime !== null,
     workspace: workspaceParts(session),
+    workspaceText: workspaceParts(session)?.join(input.workspaceSeparator ?? " · ") ?? null,
     model: clean(selectedName(session, "model", input.models) ?? legacyModelName(session, input.models) ?? runtime?.model),
     mode: clean(mode),
     cwd: clean(session.cwd),

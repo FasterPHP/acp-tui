@@ -77,6 +77,13 @@ describe("mode", () => {
 });
 
 describe("cwd", () => {
+  test("a remote Paseo session: the workspace's name and host path, or the path alone, never the directory", () => {
+    expect(text("cwd", view({ cwd: "/home/user/repo", workspace: ["app", "/srv/app"] }))).toBe("app · /srv/app");
+    expect(text("cwd", view({ cwd: "/home/user/repo", workspace: ["/srv/app"] }))).toBe("/srv/app");
+    expect(text("cwd", view({ cwd: "/home/user/repo", workspace: ["app", "/srv/app"] }), { format: "{basename}" })).toBe("app");
+    expect(text("cwd", view({ cwd: "/home/user/repo", workspace: null }))).toBe("~/repo");
+  });
+
   test("shortens the home directory to ~", () => {
     expect(run("cwd", FULL_VIEW)).toEqual([{ text: "~/Projects/acp-tui", token: "muted" }]);
     expect(shortenHome("/home/user", "/home/user")).toBe("~");

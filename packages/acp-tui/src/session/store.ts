@@ -17,6 +17,7 @@ import { createSession, type Item, type Session } from "acp-model";
 import type { ModelListSettings } from "../layout/provider-groups.ts";
 import { deriveSessionView, FOLLOWING, type ArmedState, type Focus, type ScrollPosition, type SessionView } from "../layout/view.ts";
 import { userHome } from "../platform/paths.ts";
+import { LIVE_CHROME_GLYPHS } from "../conversation/live-glyphs.ts";
 import type { MousePolicy } from "../renderer/options.ts";
 import type { TokenName } from "../theme/index.ts";
 import { createConversationViewModel, type ConversationViewModel } from "../conversation/view-model.ts";
@@ -335,6 +336,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
         models: options.models?.(),
         density: ui.density,
         densitySetting: ui.densitySetting,
+        workspaceSeparator: LIVE_CHROME_GLYPHS.splash.separator,
         ui: {
           focus: ui.focus,
           promptEmpty: ui.promptEmpty,

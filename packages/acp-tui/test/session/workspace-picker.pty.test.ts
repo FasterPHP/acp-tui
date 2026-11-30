@@ -76,12 +76,13 @@ describe("Workspace picker for remote Paseo targets", () => {
       expect(configSets(w).map((r) => r.params)).toEqual([expect.objectContaining({ configId: "workspace", value: "new:/srv/app" })]);
       expect(prompts(w)).toEqual([]);
       // The splash's second identity row: the workspace and its host path, not the launch directory.
-      await s.waitFor((p) => screen(p).includes("app · /srv/app"), 5000);
-      // The splash's rows (above the prompt box): the launch directory is not among them; the
-      // status row's `cwd` module below still names it.
-      const rowsAbove = s.screenText().slice(0, s.screenText().findIndex((r) => r.startsWith("╭")));
-      expect(rowsAbove.find((r) => r.includes("Harness:"))).toBeDefined();
-      expect(rowsAbove.join("\n")).not.toContain("repo");
+      await s.waitFor((p) => p.screenText().some((r) => r.trim() === "app · /srv/app") && screen(p).includes("Harness:"), 5000);
+      // Neither the splash nor the status row names the launch directory: the status row's `cwd`
+      // module shows the workspace too.
+      expect(s.screenText().find((r) => r.includes("Harness:"))).toBeDefined();
+      expect(screen(s)).not.toContain("repo");
+      const status = s.screenText().find((r) => /\bidle\b/.test(r))!;
+      expect(status).toContain(size.cols >= 100 ? "app · /srv/app" : "app");
     }, 40000);
 
     test(`Esc (${name}): exit status 1 with \`no workspace chosen for <target>\` below the command line`, async () => {
