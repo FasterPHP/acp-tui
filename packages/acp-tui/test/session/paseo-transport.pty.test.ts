@@ -156,6 +156,23 @@ describe.skipIf(process.platform === "win32")("Paseo transport", () => {
     expect(await s.wait(10000)).toBe(0);
   }, 60000);
 
+  test("-c opens an older direct record of a Paseo entry with the entry's own command and the notice, after asking the bridge", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    const fixture = w.sessions("store", [{ sessionId: "s-42", cwd: repo, title: "Before Paseo" }]);
+    configure(w, { fake: { args: ["--scenario", "copy-fixtures", "--load", "--sessions", fixture], extra: { paseo_provider: "fake2" } } });
+    w.record({ agent: "fake", sessionId: "s-42", directory: repo, title: "Before Paseo" });
+    const s = (session = w.start(["fake", "-c"], { cwd: repo, cols: 120 }));
+    await s.waitFor((p) => screen(p).includes("move to Paseo"), 20000);
+    await s.waitFor(READY, 10000);
+    expect(w.received("fake").find((r) => r.method === "session/load")?.params).toMatchObject({ sessionId: "s-42", cwd: repo });
+    expect(w.received("bridge").some((r) => r.method === "session/list")).toBe(true);
+    expect(w.received("bridge").some((r) => r.method === "session/load")).toBe(false);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+  }, 60000);
+
   test("-c for a Paseo entry asks session/list with the provider and the launch directory", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
