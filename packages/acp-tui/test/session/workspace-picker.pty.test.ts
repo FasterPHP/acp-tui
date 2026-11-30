@@ -1,0 +1,222 @@
+// The workspace picker for a remote Paseo target, the workspace on the splash and in the session
+// list (spec tui-paseo "Workspace picker for remote Paseo targets", "The launch directory stays the
+// rule elsewhere", "Workspace shown for remote sessions"): the real CLI against fake-agent's `paseo`
+// scenario under a PTY, each run with its own configuration and session index. No bridge, no daemon.
+import { afterEach, describe, expect, test } from "bun:test";
+import type { PtySession } from "../pty/harness.ts";
+import { READY } from "../pty/regions.ts";
+import { listBody, listRows, listWorld, mainText, unframe, type ListWorld } from "./list-world.ts";
+
+let session: PtySession | null = null;
+afterEach(async () => {
+  session?.kill("SIGTERM");
+  await session?.dispose();
+  session = null;
+});
+
+const WIDE = { cols: 100, rows: 30 };
+const NARROW = { cols: 63, rows: 21 };
+const SIZES = [
+  ["100x30", WIDE],
+  ["63x21", NARROW],
+] as const;
+const TARGET = "build-host:6767";
+const screen = (s: PtySession) => s.screenText().join("\n");
+
+/** The picker's rows (frame included), or none while it is closed. */
+function pickerRows(s: PtySession): string[] {
+  const rows = s.screenText();
+  const top = rows.findIndex((r) => r.startsWith("╭─ Choose a workspace"));
+  if (top < 0) return [];
+  const bottom = rows.findIndex((r, y) => y > top && r.startsWith("╰"));
+  return bottom < 0 ? [] : rows.slice(top, bottom + 1);
+}
+/** The picker's entry rows: those that name a host path. */
+const entries = (s: PtySession) => pickerRows(s).map(unframe).filter((r) => r.includes("/srv/"));
+const pickerOpen = (s: PtySession) => entries(s).length > 0;
+
+function world(args: readonly string[]): ListWorld {
+  const w = listWorld();
+  w.configure({ paseo: ["--scenario", "paseo", "--paseo-target", TARGET, ...args] });
+  return w;
+}
+
+function start(w: ListWorld, args: readonly string[] = ["paseo"], size: { cols: number; rows: number } = WIDE): PtySession {
+  session = w.start(args, { cwd: w.dir("repo"), ...size });
+  return session;
+}
+
+const configSets = (w: ListWorld) => w.received("paseo").filter((r) => r.method === "session/set_config_option");
+const prompts = (w: ListWorld) => w.received("paseo").filter((r) => r.method === "session/prompt");
+
+describe("Workspace picker for remote Paseo targets", () => {
+  for (const [name, size] of SIZES) {
+    test(`Remote new session (${name}): recent workspace first, \`ap\` leaves only app, Enter sets Workspace before any prompt`, async () => {
+      const w = world(["--paseo-remote"]);
+      w.record({ agent: "paseo", sessionId: "old-lib", directory: w.dir("repo"), title: "Earlier work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+      const s = start(w, ["paseo"], size);
+      await s.waitFor((p) => entries(p).length === 2, 20000);
+      const rows = pickerRows(s);
+      expect(rows[0]).toContain(`Choose a workspace on ${TARGET}`);
+      for (const row of rows) expect(row.length).toBeLessThanOrEqual(size.cols);
+      const listed = entries(s);
+      expect(listed[0]).toMatch(/^lib\s+\/srv\/lib$/);
+      expect(listed[1]).toMatch(/^app\s+\/srv\/app$/);
+      expect(rows.at(-1)).toContain("enter choose");
+      expect(rows.at(-1)).toContain("esc quit");
+      expect(w.received("paseo").some((r) => r.method === "_paseo/workspaces/list")).toBe(true);
+
+      s.sendKeys({ text: "ap" });
+      await s.waitFor((p) => entries(p).length === 1, 5000);
+      expect(entries(s)[0]).toMatch(/^app\s+\/srv\/app$/);
+      expect(unframe(pickerRows(s)[1]!)).toContain("› ap");
+
+      s.sendKeys("Enter");
+      await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
+      expect(configSets(w).map((r) => r.params)).toEqual([expect.objectContaining({ configId: "workspace", value: "ws-app" })]);
+      expect(prompts(w)).toEqual([]);
+      // The splash's second identity row: the workspace and its host path, not the launch directory.
+      await s.waitFor((p) => screen(p).includes("app · /srv/app"), 5000);
+      // The splash's rows (above the prompt box): the launch directory is not among them; the
+      // status row's `cwd` module below still names it.
+      const rowsAbove = s.screenText().slice(0, s.screenText().findIndex((r) => r.startsWith("╭")));
+      expect(rowsAbove.find((r) => r.includes("Harness:"))).toBeDefined();
+      expect(rowsAbove.join("\n")).not.toContain("repo");
+    }, 40000);
+
+    test(`Esc (${name}): exit status 1 with \`no workspace chosen for <target>\` below the command line`, async () => {
+      const w = world(["--paseo-remote"]);
+      const s = start(w, ["paseo"], size);
+      await s.waitFor(pickerOpen, 20000);
+      s.sendKeys("Esc");
+      expect(await s.wait(10000)).toBe(1);
+      expect(mainText(s)).toContain(`acp-tui: no workspace chosen for ${TARGET}`);
+      expect(configSets(w)).toEqual([]);
+      expect(prompts(w)).toEqual([]);
+    }, 40000);
+
+    test(`Already chosen (${name}): the bridge's --workspace gives a value, so no picker opens`, async () => {
+      const w = world(["--paseo-remote", "--paseo-workspace", "app"]);
+      const s = start(w, ["paseo"], size);
+      await s.waitFor(READY, 20000);
+      expect(pickerRows(s)).toEqual([]);
+      expect(w.received("paseo").some((r) => r.method === "_paseo/workspaces/list")).toBe(false);
+      expect(configSets(w)).toEqual([]);
+    }, 40000);
+
+    test(`Local target (${name}): no picker, and session/new carries the launch directory as cwd`, async () => {
+      const w = world([]);
+      const s = start(w, ["paseo"], size);
+      await s.waitFor(READY, 20000);
+      expect(pickerRows(s)).toEqual([]);
+      const created = w.received("paseo").find((r) => r.method === "session/new");
+      expect(created?.params?.["cwd"]).toBe(w.dir("repo"));
+      expect(w.received("paseo").some((r) => r.method === "_paseo/workspaces/list")).toBe(false);
+    }, 40000);
+  }
+
+  test("A direct harness never gets the picker", async () => {
+    const w = listWorld();
+    w.configure({ plain: ["--scenario", "basic"] });
+    const s = start(w, ["plain"]);
+    await s.waitFor(READY, 20000);
+    expect(pickerRows(s)).toEqual([]);
+  }, 30000);
+
+  test("Live refresh: _paseo/workspaces_changed adds docs to the open picker", async () => {
+    const w = world(["--paseo-remote", "--paseo-workspaces-changed", "--paseo-delay", "300"]);
+    const s = start(w);
+    await s.waitFor((p) => entries(p).some((r) => r.startsWith("app")), 20000);
+    await s.waitFor((p) => entries(p).some((r) => /^docs\s+\/srv\/docs$/.test(r)), 10000);
+    expect(entries(s)).toHaveLength(3);
+    // The added workspace can be chosen.
+    s.sendKeys({ text: "docs" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-docs"]);
+  }, 40000);
+
+  test("The chosen workspace is recorded in the index with the session", async () => {
+    const w = world(["--paseo-remote"]);
+    const s = start(w);
+    await s.waitFor(pickerOpen, 20000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
+    s.sendKeys({ text: "hello" }, "Enter");
+    await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
+    await s.waitFor(() => w.index().listAll().length === 1, 5000);
+    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
+  }, 40000);
+});
+
+describe("The picker from the session list", () => {
+  const newRow = (s: PtySession) => listBody(s).some((r) => r.includes("New session with paseo"));
+
+  test("New session with paseo on a remote target: the picker opens over the list; Esc puts the message in the list's footer", async () => {
+    const w = world(["--paseo-remote"]);
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor(newRow, 20000);
+    await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+    s.sendKeys("Enter");
+    await s.waitFor(pickerOpen, 10000);
+    s.sendKeys("Esc");
+    await s.waitFor((p) => !pickerOpen(p) && listBody(p).some((r) => r.includes(`no workspace chosen for ${TARGET}`)), 10000);
+    expect(configSets(w)).toEqual([]);
+    // The list has the keys again.
+    s.sendKeys({ text: "zz" });
+    await s.waitFor((p) => listBody(p)[0]?.includes("zz") ?? false, 5000);
+  }, 40000);
+
+  test("New session with paseo on a remote target: Enter in the picker sets Workspace and the session starts", async () => {
+    const w = world(["--paseo-remote"]);
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor(newRow, 20000);
+    await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+    s.sendKeys("Enter");
+    await s.waitFor(pickerOpen, 10000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => !pickerOpen(p) && listRows(p).length === 0 && READY.test(screen(p)), 10000);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-lib"]);
+    await s.waitFor((p) => screen(p).includes("lib · /srv/lib"), 5000);
+  }, 40000);
+});
+
+describe("The workspace in the index", () => {
+  test("A reopened remote session is recorded with the workspace its response names", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    const fixture = w.sessions("store", [{ sessionId: "s-1", cwd: repo, title: "Earlier" }]);
+    w.configure({ paseo: ["--scenario", "paseo", "--paseo-target", TARGET, "--paseo-remote", "--sessions", fixture] });
+    const s = start(w, ["paseo", "--resume", "s-1"]);
+    await s.waitFor(READY, 20000);
+    await s.waitFor(() => w.index().listAll().length === 1, 5000);
+    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-loaded", name: "repo" });
+    expect(pickerRows(s)).toEqual([]);
+  }, 40000);
+});
+
+describe("Workspace shown for remote sessions", () => {
+  test("Session list: a remote session's row shows its workspace name in place of the directory", async () => {
+    const w = world(["--paseo-remote"]);
+    const repo = w.dir("repo");
+    w.record({ agent: "paseo", sessionId: "remote-1", directory: repo, title: "Remote work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor((p) => listBody(p).some((r) => r.includes("Remote work")), 20000);
+    // The workspace's name is shown once the harness has said its target is remote.
+    await s.waitFor((p) => /Remote work.*\blib\s*$/.test(listBody(p).find((r) => r.includes("Remote work")) ?? ""), 10000);
+    expect(listBody(s).find((r) => r.includes("Remote work"))).not.toContain("repo");
+  }, 40000);
+
+  test("Session list on a local target keeps the directory", async () => {
+    const w = world([]);
+    const repo = w.dir("repo");
+    w.record({ agent: "paseo", sessionId: "local-1", directory: repo, title: "Local work", transport: "direct", workspace: { id: "ws-lib", name: "lib" } });
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor((p) => listBody(p).some((r) => r.includes("Local work") && r.includes("repo")), 20000);
+  }, 40000);
+});

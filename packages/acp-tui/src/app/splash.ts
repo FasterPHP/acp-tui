@@ -101,6 +101,9 @@ export interface SplashInput {
   readonly model: string | null;
   /** The session's directory, or null before it reports one: the launch's is shown instead. */
   readonly cwd: string | null;
+  /** A remote Paseo session's workspace name and host path, shown in place of the directory, joined
+   *  by the separator (`<name> · <host path>`). */
+  readonly workspace?: readonly string[] | null;
   /** The harness and directory of the launch. */
   readonly launch: SplashLaunch;
   /** True until the session has started: the first identity row then reads the harness and
@@ -239,7 +242,10 @@ function sections(input: SplashInput, width: number): Section[] {
     }
     identity.push(row);
   }
-  identity.push([{ text: truncateMiddle(shortenHome(input.cwd ?? input.launch.directory, input.home, input.platform), room), token: "muted" }]);
+  // On a remote Paseo target the launch directory means nothing on the host: the workspace instead
+  // (spec tui-paseo "Workspace shown for remote sessions").
+  const where = input.workspace && input.workspace.length > 0 ? input.workspace.join(sep) : shortenHome(input.cwd ?? input.launch.directory, input.home, input.platform);
+  identity.push([{ text: truncateMiddle(where, room), token: "muted" }]);
   out.push({ name: "identity", rows: identity });
 
   out.push({ name: "hints", rows: hintRows(splashHints(input.keyMap, input.interrupt), room) });

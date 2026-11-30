@@ -12,7 +12,7 @@ import { LIVE_CHROME_GLYPHS, LIVE_GLYPHS } from "../conversation/live-glyphs.ts"
 import { createSpinner } from "../conversation/items.tsx";
 import { useKeys } from "../keys/context.ts";
 import type { SessionView } from "../layout/view.ts";
-import { SESSION_LIST_OVERLAY } from "../session/store.ts";
+import { SESSION_LIST_OVERLAY, WORKSPACE_PICKER_OVERLAY } from "../session/store.ts";
 import { phaseCell, splashLayout, rowWidth, type SplashLaunch } from "./splash.ts";
 import { useApp } from "./context.ts";
 
@@ -40,6 +40,7 @@ export function Splash(props: { view: SessionView }): JSX.Element {
         viaPaseo: props.view.viaPaseo,
         model: props.view.model,
         cwd: props.view.cwd,
+        workspace: props.view.workspace ?? null,
         launch: launched(),
         connecting: connecting(),
         phase: store.ui.initialized ? "opening" : "starting",
@@ -71,7 +72,7 @@ export function Splash(props: { view: SessionView }): JSX.Element {
   return (
     // Not behind the session list, whose panel leaves the rows above it uncovered (the wordmark
     // peeked out above its top border at 80x24 and 63x21; day-two-feedback task 12.8).
-    <Show when={store.session.order.length === 0 && store.ui.overlay !== SESSION_LIST_OVERLAY}>
+    <Show when={store.session.order.length === 0 && store.ui.overlay !== SESSION_LIST_OVERLAY && store.ui.overlay !== WORKSPACE_PICKER_OVERLAY}>
       <box
         ref={(r: BoxRenderable) => {
           box = r;

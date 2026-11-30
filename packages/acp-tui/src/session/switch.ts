@@ -30,6 +30,7 @@
 //   the session is still being opened; nothing is sent then. An `ad hoc`
 //   session that is not the agent in use's, and a session of an agent no
 //   longer configured, are refused with a message before anything runs.
+import type { WorkspacePickerAsk } from "./workspace.ts";
 import type { Draft } from "./drafts.ts";
 import type { SwitchDrafts } from "./draft-keeper.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
@@ -165,6 +166,8 @@ export interface SessionSwitcherOptions {
   readonly catalogue?: () => AgentCatalogue;
   /** Asks the "Paseo is not running" card (src/card/paseo.tsx) for a bridge that cannot reach its daemon. */
   readonly paseoCard?: PaseoCardAsk;
+  /** Asks the workspace picker (src/overlay/WorkspacePicker.tsx) for a new session on a remote Paseo target. */
+  readonly workspacePicker?: WorkspacePickerAsk;
   /** The configuration's additional directories now (a change applies to the next session
    *  started); default reads the configuration files for the session directory. */
   readonly configDirectories?: (directory: string) => readonly string[];
@@ -176,6 +179,8 @@ export interface SessionSwitcher {
   current(): CurrentSession | null;
   /** The generation of the harness in use, once it has answered `initialize` and has a profile, else null. */
   generation(): HarnessProfileId | null;
+  /** True once the harness in use has answered `initialize` as a Paseo bridge on a remote target. */
+  remote(): boolean;
   /** Before the full-screen app: for `--resume <id>` and `--continue`, launches and initialises
    *  the agent and finds the session (`prepareLaunch`); nothing for a new session or the list.
    *  Throws the agent's start-up errors and `SessionOpenFailure`, nothing left running. */
@@ -340,6 +345,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     ...(options.now ? { now: options.now } : {}),
     ...(options.notify ? { notify: (text: string) => options.notify?.(text) } : {}),
     ...(options.paseoCard ? { paseoCard: options.paseoCard } : {}),
+    ...(options.workspacePicker ? { workspacePicker: options.workspacePicker } : {}),
   };
   // The harnesses the user chose `run <name> directly` for on the "Paseo is not running" card: for
   // the rest of the run their new sessions run the entry's own command too, from the session list's
@@ -563,6 +569,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     records: () => index.listAll(),
 
     generation: () => state?.controller.profile?.generation ?? null,
+    remote: () => state?.controller.paseo?.daemon?.remote === true,
 
     refusal,
 
