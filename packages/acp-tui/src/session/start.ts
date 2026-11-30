@@ -517,6 +517,10 @@ function recordedHarness(info: { readonly name?: unknown; readonly version?: unk
 /** The `agentInfo` objects whose version notice has been considered (one per harness process). */
 const versionNoticed = new WeakSet<object>();
 
+/** The Paseo bridges (by their `initialize` metadata, one object per process) whose daemon a
+ *  session request has reached since `initialize` reported it unreachable. */
+const daemonReached = new WeakSet<object>();
+
 /** The harness processes (by their `support` object, which every controller on a process shares)
  *  already told that their harness ignores additional directories. */
 const ignoresNoticed = new WeakSet<object>();
@@ -578,8 +582,11 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const target: SessionTarget | null = options.target ?? null;
   // The "Paseo is not running" card (phase-2c design D3): asked before any session request when the
   // bridge reports the daemon unreachable, and again after each `try again` that finds it still down.
-  const daemon = controller.paseo?.daemon ?? null;
-  const card = daemon?.state === "unreachable" ? options.paseoCard : undefined;
+  // `initialize` is answered once per process: once a session request on it has reached the daemon,
+  // later ones (another session on the same bridge) are sent without the card.
+  const paseo = controller.paseo ?? null;
+  const daemon = paseo?.daemon ?? null;
+  const card = daemon?.state === "unreachable" && !daemonReached.has(paseo!) ? options.paseoCard : undefined;
   let noticedMatches = false;
 
   /** The session request on `using`, and what follows it. */
@@ -649,7 +656,9 @@ export async function startOn(controller: ConnectedController, options: StartLau
     if (answer === "cancel") throw new SessionOpenFailure(still ?? notRunningMessage(daemon));
     if (answer === "direct") throw new DirectFallbackChosen(harness);
     try {
-      return await request(using);
+      const started = await request(using);
+      daemonReached.add(paseo!);
+      return started;
     } catch (error) {
       if (cancelled() || !isDaemonUnreachable(error)) throw error;
       still = sanitise(oneLine(error instanceof Error ? error.message : String(error)), "approval") || notRunningMessage(daemon);

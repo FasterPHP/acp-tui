@@ -99,26 +99,30 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     }, 40000);
   }
 
-  test("Pure Paseo entry: only try again and cancel", async () => {
-    const w = listWorld();
-    pure(w);
-    const s = start(w, ["pure"], NARROW);
-    await s.waitFor(shown, 20000);
-    expect(cardBody(s)).toContain("The harness 'pure' uses Paseo at 127.0.0.1:6767.");
-    expect(cardBody(s)).toContain("1 try again 2 cancel");
-    expect(cardBody(s)).not.toContain("directly");
-  }, 40000);
+  for (const size of [WIDE, NARROW]) {
+    test(`Pure Paseo entry at ${size.cols}x${size.rows}: only try again and cancel`, async () => {
+      const w = listWorld();
+      pure(w);
+      const s = start(w, ["pure"], size);
+      await s.waitFor(shown, 20000);
+      expect(cardBody(s)).toContain("The harness 'pure' uses Paseo at 127.0.0.1:6767.");
+      expect(cardBody(s)).toContain("1 try again 2 cancel");
+      expect(cardBody(s)).not.toContain("directly");
+      for (const row of card(s)) expect(row.length).toBeLessThanOrEqual(size.cols);
+    }, 40000);
 
-  test("Host target: no startCommand, the target line and no Start it with line, and no copy hint", async () => {
-    const w = listWorld();
-    pure(w, ["--paseo-target", "build-host:6767", "--paseo-no-start-command"]);
-    const s = start(w, ["pure"]);
-    await s.waitFor(shown, 20000);
-    expect(cardBody(s)).toContain("The harness 'pure' uses Paseo at build-host:6767.");
-    expect(cardBody(s)).not.toContain("Start it with");
-    expect(card(s).at(-1)).not.toContain("copy");
-    expect(card(s).at(-1)).toContain("enter choose · esc cancel");
-  }, 40000);
+    test(`Host target at ${size.cols}x${size.rows}: no startCommand, the target line and no Start it with line, and no copy hint`, async () => {
+      const w = listWorld();
+      pure(w, ["--paseo-target", "build-host:6767", "--paseo-no-start-command"]);
+      const s = start(w, ["pure"], size);
+      await s.waitFor(shown, 20000);
+      expect(cardBody(s)).toContain("The harness 'pure' uses Paseo at build-host:6767.");
+      expect(cardBody(s)).not.toContain("Start it with");
+      expect(card(s).at(-1)).not.toContain("copy");
+      expect(card(s).at(-1)).toContain("enter choose · esc cancel");
+      for (const row of card(s)) expect(row.length).toBeLessThanOrEqual(size.cols);
+    }, 40000);
+  }
 
   test("Drawn as acp-tui's own card: the permission fill behind the card's text, and agent text with the same words gets neither the frame nor the fill", async () => {
     const w = listWorld();
@@ -129,19 +133,26 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     const rows = s.screenText();
     const y = rows.findIndex((r) => r.includes("Paseo is not running"));
     expect(same(bgAt(s, y, rows[y]!.indexOf("Paseo")), fill)).toBe(true);
+    // The marker in the header, on the fill.
+    const top = rows.findIndex((r) => r.startsWith("╭─ ◊ Question"));
+    expect(same(bgAt(s, top, rows[top]!.indexOf("◊")), fill)).toBe(true);
 
     // A connected bridge whose agent writes the card's words.
     const v = listWorld();
     configure(v, { pure: { args: ["--scenario", "paseo"] } });
     const t = start(v, ["pure"], WIDE, true);
     await t.waitFor(READY, 20000);
-    t.sendKeys({ text: "◊ Question from acp-tui Paseo is not running" }, "Enter");
+    t.sendKeys({ text: "╭─ ◊ Question from acp-tui Paseo is not running" }, "Enter");
     await t.waitFor((p) => p.screenText().some((r) => r.includes("Paseo fake:")), 10000);
     await t.waitFor(READY, 10000);
     expect(card(t)).toEqual([]);
     const agentRows = t.screenText();
     const z = agentRows.findIndex((r) => r.includes("Paseo fake:"));
     expect(same(bgAt(t, z, agentRows[z]!.indexOf("Paseo fake:")), fill)).toBe(false);
+    // The agent's marker, if drawn, is not on the fill, and its row is not the card's frame.
+    const m = agentRows.findIndex((r, i) => i !== z && r.includes("◊") && !r.startsWith("╭"));
+    if (m >= 0) expect(same(bgAt(t, m, agentRows[m]!.indexOf("◊")), fill)).toBe(false);
+    expect(agentRows.some((r) => r.startsWith("╭─ ◊ Question"))).toBe(false);
     t.kill("SIGTERM");
     await t.dispose();
   }, 60000);
@@ -159,6 +170,56 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     await s.waitFor("Harness: Fake via Paseo", 5000);
     expect(card(s)).toEqual([]);
     expect(sessionRequests(w, "pure")).toBe(1);
+  }, 40000);
+
+  test("Still down, then up: a second try again starts the session on the same process, and a prompt is answered", async () => {
+    const w = listWorld();
+    // Up once the initialize and the first try have found it down.
+    pure(w, ["--paseo-up-after", "2"]);
+    const s = start(w, ["pure"]);
+    await s.waitFor(shown, 20000);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor(READY, 10000);
+    expect(card(s)).toEqual([]);
+    s.sendKeys({ text: "hello" }, "Enter");
+    await s.waitFor("Paseo fake: hello", 10000);
+    await s.waitFor(READY, 10000);
+    expect(w.received("pure").filter((r) => r.method === "initialize")).toHaveLength(1);
+    expect(sessionRequests(w, "pure")).toBe(2);
+  }, 40000);
+
+  test("Reopening with --resume <id>: the card before session/load, no run directly, and the session opens once a second try reaches the daemon", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    const fixture = w.sessions("store", [{ sessionId: "s-7", cwd: repo, title: "Earlier work" }]);
+    pure(w, ["--paseo-up-after", "2", "--sessions", fixture]);
+    w.record({ agent: "pure", sessionId: "s-7", directory: repo, title: "Earlier work" });
+    const s = start(w, ["--resume", "s-7"]);
+    await s.waitFor(shown, 20000);
+    expect(cardBody(s)).toContain("1 try again 2 cancel");
+    expect(w.received("pure").map((r) => r.method)).toEqual(["initialize"]);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor(READY, 10000);
+    expect(w.received("pure").filter((r) => r.method === "session/load")).toHaveLength(2);
+    expect(card(s)).toEqual([]);
+  }, 40000);
+
+  test("Ctrl+D at the card leaves at once, sending no session request", async () => {
+    const w = listWorld();
+    pure(w);
+    const s = start(w, ["pure"]);
+    await s.waitFor(shown, 20000);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    expect(sessionRequests(w, "pure")).toBe(0);
   }, 40000);
 
   test("Still down: try again keeps the card open with Paseo is still not running and the same options", async () => {
@@ -228,6 +289,16 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     expect(shown(s)).toBe(true);
     expect(sessionRequests(w, "pure")).toBe(0);
   }, 40000);
+
+  test("Ctrl+C at the card copies the command too", async () => {
+    const w = listWorld();
+    pure(w);
+    const s = start(w, ["pure"]);
+    await s.waitFor(shown, 20000);
+    s.sendKeys("Ctrl+C");
+    await s.waitFor(() => osc52Payloads(s.rawOutput()).includes(COMMAND), 5000);
+    expect(shown(s)).toBe(true);
+  }, 40000);
 });
 
 describe.skipIf(process.platform === "win32")("Paseo not running card over the session list", () => {
@@ -280,5 +351,50 @@ describe.skipIf(process.platform === "win32")("Paseo not running card over the s
     expect(listRows(s)).toEqual([]);
     expect(sessionRequests(w, "claude")).toBe(1);
     expect(sessionRequests(w, "bridge")).toBe(0);
+  }, 40000);
+
+  /** The session list from the palette, while a session is open. */
+  async function openFromPalette(s: PtySession): Promise<void> {
+    s.sendKeys("Ctrl+P");
+    await s.waitFor(/Commands \d+/, 3000);
+    s.sendKeys({ text: "session list" });
+    await s.waitFor(/Commands 1 /, 3000);
+    s.sendKeys("Enter");
+    await s.waitFor(() => listRows(s).length > 0, 5000);
+  }
+
+  test("Once a try again has reached the daemon, a later New session with pure on the same process asks nothing", async () => {
+    const w = listWorld();
+    pure(w, ["--paseo-up-after", "1"]);
+    const s = start(w, ["pure"]);
+    await s.waitFor(shown, 20000);
+    await afterGuard();
+    s.sendKeys("Enter");
+    await s.waitFor(READY, 10000);
+    await openFromPalette(s);
+    await s.waitFor(() => listBody(s).some((r) => r.includes("New session with pure")), 5000);
+    s.sendKeys("Enter");
+    await s.waitFor(() => sessionRequests(w, "pure") === 2, 10000);
+    await s.waitFor(() => listRows(s).length === 0, 5000);
+    expect(card(s)).toEqual([]);
+    expect(w.events("paseo_card")).toHaveLength(1);
+  }, 40000);
+
+  test("run claude directly sticks: a later New session with claude runs the entry's own command again, with no card", async () => {
+    const w = listWorld();
+    withFallback(w);
+    const s = start(w, ["claude"]);
+    await s.waitFor(shown, 20000);
+    await afterGuard();
+    s.sendKeys({ text: "2" });
+    await s.waitFor(READY, 20000);
+    await openFromPalette(s);
+    await s.waitFor(() => listBody(s).some((r) => r.includes("New session with claude")), 5000);
+    s.sendKeys("Enter");
+    await s.waitFor(() => sessionRequests(w, "claude") === 2, 10000);
+    await s.waitFor(() => listRows(s).length === 0, 5000);
+    expect(card(s)).toEqual([]);
+    expect(w.events("paseo_card")).toHaveLength(1);
+    expect(w.received("bridge").map((r) => r.method)).toEqual(["initialize"]);
   }, 40000);
 });
