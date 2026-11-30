@@ -1,0 +1,426 @@
+// phase-2c task 2.1: the `paseo` scenario, driven with the SDK's client. Each behaviour is checked by
+// the order of what the client receives (notifications, session updates, permission requests and the
+// withdrawal of a request) and by what the agent logs; waits end on an outcome, never on a quiet pipe.
+import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { RequestError, client } from "@agentclientprotocol/sdk";
+import { parsePaseoAgentMeta, parsePaseoNotification, parsePaseoSessionMeta } from "../../acp-model/src/paseo.ts";
+import { makeTempDir, readLog, rejectionOf, spawnFakeAgentStream } from "./helpers.ts";
+
+type Cx = { request<R = unknown>(method: string, params?: unknown): Promise<R> };
+
+interface Harness {
+  /** What the client saw, in order: `turn:<state>:<origin>`, `resolved:<optionId>`, `cancel_request:<toolCallId>`, `request:<toolCallId>`, `update:<kind>`, ... */
+  readonly events: string[];
+  readonly notifications: { method: string; params: Record<string, unknown> }[];
+  readonly requests: { toolCallId: string; options: string[]; meta: unknown }[];
+  readonly logPath: string;
+  waitFor(predicate: () => boolean, what: string): Promise<void>;
+}
+
+async function run(
+  args: readonly string[],
+  body: (cx: Cx, harness: Harness) => Promise<void>,
+  options: { readonly answer?: (optionIds: string[]) => string | "wait" } = {},
+): Promise<Harness> {
+  const logPath = `${makeTempDir()}/log.jsonl`;
+  const handle = spawnFakeAgentStream({ scenario: "paseo", logPath, args: ["--paseo-delay", "20", ...args] });
+  const events: string[] = [];
+  const notifications: Harness["notifications"] = [];
+  const requests: Harness["requests"] = [];
+  const harness: Harness = {
+    events,
+    notifications,
+    requests,
+    logPath,
+    async waitFor(predicate, what) {
+      const until = Date.now() + 5000;
+      while (!predicate()) {
+        if (Date.now() > until) throw new Error(`timed out waiting for ${what}; saw ${JSON.stringify(events)}`);
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+    },
+  };
+  const parse = (params: unknown) => params as Record<string, unknown>;
+  let app = client()
+    .onNotification("session/update", (ctx) => {
+      events.push(`update:${ctx.params.update.sessionUpdate}`);
+    })
+    .onRequest("session/request_permission", async (ctx) => {
+      const toolCallId = ctx.params.toolCall.toolCallId;
+      const optionIds = ctx.params.options.map((option) => option.optionId);
+      requests.push({ toolCallId, options: optionIds, meta: ctx.params._meta });
+      events.push(`request:${toolCallId}`);
+      ctx.signal.addEventListener("abort", () => events.push(`cancel_request:${toolCallId}`), { once: true });
+      const choice = options.answer?.(optionIds) ?? "allow-once";
+      if (choice === "wait") {
+        await new Promise<void>((resolve) => ctx.signal.addEventListener("abort", () => resolve(), { once: true }));
+        throw RequestError.requestCancelled();
+      }
+      return { outcome: { outcome: "selected", optionId: choice } };
+    });
+  for (const method of ["_paseo/turn", "_paseo/permission_resolved", "_paseo/connection", "_paseo/timeline_reset", "_paseo/workspaces_changed"]) {
+    app = app.onNotification(method, parse, (ctx: { params: Record<string, unknown> }) => {
+      notifications.push({ method, params: ctx.params });
+      const p = ctx.params;
+      if (method === "_paseo/turn") events.push(`turn:${String(p["state"])}:${String(p["origin"])}`);
+      else if (method === "_paseo/permission_resolved") events.push(`resolved:${String(p["optionId"])}`);
+      else if (method === "_paseo/connection") events.push(`connection:${String(p["state"])}`);
+      else if (method === "_paseo/timeline_reset") events.push(`reset:${String(p["reason"])}`);
+      else events.push("workspaces_changed");
+    });
+  }
+  try {
+    await app.connectWith(handle.stream, async (cx) => {
+      await body(cx as unknown as Cx, harness);
+    });
+  } finally {
+    handle.stop();
+  }
+  return harness;
+}
+
+const initialize = (cx: Cx) => cx.request<{ agentCapabilities: { _meta?: unknown } }>("initialize", { protocolVersion: 1 });
+const newSession = (cx: Cx) => cx.request<{ sessionId: string; configOptions?: any[]; _meta?: unknown }>("session/new", { cwd: tmpdir(), mcpServers: [] });
+const prompt = (cx: Cx, sessionId: string, text: string) => cx.request<{ stopReason: string }>("session/prompt", { sessionId, prompt: [{ type: "text", text }] });
+const index = (events: string[], event: string) => events.indexOf(event);
+
+describe("paseo scenario: initialize and sessions", () => {
+  test("initialize carries the extensions and a connected daemon, and parses in acp-model", async () => {
+    await run([], async (cx) => {
+      const response = await initialize(cx);
+      const meta = parsePaseoAgentMeta(response.agentCapabilities._meta);
+      expect(meta?.extensions).toEqual(["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"]);
+      expect(meta?.daemon).toMatchObject({ state: "connected", target: "127.0.0.1:6767", remote: false, startCommand: "systemctl --user start paseo.service" });
+    });
+  });
+
+  test("a stopped daemon answers every session request with daemon_unreachable until --paseo-up-after have failed", async () => {
+    await run(["--paseo-daemon", "down", "--paseo-up-after", "1"], async (cx) => {
+      const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
+      expect(meta?.daemon).toMatchObject({ state: "unreachable", target: "127.0.0.1:6767", startCommand: "systemctl --user start paseo.service" });
+      const error = (await rejectionOf(newSession(cx))) as RequestError;
+      expect(error.code).toBe(-32603);
+      expect(error.message).toBe("Paseo is not running (127.0.0.1:6767); start it with: `systemctl --user start paseo.service`");
+      expect(error.data).toEqual({ paseo: { error: "daemon_unreachable", target: "127.0.0.1:6767" } });
+      const session = await newSession(cx);
+      expect(session.sessionId).toBeTruthy();
+    });
+  });
+
+  test("--paseo-no-start-command leaves the command out of the metadata and the message", async () => {
+    await run(["--paseo-daemon", "down", "--paseo-no-start-command"], async (cx) => {
+      const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
+      expect(meta?.daemon?.startCommand).toBeNull();
+      const error = (await rejectionOf(newSession(cx))) as RequestError;
+      expect(error.message).toBe("Paseo is not running (127.0.0.1:6767)");
+      // Without --paseo-up-after the daemon stays down.
+      await rejectionOf(newSession(cx));
+    });
+  });
+
+  test("session responses carry the runtime and Paseo metadata", async () => {
+    await run(["--paseo-runtime", "claude:Claude:claude-opus-5-5"], async (cx) => {
+      const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
+      const session = await newSession(cx);
+      const parsed = parsePaseoSessionMeta(session._meta, meta?.extensions ?? []);
+      expect(parsed).toMatchObject({ agentId: session.sessionId, provider: "claude", status: "new", host: "127.0.0.1:6767" });
+      expect(parsed?.runtime).toMatchObject({ provider: "claude", label: "Claude", model: "claude-opus-5-5" });
+    });
+  });
+
+  test("session/list honours the provider filter, records it and the cwd, and session/load replays the history", async () => {
+    const h = await run(["--paseo-runtime", "fake:Fake"], async (cx) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "hello");
+      const own = await cx.request<{ sessions: unknown[] }>("session/list", { cwd: tmpdir(), _meta: { paseo: { provider: "fake" } } });
+      const other = await cx.request<{ sessions: unknown[] }>("session/list", { cwd: tmpdir(), _meta: { paseo: { provider: "fake2" } } });
+      expect(own.sessions).toHaveLength(1);
+      expect(other.sessions).toHaveLength(0);
+      const unfiltered = await cx.request<{ sessions: unknown[] }>("session/list", { cwd: tmpdir() });
+      expect(unfiltered.sessions).toHaveLength(1);
+      await cx.request("session/load", { sessionId: session.sessionId, cwd: tmpdir(), mcpServers: [] });
+    });
+    const lists = readLog(h.logPath).filter((entry) => entry.method === "session/list").map((entry) => entry.params as { cwd: string; _meta?: { paseo?: { provider?: string } } });
+    expect(lists.map((entry) => entry._meta?.paseo?.provider)).toEqual(["fake", "fake2", undefined]);
+    expect(lists[0]?.cwd).toBe(tmpdir());
+    expect(readLog(h.logPath).filter((entry) => entry.method === "session/load/response")).toHaveLength(1);
+  });
+
+  test("a plain prompt is one own turn: started, text, completed, all origin self", async () => {
+    const h = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      expect((await prompt(cx, session.sessionId, "hello")).stopReason).toBe("end_turn");
+      await harness.waitFor(() => harness.events.includes("turn:completed:self"), "the end of the own turn");
+    });
+    expect(h.events).toEqual(["turn:started:self", "update:agent_message_chunk", "turn:completed:self"]);
+  });
+});
+
+describe("paseo scenario: foreign turns", () => {
+  test("foreign: started, user message, agent text, a tool call, completed, all origin other, after the prompt was answered", async () => {
+    const h = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "foreign");
+      await harness.waitFor(() => harness.events.includes("turn:completed:other"), "the foreign turn's end");
+    });
+    const events = h.events;
+    expect(index(events, "turn:completed:self")).toBe(-1);
+    expect(events.slice(events.indexOf("turn:started:other"))).toEqual([
+      "turn:started:other",
+      "update:user_message_chunk",
+      "update:agent_message_chunk",
+      "update:tool_call",
+      "update:tool_call_update",
+      "update:agent_message_chunk",
+      "turn:completed:other",
+    ]);
+    for (const note of h.notifications.filter((entry) => entry.method === "_paseo/turn")) {
+      const parsed = parsePaseoNotification("_paseo/turn", note.params, ["turn"]);
+      expect(parsed).toMatchObject({ kind: "turn", origin: "other" });
+    }
+  });
+
+  test("a prompt during a foreign turn is refused with turn_running; session/cancel ends it cancelled", async () => {
+    const h = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "foreign-hold");
+      await harness.waitFor(() => harness.events.includes("update:tool_call"), "the held foreign turn");
+      const error = (await rejectionOf(prompt(cx, session.sessionId, "again"))) as RequestError;
+      expect(error.data).toEqual({ paseo: { error: "turn_running", target: "127.0.0.1:6767" } });
+      expect(error.message).toBe("A turn started on another Paseo client is running; wait for it to end");
+      expect(harness.events.includes("turn:cancelled:other")).toBe(false);
+      await (cx as unknown as { notify(method: string, params: unknown): Promise<void> }).notify("session/cancel", { sessionId: session.sessionId });
+      await harness.waitFor(() => harness.events.includes("turn:cancelled:other"), "the cancelled foreign turn");
+      // The turn is over, so a prompt is accepted again.
+      expect((await prompt(cx, session.sessionId, "again")).stopReason).toBe("end_turn");
+    });
+    expect(readLog(h.logPath).filter((entry) => entry.method === "session/cancel")).toHaveLength(1);
+    const cancelled = h.notifications.find((entry) => entry.params["state"] === "cancelled");
+    expect(cancelled?.params["reason"]).toBe("Interrupted");
+  });
+
+  test("foreign-elsewhere: turn completed, then permission_resolved, then $/cancel_request", async () => {
+    const h = await run(
+      [],
+      async (cx, harness) => {
+        await initialize(cx);
+        const session = await newSession(cx);
+        await prompt(cx, session.sessionId, "foreign-elsewhere");
+        await harness.waitFor(() => harness.events.includes("cancel_request:" + harness.requests[0]?.toolCallId), "the withdrawal");
+      },
+      { answer: () => "wait" },
+    );
+    const tail = h.events.slice(h.events.findIndex((event) => event.startsWith("request:")));
+    expect(tail.map((event) => event.replace(/:.*$/, "") + (event.startsWith("turn") ? ":" + event.split(":")[1] : ""))).toEqual(["request", "turn:completed", "resolved", "cancel_request"]);
+    expect(h.requests[0]?.options).toEqual(["allow-once", "allow-always", "reject-once"]);
+    const resolved = h.notifications.find((entry) => entry.method === "_paseo/permission_resolved");
+    expect(parsePaseoNotification("_paseo/permission_resolved", resolved?.params, ["permission_resolved"])).toMatchObject({ optionId: "reject-once", behavior: "deny" });
+    expect((h.requests[0]?.meta as { paseo: { permissionId: string } }).paseo.permissionId).toBe(resolved?.params["permissionId"] as string);
+  });
+
+  test("foreign-ask leaves the request for the client; the answer is logged and the turn then completes", async () => {
+    const h = await run(
+      [],
+      async (cx, harness) => {
+        await initialize(cx);
+        const session = await newSession(cx);
+        await prompt(cx, session.sessionId, "foreign-ask");
+        await harness.waitFor(() => harness.events.includes("turn:completed:other"), "the end after the answer");
+      },
+      { answer: () => "reject-once" },
+    );
+    expect(index(h.events, "request:" + h.requests[0]?.toolCallId)).toBeLessThan(index(h.events, "turn:completed:other"));
+    expect(h.events.some((event) => event.startsWith("resolved:"))).toBe(false);
+    const answer = readLog(h.logPath).find((entry) => entry.method === "session/request_permission/response");
+    expect(answer?.params).toEqual({ outcome: { outcome: "selected", optionId: "reject-once" } });
+  });
+
+  test("foreign-race: the resolution arrives after the client answered, naming the other option", async () => {
+    const h = await run(
+      [],
+      async (cx, harness) => {
+        await initialize(cx);
+        const session = await newSession(cx);
+        await prompt(cx, session.sessionId, "foreign-race");
+        await harness.waitFor(() => harness.events.includes("turn:completed:other"), "the end of the raced turn");
+      },
+      { answer: () => "allow-once" },
+    );
+    const request = h.events.findIndex((event) => event.startsWith("request:"));
+    expect(h.events.slice(request).filter((event) => event.startsWith("resolved:") || event.startsWith("turn:"))).toEqual(["resolved:reject-once", "turn:completed:other"]);
+    expect(h.events.some((event) => event.startsWith("cancel_request"))).toBe(false);
+  });
+
+  test("a foreign turn is in the session's history, so session/load replays it", async () => {
+    const h = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "foreign");
+      await harness.waitFor(() => harness.events.includes("turn:completed:other"), "the foreign turn's end");
+      const before = harness.events.length;
+      await cx.request("session/load", { sessionId: session.sessionId, cwd: tmpdir(), mcpServers: [] });
+      await harness.waitFor(() => harness.events.length > before, "the replay");
+      const replayed = harness.events.slice(before).filter((event) => event.startsWith("update:"));
+      expect(replayed).toContain("update:tool_call");
+    });
+    const loaded = readLog(h.logPath).find((entry) => entry.method === "session/load/response");
+    expect((loaded?.params as { updates: number }).updates).toBeGreaterThan(5);
+  });
+
+  test("--paseo-on-open plays a foreign turn after the session opens, with no prompt", async () => {
+    await run(["--paseo-on-open", "foreign"], async (cx, harness) => {
+      await initialize(cx);
+      await newSession(cx);
+      await harness.waitFor(() => harness.events.includes("turn:completed:other"), "the turn after opening");
+      expect(harness.events.includes("turn:started:self")).toBe(false);
+    });
+  });
+});
+
+describe("paseo scenario: own-turn words, cut, reset, orphan", () => {
+  test("hold runs until session/cancel, then ends cancelled", async () => {
+    const h = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      const pending = prompt(cx, session.sessionId, "hold");
+      await harness.waitFor(() => harness.events.includes("turn:started:self"), "the held turn");
+      await (cx as unknown as { notify(method: string, params: unknown): Promise<void> }).notify("session/cancel", { sessionId: session.sessionId });
+      expect((await pending).stopReason).toBe("cancelled");
+    });
+    expect(h.events).toContain("turn:cancelled:self");
+  });
+
+  test("cut: connection reconnecting, then connected after --paseo-cut", async () => {
+    const h = await run(["--paseo-cut", "50"], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "cut");
+      await harness.waitFor(() => harness.events.includes("turn:completed:self"), "the end of the cut turn");
+    });
+    const connection = h.events.filter((event) => event.startsWith("connection:"));
+    expect(connection).toEqual(["connection:reconnecting", "connection:connected"]);
+    expect(h.events.indexOf("connection:connected")).toBeLessThan(h.events.indexOf("turn:completed:self"));
+    expect(parsePaseoNotification("_paseo/connection", h.notifications.find((entry) => entry.method === "_paseo/connection")?.params, ["connection"])).toMatchObject({ state: "reconnecting" });
+  });
+
+  test("reset and reset-unreadable send _paseo/timeline_reset while idle", async () => {
+    for (const [word, reason] of [["reset", "stale_cursor"], ["reset-unreadable", "unreadable"]] as const) {
+      const h = await run([], async (cx, harness) => {
+        await initialize(cx);
+        const session = await newSession(cx);
+        await prompt(cx, session.sessionId, word);
+        await harness.waitFor(() => harness.events.some((event) => event.startsWith("reset:")), "the reset");
+      });
+      const note = h.notifications.find((entry) => entry.method === "_paseo/timeline_reset");
+      const parsed = parsePaseoNotification("_paseo/timeline_reset", note?.params, ["timeline_reset"]);
+      expect(parsed).toMatchObject({ kind: "timeline_reset", reason });
+      if (reason === "unreadable") expect(parsed && "message" in parsed ? parsed.message : null).toContain("Fake session");
+    }
+  });
+
+  test("orphan opens a permission outside any turn and withdraws it; orphan-ask leaves it open", async () => {
+    const withdrawn = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "orphan");
+      await harness.waitFor(() => harness.events.some((event) => event.startsWith("cancel_request")), "the withdrawal");
+    }, { answer: () => "wait" });
+    expect(withdrawn.events.filter((event) => event.startsWith("turn:"))).toEqual([]);
+    expect(index(withdrawn.events, "request:orphan-tool")).toBeLessThan(index(withdrawn.events, "cancel_request:orphan-tool"));
+
+    const asked = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await prompt(cx, session.sessionId, "orphan-ask");
+      await harness.waitFor(() => readLog(harness.logPath).some((entry) => entry.method === "session/request_permission/response"), "the answer to the orphan request");
+    });
+    expect(asked.events.some((event) => event.startsWith("cancel_request"))).toBe(false);
+  });
+});
+
+describe("paseo scenario: workspaces and import", () => {
+  test("--paseo-remote: daemon.remote, workspaces listed, a Workspace option with no value, set by session/set_config_option", async () => {
+    await run(["--paseo-remote"], async (cx) => {
+      const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
+      expect(meta?.daemon?.remote).toBe(true);
+      const listed = await cx.request<{ workspaces: { id: string; name: string; path: string }[] }>("_paseo/workspaces/list", {});
+      expect(listed.workspaces.map((entry) => [entry.name, entry.path])).toEqual([["app", "/srv/app"], ["lib", "/srv/lib"]]);
+      const session = await newSession(cx);
+      const option = session.configOptions?.find((entry) => entry.id === "workspace");
+      expect(option?.name).toBe("Workspace");
+      expect(option?.currentValue).toBe("");
+      const set = await cx.request<{ configOptions: { id: string; currentValue: string }[] }>("session/set_config_option", { sessionId: session.sessionId, configId: "workspace", value: "ws-app" });
+      expect(set.configOptions.find((entry) => entry.id === "workspace")?.currentValue).toBe("ws-app");
+      const rejected = (await rejectionOf(cx.request("session/set_config_option", { sessionId: session.sessionId, configId: "workspace", value: "nope" }))) as RequestError;
+      expect(rejected.code).toBe(-32602);
+    });
+  });
+
+  test("--paseo-workspace gives the option a value; a local target offers the launch directory", async () => {
+    await run(["--paseo-remote", "--paseo-workspace", "app"], async (cx) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      expect(session.configOptions?.find((entry) => entry.id === "workspace")?.currentValue).toBe("new:/srv/app");
+    });
+    await run([], async (cx) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      const option = session.configOptions?.find((entry) => entry.id === "workspace");
+      expect(option?.currentValue).toBe("new");
+      expect(option?.options[0].name).toBe(`New workspace in ${tmpdir()}`);
+      const listed = await cx.request<{ workspaces: unknown[] }>("_paseo/workspaces/list", {});
+      expect(listed.workspaces).toHaveLength(2);
+    });
+  });
+
+  test("--paseo-workspaces-changed sends _paseo/workspaces_changed once, after a list", async () => {
+    await run(["--paseo-workspaces-changed"], async (cx, harness) => {
+      await initialize(cx);
+      await cx.request("_paseo/workspaces/list", {});
+      await harness.waitFor(() => harness.events.includes("workspaces_changed"), "the change");
+    }).then((h) => {
+      expect(h.notifications[0]?.params).toEqual({ kind: "upsert", workspace: { id: "ws-docs", name: "docs", path: "/srv/docs" } });
+    });
+  });
+
+  test("_paseo/import is recorded and returns a session whose load replays a history; it can fail with session_open", async () => {
+    const h = await run([], async (cx, harness) => {
+      await initialize(cx);
+      const result = await cx.request<{ sessionId: string; check: { state: string } }>("_paseo/import", { provider: "fake", sessionId: "direct-1", cwd: "/work" });
+      expect(result.check.state).toBe("not_open");
+      const before = harness.events.length;
+      await cx.request("session/load", { sessionId: result.sessionId, cwd: "/work", mcpServers: [] });
+      await harness.waitFor(() => harness.events.length > before, "the imported history");
+    });
+    expect(readLog(h.logPath).find((entry) => entry.method === "_paseo/import")?.params).toEqual({ provider: "fake", sessionId: "direct-1", cwd: "/work" });
+
+    await run(["--paseo-import-fail"], async (cx) => {
+      await initialize(cx);
+      const error = (await rejectionOf(cx.request("_paseo/import", { provider: "claude", sessionId: "direct-1", cwd: "/work" }))) as RequestError;
+      expect(error.data).toEqual({ paseo: { error: "session_open", target: "127.0.0.1:6767" } });
+      expect(error.message).toBe("Session direct-1 is open in claude (pid 4242, cwd /work); stop it there first");
+    });
+  });
+
+  test("an extensions list without import leaves _paseo/import method-not-found", async () => {
+    await run(["--paseo-extensions", "turn,runtime"], async (cx) => {
+      const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
+      expect(meta?.extensions).toEqual(["turn", "runtime"]);
+      const error = (await rejectionOf(cx.request("_paseo/import", { provider: "fake", sessionId: "x", cwd: "/w" }))) as RequestError;
+      expect(error.code).toBe(-32601);
+    });
+  });
+
+  test("an unknown session answers session_not_found", async () => {
+    await run([], async (cx) => {
+      await initialize(cx);
+      const error = (await rejectionOf(cx.request("session/load", { sessionId: "nope", cwd: tmpdir(), mcpServers: [] }))) as RequestError;
+      expect((error.data as { paseo: { error: string } }).paseo.error).toBe("session_not_found");
+    });
+  });
+});

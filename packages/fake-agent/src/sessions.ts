@@ -25,6 +25,8 @@ export interface StoredSession {
   /** One array of replayed `session/update` payloads per prompt turn. */
   readonly turns: SessionUpdate[][];
   readonly generated?: GeneratedHistory;
+  /** The Paseo provider the session belongs to (`paseo` scenario; a fixture may set `provider`). */
+  provider?: string;
 }
 
 // -- Fixture format -----------------------------------------------------------------------------
@@ -140,6 +142,7 @@ export function parseSessionsFixture(path: string, text: string): StoredSession[
     const cwd = requiredString(path, where, entry, "cwd");
     const title = optionalString(path, where, entry, "title");
     const updatedAt = optionalString(path, where, entry, "updatedAt");
+    const provider = optionalString(path, where, entry, "provider");
     if (updatedAt !== undefined && Number.isNaN(Date.parse(updatedAt))) {
       throw new FixtureError(path, `${where}.updatedAt`, "must be an ISO 8601 timestamp");
     }
@@ -150,6 +153,7 @@ export function parseSessionsFixture(path: string, text: string): StoredSession[
       cwd,
       ...(title === undefined ? {} : { title }),
       ...(updatedAt === undefined ? {} : { updatedAt }),
+      ...(provider === undefined ? {} : { provider }),
       turns: turns.map((turn: unknown, turnIndex) =>
         turnUpdates(path, `${where}.turns[${turnIndex}]`, sessionId, turnIndex, turn),
       ),
@@ -215,7 +219,12 @@ export class SessionStore {
    * first (sessions without one last, in insertion order), `pageSize` at a time
    * (everything in one page when absent). The cursor is opaque to clients.
    */
-  list(cwd: string | null | undefined, cursor: string | null | undefined, pageSize: number | undefined): SessionPage {
+  list(
+    cwd: string | null | undefined,
+    cursor: string | null | undefined,
+    pageSize: number | undefined,
+    filter?: (session: StoredSession) => boolean,
+  ): SessionPage {
     let offset = 0;
     if (cursor !== undefined && cursor !== null) {
       const digits = cursor.startsWith(CURSOR_PREFIX) ? cursor.slice(CURSOR_PREFIX.length) : "";
@@ -226,6 +235,7 @@ export class SessionStore {
       session.updatedAt === undefined ? Number.NEGATIVE_INFINITY : Date.parse(session.updatedAt);
     const matching = [...this.sessions.values()]
       .filter((session) => cwd === undefined || cwd === null || session.cwd === cwd)
+      .filter((session) => filter === undefined || filter(session))
       .map((session, order) => ({ session, order }))
       .sort((a, b) => {
         const byTime = time(b.session) - time(a.session);

@@ -23,6 +23,7 @@ import { longSessionPlainScenario, longSessionScenario } from "./long-session.ts
 import { markdownGalleryScenario } from "./markdown-gallery.ts";
 import { permissionConcurrentScenario } from "./permission-concurrent.ts";
 import { permissionDiffScenario } from "./permission-diff.ts";
+import { createPaseoScenario, paseoScenario, type PaseoOptions } from "./paseo.ts";
 import { permissionWithdrawScenario } from "./permission-withdraw.ts";
 import { planRunningScenario } from "./plan-running.ts";
 import { promptErrorScenario } from "./prompt-error.ts";
@@ -74,9 +75,10 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   [taskMessagesScenario.name]: taskMessagesScenario,
   [auggie1Scenario.name]: auggie1Scenario,
   [auggie1NoauthScenario.name]: auggie1NoauthScenario,
+  [paseoScenario.name]: paseoScenario,
 };
 
-export function resolveScenario(name: string, flags: { readonly offerModels?: boolean; readonly resumeOnly?: boolean } = {}): Scenario {
+export function resolveScenario(name: string, flags: { readonly offerModels?: boolean; readonly resumeOnly?: boolean; readonly paseo?: PaseoOptions } = {}): Scenario {
   if (flags.offerModels || flags.resumeOnly) {
     if (name !== auggie1NoauthScenario.name) {
       throw new Error(`${flags.offerModels ? "--offer-models" : "--resume-only"} needs --scenario ${auggie1NoauthScenario.name}`);
@@ -84,6 +86,7 @@ export function resolveScenario(name: string, flags: { readonly offerModels?: bo
     if (flags.resumeOnly) return flags.offerModels ? auggie1NoauthOfferingResumeOnlyScenario : auggie1NoauthResumeOnlyScenario;
     return auggie1NoauthOfferingScenario;
   }
+  if (name === paseoScenario.name && flags.paseo) return createPaseoScenario(flags.paseo);
   const scenario = SCENARIOS[name];
   if (!scenario) {
     const known = Object.keys(SCENARIOS).join(", ");
