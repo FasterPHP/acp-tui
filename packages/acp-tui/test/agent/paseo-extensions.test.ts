@@ -1,7 +1,7 @@
 // Group 1 probe of phase-2c-acp-tui-paseo: acp-tui's real connection (createConnection) receives the
 // bridge's `_paseo/*` notifications in order, interleaved with `session/update`, with the method
 // string as sent, and can call `_paseo/import` as an extension method.
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { launchAgent } from "../../src/agent/launch.ts";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { AgentConnection, OrderedQueue, createConnection, initializeAgent, createNewSession, type AcpClient } from "../../src/agent/connection.ts";
@@ -156,3 +156,36 @@ test("a message the SDK refuses to parse does not hold up the ones behind it for
   await until(() => events.length >= 3);
   expect(events).toEqual(["a", "b", "c"]);
 }, 15000);
+
+describe("a response never overtakes the messages before it", () => {
+  const cases = [
+    { name: "session/prompt", call: (conn: AgentConnection) => conn.prompt({ sessionId: "s1", prompt: [{ type: "text", text: "go" }] }), result: { stopReason: "end_turn" } },
+    { name: "session/load", call: (conn: AgentConnection) => conn.loadSession({ sessionId: "s1", cwd: "/tmp", mcpServers: [] }), result: {} },
+  ];
+  for (const { name, call, result } of cases) {
+    test(`${name}: an update, an unparseable update, an update, then the answer, in one write`, async () => {
+      const seen: string[] = [];
+      const toClient = new TransformStream<Uint8Array, Uint8Array>();
+      const toAgent = new TransformStream<Uint8Array, Uint8Array>();
+      const client: AcpClient = {
+        requestPermission: async () => {
+          throw new Error("not expected");
+        },
+        sessionUpdate: async (params) => {
+          const update = params.update;
+          seen.push(update.sessionUpdate === "agent_message_chunk" && update.content.type === "text" ? update.content.text : update.sessionUpdate);
+        },
+        extNotification: async (method) => {
+          seen.push(method);
+        },
+      };
+      const conn = new AgentConnection(() => client, ndJsonStream(toAgent.writable, toClient.readable));
+      const sent = toAgent.readable.getReader();
+      const answered = call(conn).then(() => [...seen]); // what the caller can see the moment its promise resolves
+      const request = JSON.parse(new TextDecoder().decode((await sent.read()).value));
+      const burst = [update("a"), line({ method: "session/update", params: { nonsense: true } }), update("b"), ext("_paseo/turn", { state: "completed" }), line({ id: request.id, result })];
+      await toClient.writable.getWriter().write(new TextEncoder().encode(burst.join("\n") + "\n"));
+      expect(await answered).toEqual(["a", "b", "_paseo/turn"]);
+    }, 15000);
+  }
+});

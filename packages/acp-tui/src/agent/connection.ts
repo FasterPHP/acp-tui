@@ -35,6 +35,7 @@ import {
   type SetSessionConfigOptionResponse,
   type SetSessionModeRequest,
   type SetSessionModeResponse,
+  type SendRequestOptions,
 } from "@agentclientprotocol/sdk";
 import { sanitise } from "acp-model";
 import { agentErrorText } from "./errors.ts";
@@ -160,6 +161,7 @@ export class OrderedQueue {
   private readonly byRequest = new Map<string, number>();
   private readonly cancelAfter = new Map<string, number>();
   private readonly after: { after: number; work: () => void }[] = [];
+  private readonly drainWaiters: { upTo: number; resolve: () => void }[] = [];
 
   constructor(private readonly handled: (method: string) => boolean) {}
 
@@ -190,6 +192,16 @@ export class OrderedQueue {
     const slot = this.byRequest.get(key);
     this.byRequest.delete(key);
     return slot;
+  }
+
+  /** Resolves once every message stamped so far has run (or been given up on as a gap). */
+  drained(): Promise<void> {
+    const upTo = this.nextStamp - 1;
+    if (upTo < this.nextRun) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      this.drainWaiters.push({ upTo, resolve });
+      this.pump();
+    });
   }
 
   /** Queues `work` in `slot` (none: not stamped, run at once); resolves with its result. */
@@ -254,6 +266,11 @@ export class OrderedQueue {
             this.after.splice(due, 1)[0]!.work();
             continue;
           }
+          const waiting = this.drainWaiters.findIndex((entry) => entry.upTo < this.nextRun);
+          if (waiting >= 0) {
+            this.drainWaiters.splice(waiting, 1)[0]!.resolve();
+            continue;
+          }
           const run = this.slots.get(this.nextRun);
           if (run) {
             this.slots.delete(this.nextRun);
@@ -276,7 +293,7 @@ export class OrderedQueue {
    *  belongs to a message the SDK refused to parse (an update variant it does not know) and is
    *  skipped. Nothing waits on a clock, so a gap costs one task, not a delay. */
   private watchGap(): void {
-    if (this.gapCheck || (this.slots.size === 0 && this.after.length === 0)) return;
+    if (this.gapCheck || (this.slots.size === 0 && this.after.length === 0 && this.drainWaiters.length === 0)) return;
     const waitingFor = this.nextRun;
     this.gapCheck = setImmediate(() => {
       this.gapCheck = undefined;
@@ -324,6 +341,7 @@ export interface AcpClient extends Omit<Client, "requestPermission"> {
  */
 export class AgentConnection {
   private readonly connection: ClientConnection;
+  private readonly queue: OrderedQueue;
   /** The start-up watch (silence timer and stdout watch); none for a connection made without one. */
   readonly watch: StartupWatch | undefined;
 
@@ -348,7 +366,7 @@ export class AgentConnection {
     if (implementation.extNotification) for (const method of PASEO_NOTIFICATION_METHODS) notificationMethods.add(method);
     const requestMethods = new Set<string>(["session/request_permission"]);
     if (implementation.createElicitation) requestMethods.add("elicitation/create");
-    const queue = new OrderedQueue((method) => notificationMethods.has(method) || requestMethods.has(method));
+    const queue = (this.queue = new OrderedQueue((method) => notificationMethods.has(method) || requestMethods.has(method)));
     const orderedSignal = (signal: AbortSignal, requestId: unknown): AbortSignal => {
       const ordered = new AbortController();
       const abort = () => queue.afterCancel(requestId, () => ordered.abort(signal.reason));
@@ -392,30 +410,43 @@ export class AgentConnection {
     this.connection = app.connect({ writable: stream.writable, readable: stampMessages(stream.readable, queue) });
   }
 
+  /** A request to the agent. Its answer is read from the wire the moment it arrives, ahead of the
+   *  queue, so the caller is only told once every message that came before it has been handled. */
+  private async send(method: string, params: unknown, options?: SendRequestOptions): Promise<any> {
+    try {
+      const answer = await this.connection.agent.request(method, params as never, options);
+      await this.queue.drained();
+      return answer;
+    } catch (error) {
+      await this.queue.drained();
+      throw error;
+    }
+  }
+
   /** An extension method (`_paseo/import`, ...): the agent's answer, or a rejection with its error. */
   extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
     return this.connection.agent.request<Record<string, unknown>>(method, params);
   }
 
   initialize(params: InitializeRequest): Promise<InitializeResponse> {
-    return this.connection.agent.request("initialize", params);
+    return this.send("initialize", params);
   }
   newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
-    return this.connection.agent.request("session/new", params);
+    return this.send("session/new", params);
   }
   loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
-    return this.connection.agent.request("session/load", params) as Promise<LoadSessionResponse>;
+    return this.send("session/load", params) as Promise<LoadSessionResponse>;
   }
   resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
-    return this.connection.agent.request("session/resume", params);
+    return this.send("session/resume", params);
   }
   /** With `signal`, aborting it sends `$/cancel_request` for the request (cooperative: the agent
    *  may still answer, and the answer is then the caller's to ignore). */
   listSessions(params: ListSessionsRequest, signal?: AbortSignal): Promise<ListSessionsResponse> {
-    return this.connection.agent.request("session/list", params, signal ? { cancellationSignal: signal } : undefined);
+    return this.send("session/list", params, signal ? { cancellationSignal: signal } : undefined);
   }
   setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse> {
-    return this.connection.agent.request("session/set_mode", params) as Promise<SetSessionModeResponse>;
+    return this.send("session/set_mode", params) as Promise<SetSessionModeResponse>;
   }
   /**
    * `session/set_model`, the older unstable model selection. `@agentclientprotocol/sdk` 1.5.0 no
@@ -424,13 +455,13 @@ export class AgentConnection {
    * success; an error rejects. A compatibility fallback (technical design 5.5, Models).
    */
   setSessionModel(params: { readonly sessionId: string; readonly modelId: string }): Promise<void> {
-    return this.connection.agent.request("session/set_model", params).then(() => undefined);
+    return this.send("session/set_model", params).then(() => undefined);
   }
   setSessionConfigOption(params: SetSessionConfigOptionRequest): Promise<SetSessionConfigOptionResponse> {
-    return this.connection.agent.request("session/set_config_option", params);
+    return this.send("session/set_config_option", params);
   }
   prompt(params: PromptRequest): Promise<PromptResponse> {
-    return this.connection.agent.request("session/prompt", params);
+    return this.send("session/prompt", params);
   }
   cancel(params: CancelNotification): Promise<void> {
     return this.connection.agent.notify("session/cancel", params);
