@@ -4,7 +4,7 @@
 import { expect, test } from "bun:test";
 import { launchAgent } from "../../src/agent/launch.ts";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
-import { AgentConnection, createConnection, initializeAgent, createNewSession, type AcpClient } from "../../src/agent/connection.ts";
+import { AgentConnection, OrderedQueue, createConnection, initializeAgent, createNewSession, type AcpClient } from "../../src/agent/connection.ts";
 
 const command = [process.execPath, new URL("./paseo-extension-agent.ts", import.meta.url).pathname];
 
@@ -96,4 +96,63 @@ test("a burst in one write keeps wire order: updates, _paseo notifications, a re
   await writer.write(new TextEncoder().encode(burst.join("\n") + "\n"));
   await until(() => events.length >= 8);
   expect(events).toEqual(["update:a", "_paseo/turn", "request", "update:b", "_paseo/permission_resolved", "abort", "update:c", "_paseo/turn"]);
+}, 15000);
+
+test("a handler entered late or out of order still runs its work in wire order", async () => {
+  const queue = new OrderedQueue(() => true);
+  const ran: string[] = [];
+  const message = (method: string, id?: number) => (id === undefined ? { method } : { method, id });
+  // Wire order: update, turn, request 5, update, then the cancellation of request 5, then a last update.
+  for (const m of [message("session/update"), message("_paseo/turn"), message("session/request_permission", 5), message("session/update")]) queue.stamp(m);
+  queue.stamp({ method: "$/cancel_request", params: { requestId: 5 } });
+  queue.stamp(message("session/update"));
+  const update1 = queue.claim("session/update");
+  const update2 = queue.claim("session/update");
+  const update3 = queue.claim("session/update");
+  const turn = queue.claim("_paseo/turn");
+  const request = queue.claimRequest(5);
+  // Entered in the worst order, the first one slow (a late handler in the SDK's walk): the cancellation's
+  // abort arrives the moment the cancel is read, before most of them.
+  queue.afterCancel(5, () => ran.push("abort"));
+  const done = [
+    queue.push(update3, () => void ran.push("update3")),
+    queue.push(update2, async () => {
+      await Bun.sleep(5);
+      ran.push("update2");
+    }),
+    queue.start(request, async () => void ran.push("request")),
+  ];
+  const turns = async (count: number) => {
+    for (let turn = 0; turn < count; turn++) await undefined;
+  };
+  await turns(200); // the SDK's walk is promise callbacks only: late means some turns, within one task
+  expect(ran).toEqual([]); // nothing may run before slots 0 and 1 are filled
+  done.push(queue.push(turn, () => void ran.push("turn")));
+  await turns(200);
+  expect(ran).toEqual([]);
+  done.push(queue.push(update1, () => void ran.push("update1")));
+  await Promise.all(done);
+  await until(() => ran.length === 6);
+  expect(ran).toEqual(["update1", "turn", "request", "update2", "abort", "update3"]);
+});
+
+test("a message the SDK refuses to parse does not hold up the ones behind it for long", async () => {
+  const events: string[] = [];
+  const toClient = new TransformStream<Uint8Array, Uint8Array>();
+  const toAgent = new TransformStream<Uint8Array, Uint8Array>();
+  const client: AcpClient = {
+    requestPermission: async () => {
+      throw new Error("not expected");
+    },
+    sessionUpdate: async (params) => {
+      const update = params.update;
+      events.push(update.sessionUpdate === "agent_message_chunk" && update.content.type === "text" ? update.content.text : update.sessionUpdate);
+    },
+  };
+  new AgentConnection(() => client, ndJsonStream(toAgent.writable, toClient.readable));
+  const writer = toClient.writable.getWriter();
+  const burst = [update("a"), line({ method: "session/update", params: { nonsense: true } }), update("b"), update("c")];
+  await writer.write(new TextEncoder().encode(burst.join("\n") + "\n"));
+  await until(() => events.length >= 3);
+  expect(events).toEqual(["a", "b", "c"]);
 }, 15000);
