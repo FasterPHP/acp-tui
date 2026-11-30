@@ -249,4 +249,18 @@ describe("deriveSessionView behind a Paseo bridge (tui-paseo \"Harness and model
   test("without the runtime extension the runtime is ignored", () => {
     expect(deriveSessionView(opened({ provider: "claude", label: "Claude" }, ["turn"]))).toMatchObject({ agent: "Paseo", viaPaseo: false });
   });
+
+  test("the Provider option's chosen entry names the harness, over the runtime; an empty value falls back", () => {
+    const provider = (currentValue: string) => ({
+      id: "provider",
+      name: "Provider",
+      type: "select",
+      currentValue,
+      options: [{ value: "", name: "No provider chosen" }, { value: "fake", name: "Fake" }, { value: "fake2", name: "Fake two" }],
+    });
+    expect(deriveSessionView(opened(null, ["turn"], bridge, [provider("fake2")]))).toMatchObject({ agent: "Fake two", viaPaseo: true, agentVersion: null });
+    expect(deriveSessionView(opened({ provider: "fake", label: "Fake" }, ["runtime"], bridge, [provider("fake2")])).agent).toBe("Fake two");
+    expect(deriveSessionView(opened({ provider: "fake", label: "Fake" }, ["runtime"], bridge, [provider("")])).agent).toBe("Fake");
+    expect(deriveSessionView(opened(null, ["turn"], bridge, [provider("")]))).toMatchObject({ agent: "Paseo", viaPaseo: false });
+  });
 });

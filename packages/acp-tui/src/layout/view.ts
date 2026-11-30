@@ -41,8 +41,9 @@ export interface SessionView {
   agentVersion: string | null;
   /** The reported version's leading semver when the harness has a profile (`1.2.2`; src/agent/harness-profiles.ts), else null. */
   agentProfileVersion: string | null;
-  /** True for a session whose `_meta.paseo.runtime` names what runs behind the bridge: `agent` is then
-   *  the runtime's label and the splash reads `<label> via Paseo`. */
+  /** True for a Paseo session whose harness is named, by the `provider` option's selected entry or
+   *  by `_meta.paseo.runtime` (`paseoHarnessLabel`): `agent` is then that label and the splash reads
+   *  `<label> via Paseo`. */
   viaPaseo: boolean;
   /** A remote Paseo session's workspace name and host path (src/session/workspace.ts), shown on the
    *  splash in place of the directory; null otherwise. Absent in fixtures built by hand. */
@@ -185,6 +186,32 @@ function selectedName(session: Session, category: string, models?: ModelListSett
   return option.currentValue;
 }
 
+/** The bridge's `Provider` config option's ID (`paseo-acp-bridge`'s provider choice). */
+export const PROVIDER_OPTION_ID = "provider";
+
+/**
+ * What a session behind a Paseo bridge names as its harness: the name of the `provider` option's
+ * selected entry while that option has a value (the provider can be chosen or changed after
+ * `session/new`, and the bridge sends `runtime` only in its session responses), else the
+ * `runtime`'s label (else its provider); null for a direct harness or when neither is known.
+ */
+export function paseoHarnessLabel(session: Pick<Session, "paseo" | "configOptions">): string | null {
+  if (session.paseo === null) return null;
+  const option = session.configOptions.find((o) => o.id === PROVIDER_OPTION_ID);
+  if (option && option.type === "select" && typeof option.currentValue === "string" && option.currentValue !== "") {
+    for (const entry of option.options) {
+      const found = "group" in entry ? entry.options.find((o) => o.value === option.currentValue) : entry.value === option.currentValue ? entry : undefined;
+      if (found) {
+        const name = clean(found.name);
+        if (name !== null) return name;
+        break;
+      }
+    }
+  }
+  const runtime = session.paseo.session?.runtime ?? null;
+  return runtime !== null ? clean(runtime.label ?? runtime.provider) : null;
+}
+
 /** The current model of the older model state (`models`): its name, else its ID. Used only while
  *  the session has no `model` config option, which wins outright (session-models D2). */
 function legacyModelName(session: Session, settings?: ModelListSettings): string | undefined {
@@ -245,15 +272,17 @@ export function deriveSessionView(session: Session, input: ViewInput = {}): Sess
   }
   const usage = session.usage;
   // A profile's display name replaces the derived one (spec tui-layout "Display names from harness profiles").
-  // Behind a Paseo bridge no profile applies, and with `runtime` the label stands for the harness
+  // Behind a Paseo bridge no profile applies, and the provider's label (the `provider` option's
+  // choice, else `runtime`) stands for the harness
   // (spec tui-paseo "Harness and model through Paseo").
   const runtime = session.paseo?.session?.runtime ?? null;
+  const paseoLabel = paseoHarnessLabel(session);
   const profile = session.paseo === null ? profileFor(agent) : null;
   return {
-    agent: runtime !== null ? clean(runtime.label ?? runtime.provider) : profile !== null ? profile.displayName : (clean(agent?.title) ?? clean(agent?.name)),
+    agent: paseoLabel !== null ? paseoLabel : profile !== null ? profile.displayName : (clean(agent?.title) ?? clean(agent?.name)),
     agentProfileVersion: profile !== null ? clean(profile.version) : null,
-    agentVersion: runtime !== null ? null : clean(agent?.version),
-    viaPaseo: runtime !== null,
+    agentVersion: paseoLabel !== null ? null : clean(agent?.version),
+    viaPaseo: paseoLabel !== null,
     workspace: workspaceParts(session),
     workspaceText: workspaceParts(session)?.join(input.workspaceSeparator ?? " · ") ?? null,
     model: clean(selectedName(session, "model", input.models) ?? legacyModelName(session, input.models) ?? runtime?.model),
