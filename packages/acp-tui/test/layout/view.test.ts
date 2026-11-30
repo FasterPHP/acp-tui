@@ -1,6 +1,6 @@
 // SessionView derivation, segments and templates.
 import { describe, expect, test } from "bun:test";
-import { createSession, type Session } from "acp-model";
+import { createSession, reduce, type Session } from "acp-model";
 import { fitSegments, truncateEnd, truncateMiddle } from "../../src/layout/segments.ts";
 import { parseTemplate, renderTemplate } from "../../src/layout/template.ts";
 import { configPills, deriveSessionView } from "../../src/layout/view.ts";
@@ -212,5 +212,41 @@ describe("model pill from the legacy model state (spec tui-layout, \"Config opti
   test("no model at all: no pill, no model", () => {
     expect(configPills(createSession())).toEqual([]);
     expect(deriveSessionView(createSession()).model).toBeNull();
+  });
+});
+
+describe("deriveSessionView behind a Paseo bridge (tui-paseo \"Harness and model through Paseo\")", () => {
+  const bridge = { name: "paseo-acp-bridge", title: "Paseo", version: "0.18.1" };
+  const opened = (runtime: Record<string, unknown> | null, extensions: string[] = ["runtime"], agentInfo: Record<string, unknown> = bridge, configOptions: unknown[] = []): Session =>
+    reduce(createSession(), {
+      type: "session_created",
+      response: { sessionId: "s1", configOptions, ...(runtime === null ? {} : { _meta: { paseo: { agentId: "s1", runtime } } }) },
+      cwd: "/srv/repo",
+      agentInfo,
+      agentCapabilitiesMeta: { paseo: { extensions } },
+      at: 0,
+    } as never);
+
+  test("the label stands for the harness, the runtime's model for the model, and no version shows", () => {
+    const v = deriveSessionView(opened({ provider: "claude", label: "Claude", model: "claude-opus-5-5" }));
+    expect(v).toMatchObject({ agent: "Claude", viaPaseo: true, model: "claude-opus-5-5", agentVersion: null, agentProfileVersion: null });
+  });
+
+  test("the model option's name wins over the runtime's model; the provider names the harness when there is no label", () => {
+    const option = { id: "model", name: "Model", category: "model", type: "select", currentValue: "o", options: [{ value: "o", name: "Opus 5.5" }] };
+    expect(deriveSessionView(opened({ provider: "claude", label: "Claude", model: "claude-opus-5-5" }, ["runtime"], bridge, [option])).model).toBe("Opus 5.5");
+    expect(deriveSessionView(opened({ provider: "codex" })).agent).toBe("codex");
+    expect(deriveSessionView(opened({ provider: "codex" })).model).toBeNull();
+  });
+
+  test("no profile applies, even when agentInfo is Auggie's", () => {
+    const v = deriveSessionView(opened({ provider: "auggie", label: "Auggie" }, ["runtime"], { name: "auggie", title: "Auggie Coding Agent", version: "1.2.2" }));
+    expect(v).toMatchObject({ agent: "Auggie", agentProfileVersion: null, agentVersion: null, viaPaseo: true });
+    const noRuntime = deriveSessionView(opened(null, ["turn"], { name: "auggie", version: "1.2.2" }));
+    expect(noRuntime).toMatchObject({ agentProfileVersion: null, viaPaseo: false });
+  });
+
+  test("without the runtime extension the runtime is ignored", () => {
+    expect(deriveSessionView(opened({ provider: "claude", label: "Claude" }, ["turn"]))).toMatchObject({ agent: "Paseo", viaPaseo: false });
   });
 });

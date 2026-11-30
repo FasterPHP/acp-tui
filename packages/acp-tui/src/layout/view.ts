@@ -40,6 +40,9 @@ export interface SessionView {
   agentVersion: string | null;
   /** The reported version's leading semver when the harness has a profile (`1.2.2`; src/agent/harness-profiles.ts), else null. */
   agentProfileVersion: string | null;
+  /** True for a session whose `_meta.paseo.runtime` names what runs behind the bridge: `agent` is then
+   *  the runtime's label and the splash reads `<label> via Paseo`. */
+  viaPaseo: boolean;
   /** Current model name from the `model` config option, else the legacy model state, if the
    *  agent reported either. */
   model: string | null;
@@ -218,12 +221,16 @@ export function deriveSessionView(session: Session, input: ViewInput = {}): Sess
   }
   const usage = session.usage;
   // A profile's display name replaces the derived one (spec tui-layout "Display names from harness profiles").
-  const profile = profileFor(agent);
+  // Behind a Paseo bridge no profile applies, and with `runtime` the label stands for the harness
+  // (spec tui-paseo "Harness and model through Paseo").
+  const runtime = session.paseo?.session?.runtime ?? null;
+  const profile = session.paseo === null ? profileFor(agent) : null;
   return {
-    agent: profile !== null ? profile.displayName : (clean(agent?.title) ?? clean(agent?.name)),
+    agent: runtime !== null ? clean(runtime.label ?? runtime.provider) : profile !== null ? profile.displayName : (clean(agent?.title) ?? clean(agent?.name)),
     agentProfileVersion: profile !== null ? clean(profile.version) : null,
-    agentVersion: clean(agent?.version),
-    model: clean(selectedName(session, "model", input.models) ?? legacyModelName(session, input.models)),
+    agentVersion: runtime !== null ? null : clean(agent?.version),
+    viaPaseo: runtime !== null,
+    model: clean(selectedName(session, "model", input.models) ?? legacyModelName(session, input.models) ?? runtime?.model),
     mode: clean(mode),
     cwd: clean(session.cwd),
     additionalDirectories: session.additionalDirectories,

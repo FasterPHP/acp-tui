@@ -12,7 +12,7 @@
 // is both steps for a new session, as before. Switching sessions (task 7.4,
 // design decision 7): `reuse` gives a new controller over the same agent
 // process and connection, and the agent's messages are routed to it.
-import { createSession, reduce, type ModelEvent, type Session, type SessionOpenMode } from "acp-model";
+import { createSession, parsePaseoAgentMeta, reduce, type ModelEvent, type Session, type SessionOpenMode } from "acp-model";
 import type { Implementation, ListSessionsResponse, ResourceLink } from "@agentclientprotocol/sdk";
 import { createClientHandler, type ClientHandler, type ClientHandlerOptions, type ElicitationHandler } from "../agent/client-handler.ts";
 import {
@@ -423,7 +423,10 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
   const agentInfo = init.agentInfo ?? null;
   // A harness whose program has a login command is launched with its `loginHint` (src/agent/hints.ts).
   // A harness with a profile names the profile's login command instead (spec "Login command from the profile").
-  const profile = profileFor(agentInfo);
+  // A Paseo bridge hides the real harness, so no profile applies behind it (tui-paseo "Harness and
+  // model through Paseo"); the model reads `agentCapabilities._meta` the same way.
+  const agentCapabilitiesMeta: unknown = init.agentCapabilities?._meta;
+  const profile = parsePaseoAgentMeta(agentCapabilitiesMeta) === null ? profileFor(agentInfo) : null;
   intercept = indexingIntercept(profile, options.indexing);
   const loginOptions = { harness: options.harness, loginHint: loginCommandFor(profile, options.loginHint) };
 
@@ -479,7 +482,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           throw error;
         }
         failIfLoggedOut(response.configOptions, "new");
-        dispatch({ type: "session_created", response, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, at: now() });
+        dispatch({ type: "session_created", response, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, agentCapabilitiesMeta, at: now() });
       },
 
       async openSession(sessionId: string, cwd: string, directories: SessionDirectories = {}): Promise<SessionOpenMode> {
@@ -489,7 +492,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         // A session switched away from earlier in this run may be opened again.
         if (core === active) retired.delete(sessionId);
         // Before the request, so the replayed updates find the session identified.
-        dispatch({ type: "session_opening", mode, sessionId, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, at: now() });
+        dispatch({ type: "session_opening", mode, sessionId, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, agentCapabilitiesMeta, at: now() });
         const sent = sentField(directories);
         if (mode === "resume") {
           const response = await resumeSession(conn, agent, options.command, sessionId, cwd, { logger, ...sent });

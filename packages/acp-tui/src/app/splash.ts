@@ -96,6 +96,8 @@ export interface SplashInput {
   readonly agent: string | null;
   /** The reported version's leading semver when the harness has a profile (`1.2.2`), shown after its name; else null or absent. */
   readonly agentVersion?: string | null;
+  /** The session runs behind a Paseo bridge: `agent` is the runtime's label and the row reads `<label> via Paseo`. */
+  readonly viaPaseo?: boolean;
   readonly model: string | null;
   /** The session's directory, or null before it reports one: the launch's is shown instead. */
   readonly cwd: string | null;
@@ -223,7 +225,8 @@ function sections(input: SplashInput, width: number): Section[] {
     // The values are truncated, never the labels; the model part goes when its label and one column
     // of the value do not fit.
     const named = input.agent === null ? input.launch.harness : harnessName(input.agent, input.launch.harness);
-    const harness = truncateEnd(input.agentVersion ? `${named} ${input.agentVersion}` : named, Math.max(1, room - labelWidth));
+    const shownName = input.viaPaseo ? `${named} via Paseo` : input.agentVersion ? `${named} ${input.agentVersion}` : named;
+    const harness = truncateEnd(shownName, Math.max(1, room - labelWidth));
     const row: SplashSegment[] = [harnessLabel, { text: harness, token: "text" }];
     const model = input.model;
     const used = labelWidth + displayWidth(harness) + displayWidth(sep);

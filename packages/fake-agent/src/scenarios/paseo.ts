@@ -8,6 +8,8 @@
 //
 //   own turns        `hold`     runs until `session/cancel`, then ends `cancelled`.
 //                    `cut`      a turn in which Paseo's link drops (`_paseo/connection` reconnecting, `--paseo-cut` ms later connected).
+//                    `indexing` a turn whose agent text is Auggie's "Indexing disabled for current workspace" line (what an
+//                               Auggie 1.x behind the bridge would send; acp-tui must show it as text, never as a card).
 //   foreign turns    `foreign`, `foreign-hold`, `foreign-elsewhere`, `foreign-ask`, `foreign-race`: the prompt is answered
 //                    at once, then (after `--paseo-delay` ms) a turn another client started is played, see FOREIGN below.
 //   other            `reset`, `reset-unreadable`: `_paseo/timeline_reset` while idle; `orphan`, `orphan-ask`: a permission
@@ -17,6 +19,7 @@
 // to get a foreign turn while acp-tui is idle. A foreign turn is recorded in the session's history, so `session/load` replays it.
 import { RequestError, type ContentBlock, type PermissionOption, type PromptResponse, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
 import type { InitializeResponse, NewSessionResponse, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
+import { disabledLine } from "../indexing.ts";
 import type { Scenario, ScenarioContext, ScenarioHost } from "../scenario.ts";
 
 export type PaseoImportFailure = "session_open" | "import_failed" | "already_imported";
@@ -386,6 +389,11 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       });
       await notifyTurn(ctx.sessionId, turnId, "cancelled", "self", { reason: "Interrupted" });
       return { stopReason: "cancelled" };
+    }
+    if (word === "indexing") {
+      await say(disabledLine(h.session(ctx.sessionId)?.cwd ?? process.cwd()));
+      await notifyTurn(ctx.sessionId, turnId, "completed", "self");
+      return { stopReason: "end_turn" };
     }
     if (word === "cut") {
       await say("Working through the change. ");
