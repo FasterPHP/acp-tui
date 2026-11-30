@@ -691,8 +691,15 @@ function paseoStateFrom(agentCapabilitiesMeta: unknown, responseMeta: unknown): 
   return { agent, session: parsePaseoSessionMeta(responseMeta, agent.extensions), connection: null, reset: null };
 }
 
+/** `next` with the latest `_paseo/connection` of `previous` kept (a load or resume opens a session
+ *  on the same link). */
+function withConnection(next: PaseoState | null, previous: PaseoState | null): PaseoState | null {
+  if (next === null || previous === null || previous.connection === null) return next;
+  return { ...next, connection: previous.connection };
+}
+
 /** The response that opened the session replaces the session metadata it carries; one without
- *  `_meta.paseo` keeps what was known. */
+ *  `_meta.paseo` keeps what is known (nothing after `session_opening`, which starts afresh). */
 function withOpenedPaseoMeta(session: Session, responseMeta: unknown): Session {
   if (session.paseo === null) return session;
   const meta = parsePaseoSessionMeta(responseMeta, session.paseo.agent.extensions);
@@ -944,7 +951,8 @@ export function reduce(
         opening: event.mode,
         replaying: event.mode === "load",
         foreignTurn: null,
-        paseo: paseoStateFrom(event.agentCapabilitiesMeta, undefined),
+        // The link's state belongs to the connection, not the session: it carries over.
+        paseo: withConnection(paseoStateFrom(event.agentCapabilitiesMeta, undefined), session.paseo),
       };
       return session.foreignTurn === null ? opened : settle(opened, opened.turn);
     }

@@ -370,16 +370,17 @@ describe("_meta.paseo and the notifications behind the advertised extensions", (
   test("a hostile runtime.label and option name lose their control sequences", () => {
     const session = paseoSession(ALL, {
       paseo: {
-        agentId: "a1",
+        agentId: "a\u001b[0m1",
         provider: "claude",
         status: "new",
         host: "home",
-        workspace: { id: "w1", name: "app\u001b[2J" },
+        workspace: { id: "w\u00071", name: "app\u001b[2J" },
         runtime: { provider: "claude", label: "Cla\u001b[31mude\u001b]8;;http://x\u0007\u202e", model: "opus\u009b5m" },
       },
     });
     expect(session.paseo?.session?.runtime).toEqual({ provider: "claude", label: "Claude", model: "opus", agentInfo: null });
     expect(session.paseo?.session?.workspace).toEqual({ id: "w1", name: "app" });
+    expect(session.paseo?.session?.agentId).toBe("a1");
 
     const withRequest = reduce(session, {
       type: "permission_opened",
@@ -392,6 +393,23 @@ describe("_meta.paseo and the notifications behind the advertised extensions", (
       },
     });
     expect(record(withRequest).options[0]?.name).toBe("No");
+
+    // The name shown for an answer elsewhere is the option's whose ID the notification carries.
+    const answered = run(withRequest, [resolved("t1", "no", 2), { type: "permission_withdrawn", toolCallId: "t1", at: 3 }]).session;
+    const outcome = record(answered).outcome;
+    expect(outcome).toEqual({ type: "answered_elsewhere", optionId: "no" });
+    const optionId = outcome.type === "answered_elsewhere" ? outcome.optionId : null;
+    expect(record(answered).options.find((option) => option.optionId === optionId)?.name).toBe("No");
+  });
+
+  test("the link's state carries over a load, a reset does not", () => {
+    let session = run(paseoSession(), [
+      { type: "paseo_notification", method: "_paseo/connection", params: { state: "reconnecting", target: "home" }, at: 1 },
+      { type: "paseo_notification", method: "_paseo/timeline_reset", params: { sessionId: "s1", reason: "gap" }, at: 2 },
+    ]).session;
+    session = reduce(session, { type: "session_opening", mode: "load", sessionId: "s1", cwd: "/w", agentCapabilitiesMeta: { paseo: { extensions: ALL } }, at: 3 });
+    expect(session.paseo?.connection).toEqual({ state: "reconnecting", target: "home" });
+    expect(session.paseo?.reset).toBeNull();
   });
 
   test("initialize metadata: extensions, provider and daemon sanitised; a plain _meta gives null", () => {

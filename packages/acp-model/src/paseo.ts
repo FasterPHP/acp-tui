@@ -7,7 +7,8 @@
 // Every value arrives as `unknown` and is accepted only behind a structural guard, as the legacy
 // `models` field is. Text that may be shown (labels, models, targets, commands, messages, the
 // extension names) is sanitised in approval mode and held on one line; identifiers that are only
-// matched or sent back (session, turn, permission, tool call and option IDs) are kept verbatim.
+// matched or sent back (session, turn, permission, tool call and option IDs) are kept verbatim; the
+// stored agent and workspace IDs are sanitised, as every other stored string is.
 
 import { sanitise } from "./sanitiser.ts";
 import type { AgentInfo } from "./types.ts";
@@ -138,6 +139,14 @@ function id(value: unknown): string | null {
   return typeof value === "string" && value !== "" ? value : null;
 }
 
+/** A stored identifier (agent, workspace): sanitised as all stored text is, which leaves an
+ *  ordinary ID unchanged; null when not a non-empty string or nothing is left. */
+function storedId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = sanitise(value, "approval");
+  return text === "" ? null : text;
+}
+
 function paseoOf(meta: unknown): Record<string, unknown> | null {
   if (!isRecord(meta)) return null;
   return isRecord(meta.paseo) ? meta.paseo : null;
@@ -215,11 +224,11 @@ export function parsePaseoSessionMeta(meta: unknown, extensions: readonly string
   if (paseo === null) return null;
   let workspace: PaseoSessionMeta["workspace"] = null;
   if (extensions.includes("workspaces") && isRecord(paseo.workspace)) {
-    const workspaceId = id(paseo.workspace.id);
+    const workspaceId = storedId(paseo.workspace.id);
     if (workspaceId !== null) workspace = { id: workspaceId, name: line(paseo.workspace.name) };
   }
   return {
-    agentId: id(paseo.agentId),
+    agentId: storedId(paseo.agentId),
     serverId: line(paseo.serverId),
     provider: line(paseo.provider),
     status: line(paseo.status),
