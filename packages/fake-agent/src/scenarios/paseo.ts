@@ -17,6 +17,11 @@
 //   other            `reset`, `reset-unreadable`: `_paseo/timeline_reset` while idle; `orphan`, `orphan-ask`: a permission
 //                    request outside any turn, withdrawn by the agent (`orphan`) or left open until acp-tui answers (`orphan-ask`).
 //
+// Options that mirror the real bridge's chrome: `--paseo-provider-option` offers its `Provider` option (with a `Model`
+// option rebuilt for the provider chosen), `--paseo-no-runtime` sends no `_meta.paseo.runtime` (a bridge started with no
+// provider), and `--paseo-late-workspace` drops the `Workspace` option from the update sent when the first prompt creates
+// the agent and brings it back after the turn as the ID of the workspace the daemon made.
+//
 // The same scripts play after a session opens with `--paseo-on-open <word>` (once per process), so a test needs no prompt
 // to get a foreign turn while acp-tui is idle. A foreign turn is recorded in the session's history, so `session/load` replays it.
 import { RequestError, type ContentBlock, type PermissionOption, type PromptResponse, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
@@ -58,6 +63,13 @@ export interface PaseoOptions {
   readonly cutMs: number;
   /** `--paseo-on-open <word>`: a detached script played once after the first session opens. */
   readonly onOpen?: string;
+  /** `--paseo-no-runtime`: no `_meta.paseo.runtime` and no provider until one is chosen (a bridge with no `--provider`). */
+  readonly noRuntime?: boolean;
+  /** `--paseo-provider-option`: the bridge's `Provider` option, and a `Model` option for the provider chosen. */
+  readonly providerOption?: boolean;
+  /** `--paseo-late-workspace`: the `Workspace` option left out of the update sent when the first prompt creates the
+   *  agent, and brought back after the turn as a new workspace's ID (the real bridge's order). */
+  readonly lateWorkspace?: boolean;
 }
 
 export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
@@ -84,6 +96,26 @@ export const PASEO_WORKSPACES = [
 export const PASEO_ADDED_WORKSPACE = { id: "ws-docs", name: "docs", path: "/srv/docs" } as const;
 
 export const PASEO_SERVER_ID = "fake-paseo-server";
+
+/** The providers `--paseo-provider-option` offers, with the models each has. */
+export const PASEO_PROVIDERS = [
+  {
+    value: "fake",
+    name: "Fake",
+    models: [
+      { value: "fake-fast", name: "Fake fast", description: "Quick answers" },
+      { value: "fake-deep", name: "Fake deep", description: "Slow answers" },
+    ],
+  },
+  {
+    value: "fake2",
+    name: "Fake two",
+    models: [
+      { value: "fake2-fast", name: "Fake2 fast", description: "Quick answers" },
+      { value: "fake2-deep", name: "Fake2 deep", description: "Slow answers" },
+    ],
+  },
+] as const;
 
 /** The prompt words that play a script after the prompt is answered (and the ones `--paseo-on-open` takes). */
 export const PASEO_DETACHED_WORDS = ["foreign", "foreign-hold", "foreign-elsewhere", "foreign-ask", "foreign-race", "reset", "reset-unreadable", "orphan", "orphan-ask"] as const;
@@ -152,6 +184,14 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
   /** The `Workspace` option's value for each session (new sessions only until chosen). */
   const workspaceOf = new Map<string, string>();
   const providerOf = new Map<string, string>();
+  /** The model chosen for each session (`--paseo-provider-option`). */
+  const modelOf = new Map<string, string>();
+  /** Sessions whose first prompt has created the agent (`--paseo-provider-option`, `--paseo-late-workspace`). */
+  const created = new Set<string>();
+  /** Workspaces the daemon made for new sessions (`--paseo-late-workspace`). */
+  const madeWorkspaces: { id: string; name: string; path: string }[] = [];
+  /** The provider new sessions get: none with `--paseo-no-runtime`. */
+  const defaultProvider = options.noRuntime ? "" : runtime.provider;
   const workspaceNamed = options.workspace === undefined ? undefined : PASEO_WORKSPACES.find((entry) => entry.name === options.workspace);
   if (options.workspace !== undefined && workspaceNamed === undefined) {
     throw new Error(`--paseo-workspace '${options.workspace}' is not one of: ${PASEO_WORKSPACES.map((entry) => entry.name).join(", ")}`);
@@ -191,7 +231,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
 
   // -- Workspaces -------------------------------------------------------------------------------
 
-  const workspaceEntries = () => [...PASEO_WORKSPACES, ...(workspacesChangedSent ? [PASEO_ADDED_WORKSPACE] : [])];
+  const workspaceEntries = () => [...PASEO_WORKSPACES, ...(workspacesChangedSent ? [PASEO_ADDED_WORKSPACE] : []), ...madeWorkspaces];
 
   /** The `Workspace` option as the bridge builds it (`bridge-workspaces` "Workspace config option"). */
   function workspaceOption(sessionId: string, cwd: string, opened: boolean): SessionConfigOption {
@@ -234,6 +274,51 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     } as SessionConfigOption;
   }
 
+  // -- Provider ---------------------------------------------------------------------------------
+
+  /** The providers offered: fake and fake2, and the runtime's provider when it is neither. */
+  function providerEntries(): { value: string; name: string; models: readonly { value: string; name: string; description: string }[] }[] {
+    const entries: { value: string; name: string; models: readonly { value: string; name: string; description: string }[] }[] = PASEO_PROVIDERS.map((p) => ({ ...p }));
+    if (!options.noRuntime && !entries.some((p) => p.value === runtime.provider)) {
+      entries.push({ value: runtime.provider, name: runtime.label, models: runtime.model ? [{ value: runtime.model, name: runtime.model, description: "" }] : [] });
+    }
+    return entries;
+  }
+
+  /** The `Provider` option and, with a provider chosen, its `Model` option, as the bridge builds them: `""` named
+   *  `No provider chosen` while none is, and only the chosen provider once the agent is created. */
+  function providerOptions(sessionId: string): SessionConfigOption[] {
+    const current = providerOf.get(sessionId) ?? defaultProvider;
+    const all = providerEntries();
+    const shown = created.has(sessionId) ? all.filter((p) => p.value === current) : all;
+    const provider = {
+      id: "provider",
+      name: "Provider",
+      type: "select",
+      currentValue: current,
+      options: [
+        ...(current === "" ? [{ value: "", name: "No provider chosen" }] : []),
+        ...shown.map((p) => ({ value: p.value, name: p.name, description: "Custom ACP provider" })),
+      ],
+    } as SessionConfigOption;
+    const models = all.find((p) => p.value === current)?.models ?? [];
+    if (models.length === 0) return [provider];
+    const model = {
+      id: "model",
+      name: "Model",
+      category: "model",
+      type: "select",
+      currentValue: modelOf.get(sessionId) ?? models[0]!.value,
+      options: models.map((m) => ({ ...m })),
+    } as SessionConfigOption;
+    return [provider, model];
+  }
+
+  /** Every config option of a session, in the bridge's order. */
+  function configOptions(sessionId: string, cwd: string, opened: boolean, withWorkspace = true): SessionConfigOption[] {
+    return [...(options.providerOption ? providerOptions(sessionId) : []), ...(withWorkspace ? [workspaceOption(sessionId, cwd, opened)] : [])];
+  }
+
   function sessionMeta(sessionId: string, cwd: string, opened: boolean): Record<string, unknown> {
     const workspace = opened ? workspaceOption(sessionId, cwd, true) : undefined;
     const joined = !opened ? workspaceEntries().find((entry) => entry.id === workspaceOf.get(sessionId)) : undefined;
@@ -243,15 +328,19 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       paseo: {
         agentId: sessionId,
         serverId: PASEO_SERVER_ID,
-        provider: providerOf.get(sessionId) ?? runtime.provider,
+        ...((providerOf.get(sessionId) ?? defaultProvider) === "" ? {} : { provider: providerOf.get(sessionId) ?? defaultProvider }),
         status: opened ? "idle" : "new",
         host: target,
         ...(shownEntry ? { workspace: { id: shownEntry.id, name: shownEntry.name } } : {}),
-        runtime: {
-          provider: runtime.provider,
-          label: runtime.label,
-          ...(runtime.model === undefined ? {} : { model: runtime.model }),
-        },
+        ...(options.noRuntime
+          ? {}
+          : {
+              runtime: {
+                provider: runtime.provider,
+                label: runtime.label,
+                ...(runtime.model === undefined ? {} : { model: runtime.model }),
+              },
+            }),
       },
     };
   }
@@ -380,6 +469,23 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     "orphan-ask": (id) => playOrphan(id, "ask"),
   };
 
+  /** `--paseo-late-workspace`: `--paseo-delay` ms after the first prompt's response, the workspace the
+   *  daemon made for the session in the chosen folder, named after the prompt as Paseo names it, as the option's value. */
+  function scheduleMadeWorkspace(sessionId: string, prompt: string): void {
+    setTimeout(() => {
+      const h = requireHost();
+      const cwd = h.session(sessionId)?.cwd ?? process.cwd();
+      const chosen = workspaceOf.get(sessionId) ?? "";
+      const path = chosen.startsWith("new:") ? chosen.slice(4) : (workspaceEntries().find((entry) => entry.id === chosen)?.path ?? cwd);
+      const made = { id: `ws-made-${madeWorkspaces.length + 1}`, name: prompt.trim().split(/\r?\n/)[0] || "untitled", path };
+      madeWorkspaces.push(made);
+      workspaceOf.set(sessionId, made.id);
+      h.send(sessionId, { sessionUpdate: "config_option_update", configOptions: configOptions(sessionId, cwd, true) } as SessionUpdate).catch((error: unknown) => {
+        h.log("paseo/script-error", { word: "late-workspace", sessionId, message: String(error) });
+      });
+    }, options.delayMs);
+  }
+
   /** Plays a script `--paseo-delay` ms from now, apart from any request. */
   function schedule(word: (typeof PASEO_DETACHED_WORDS)[number], sessionId: string): void {
     setTimeout(() => {
@@ -462,7 +568,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
             paseo: {
               version: "0.0.0-fake",
               extensions: [...extensions],
-              provider: runtime.provider,
+              ...(options.noRuntime ? {} : { provider: runtime.provider }),
               ...(down ? {} : { serverId: PASEO_SERVER_ID }),
               daemon: {
                 target,
@@ -480,28 +586,42 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     newSession(request, sessionId, opened): Partial<NewSessionResponse> {
       const stored = requireHost().session(sessionId);
       if (opened === undefined) {
-        if (stored) stored.provider = runtime.provider;
-        providerOf.set(sessionId, runtime.provider);
+        if (stored && defaultProvider !== "") stored.provider = defaultProvider;
+        providerOf.set(sessionId, defaultProvider);
         if (workspaceNamed) workspaceOf.set(sessionId, `new:${workspaceNamed.path}`);
-      }
+      } else created.add(sessionId);
       const isOpened = opened !== undefined;
       return {
-        configOptions: [workspaceOption(sessionId, request.cwd, isOpened)],
+        configOptions: configOptions(sessionId, request.cwd, isOpened),
         _meta: sessionMeta(sessionId, request.cwd, isOpened),
       };
     },
 
     setConfigOption(request: SetSessionConfigOptionRequest): SetSessionConfigOptionResponse {
+      const cwd = requireHost().session(request.sessionId)?.cwd ?? process.cwd();
+      if (options.providerOption && (request.configId === "provider" || request.configId === "model")) {
+        const option = providerOptions(request.sessionId).find((o) => o.id === request.configId) as (SessionConfigOption & { options: { value: string }[] }) | undefined;
+        if (!option || typeof request.value !== "string" || request.value === "" || !option.options.some((entry) => entry.value === request.value)) {
+          throw RequestError.invalidParams({ configId: request.configId, value: request.value }, "unknown value for this config option");
+        }
+        if (request.configId === "provider") {
+          // A provider change rebuilds the models (the bridge's rule): the new provider's first model.
+          providerOf.set(request.sessionId, request.value);
+          modelOf.delete(request.sessionId);
+          const stored = requireHost().session(request.sessionId);
+          if (stored) stored.provider = request.value;
+        } else modelOf.set(request.sessionId, request.value);
+        return { configOptions: configOptions(request.sessionId, cwd, created.has(request.sessionId)) };
+      }
       if (request.configId !== "workspace") {
         throw RequestError.invalidParams({ configId: request.configId }, "unknown config option");
       }
-      const cwd = requireHost().session(request.sessionId)?.cwd ?? process.cwd();
       const option = workspaceOption(request.sessionId, cwd, false) as SessionConfigOption & { options: { value: string }[] };
       if (typeof request.value !== "string" || !option.options.some((entry) => entry.value === request.value)) {
         throw RequestError.invalidParams({ configId: request.configId, value: request.value }, "unknown value for this config option");
       }
       workspaceOf.set(request.sessionId, request.value);
-      return { configOptions: [workspaceOption(request.sessionId, cwd, false)] };
+      return { configOptions: configOptions(request.sessionId, cwd, false) };
     },
 
     async extMethod(method, params) {
@@ -581,12 +701,26 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       }
       const text = promptText(ctx.prompt);
       const word = text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
+      let late = false;
+      if (!created.has(ctx.sessionId)) {
+        created.add(ctx.sessionId);
+        if (options.lateWorkspace) {
+          // The real bridge's order: the update sent when the agent is created narrows the options and leaves
+          // `Workspace` out; after the turn, the option comes back as the workspace the daemon made.
+          await ctx.send({ sessionUpdate: "config_option_update", configOptions: configOptions(ctx.sessionId, requireHost().session(ctx.sessionId)?.cwd ?? process.cwd(), false, false) } as SessionUpdate);
+          late = true;
+        } else if (options.providerOption) {
+          await ctx.send({ sessionUpdate: "config_option_update", configOptions: configOptions(ctx.sessionId, requireHost().session(ctx.sessionId)?.cwd ?? process.cwd(), false) } as SessionUpdate);
+        }
+      }
+      let response: PromptResponse;
       if ((PASEO_DETACHED_WORDS as readonly string[]).includes(word)) {
         await ctx.send({ sessionUpdate: "agent_message_chunk", messageId: `ack-${++turnCounter}`, content: { type: "text", text: `Playing ${word}.` } });
         schedule(word as (typeof PASEO_DETACHED_WORDS)[number], ctx.sessionId);
-        return { stopReason: "end_turn" };
-      }
-      return ownTurn(ctx, word, text);
+        response = { stopReason: "end_turn" };
+      } else response = await ownTurn(ctx, word, text);
+      if (late) scheduleMadeWorkspace(ctx.sessionId, text);
+      return response;
     },
   };
 }

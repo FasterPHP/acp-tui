@@ -343,6 +343,15 @@ export function parseArgs(
       case "--paseo-workspaces-changed":
         setPaseo(arg, { workspacesChanged: true });
         break;
+      case "--paseo-no-runtime":
+        setPaseo(arg, { noRuntime: true });
+        break;
+      case "--paseo-provider-option":
+        setPaseo(arg, { providerOption: true });
+        break;
+      case "--paseo-late-workspace":
+        setPaseo(arg, { lateWorkspace: true });
+        break;
       case "--paseo-import-fail":
       case "--paseo-import-fail=session_open":
         setPaseo(arg, { importFail: "session_open" });

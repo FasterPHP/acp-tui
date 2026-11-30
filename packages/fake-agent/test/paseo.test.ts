@@ -15,6 +15,8 @@ interface Harness {
   readonly notifications: { method: string; params: Record<string, unknown> }[];
   readonly requests: { toolCallId: string; options: string[]; meta: unknown }[];
   readonly logPath: string;
+  /** The `configOptions` of each `config_option_update`, in order. */
+  readonly configUpdates: { id: string; currentValue: unknown; options: { value: string; name: string }[] }[][];
   waitFor(predicate: () => boolean, what: string): Promise<void>;
 }
 
@@ -28,10 +30,12 @@ async function run(
   const events: string[] = [];
   const notifications: Harness["notifications"] = [];
   const requests: Harness["requests"] = [];
+  const configUpdates: Harness["configUpdates"] = [];
   const harness: Harness = {
     events,
     notifications,
     requests,
+    configUpdates,
     logPath,
     async waitFor(predicate, what) {
       const until = Date.now() + 5000;
@@ -45,6 +49,7 @@ async function run(
   let app = client()
     .onNotification("session/update", (ctx) => {
       events.push(`update:${ctx.params.update.sessionUpdate}`);
+      if (ctx.params.update.sessionUpdate === "config_option_update") configUpdates.push(ctx.params.update.configOptions as unknown as Harness["configUpdates"][number]);
     })
     .onRequest("session/request_permission", async (ctx) => {
       const toolCallId = ctx.params.toolCall.toolCallId;
@@ -435,5 +440,55 @@ describe("paseo scenario: workspaces and import", () => {
       const error = (await rejectionOf(cx.request("session/load", { sessionId: "nope", cwd: tmpdir(), mcpServers: [] }))) as RequestError;
       expect((error.data as { paseo: { error: string } }).paseo.error).toBe("session_not_found");
     });
+  });
+});
+
+describe("paseo scenario: the bridge's Provider option and late Workspace", () => {
+  type Option = { id: string; currentValue: unknown; options: { value: string; name: string }[] };
+  const ids = (list: readonly Option[]) => list.map((o) => o.id);
+  const byId = (list: readonly Option[], id: string) => list.find((o) => o.id === id)!;
+
+  test("--paseo-no-runtime --paseo-provider-option: no runtime, `No provider chosen`, and choosing fake2 rebuilds the models", async () => {
+    await run(["--paseo-no-runtime", "--paseo-provider-option"], async (cx) => {
+      const init = await initialize(cx);
+      expect((init.agentCapabilities._meta as { paseo: Record<string, unknown> }).paseo["provider"]).toBeUndefined();
+      const session = await newSession(cx);
+      expect((session._meta as { paseo: Record<string, unknown> }).paseo["runtime"]).toBeUndefined();
+      const options = session.configOptions as Option[];
+      expect(ids(options)).toEqual(["provider", "workspace"]);
+      expect(byId(options, "provider").currentValue).toBe("");
+      expect(byId(options, "provider").options.map((o) => o.name)).toEqual(["No provider chosen", "Fake", "Fake two"]);
+      const set = await cx.request<{ configOptions: Option[] }>("session/set_config_option", { sessionId: session.sessionId, configId: "provider", value: "fake2" });
+      expect(ids(set.configOptions)).toEqual(["provider", "model", "workspace"]);
+      expect(byId(set.configOptions, "provider").currentValue).toBe("fake2");
+      expect(byId(set.configOptions, "model").options.map((o) => o.name)).toEqual(["Fake2 fast", "Fake2 deep"]);
+      expect(byId(set.configOptions, "model").currentValue).toBe("fake2-fast");
+    });
+  });
+
+  test("--paseo-runtime fake:Fake --paseo-provider-option: fake chosen, a switch to fake2 is accepted before the first prompt", async () => {
+    await run(["--paseo-provider-option"], async (cx) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      expect(byId(session.configOptions as Option[], "provider").currentValue).toBe("fake");
+      expect(byId(session.configOptions as Option[], "model").currentValue).toBe("fake-fast");
+      const set = await cx.request<{ configOptions: Option[] }>("session/set_config_option", { sessionId: session.sessionId, configId: "provider", value: "fake2" });
+      expect(byId(set.configOptions, "model").currentValue).toBe("fake2-fast");
+    });
+  });
+
+  test("--paseo-late-workspace: the first prompt's update leaves Workspace out; after the response it comes back as the made workspace", async () => {
+    const h = await run(["--paseo-remote", "--paseo-provider-option", "--paseo-late-workspace"], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      await cx.request("session/set_config_option", { sessionId: session.sessionId, configId: "workspace", value: "new:/srv/lib" });
+      await prompt(cx, session.sessionId, "hello there");
+      expect(harness.configUpdates).toHaveLength(1);
+      expect(ids(harness.configUpdates[0]!)).toEqual(["provider", "model"]);
+      await harness.waitFor(() => harness.configUpdates.length === 2, "the late Workspace option");
+    });
+    const late = byId(h.configUpdates[1]!, "workspace");
+    expect(late.currentValue).toBe("ws-made-1");
+    expect(late.options).toEqual([{ value: "ws-made-1", name: "hello there", description: "/srv/lib" } as never]);
   });
 });
