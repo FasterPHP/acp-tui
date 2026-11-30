@@ -1,4 +1,6 @@
 // Argument and environment parsing for fake-agent's CLI.
+import { DEFAULT_PASEO_OPTIONS, type PaseoImportFailure, type PaseoOptions } from "./scenarios/paseo.ts";
+
 export interface FakeAgentCliOptions {
   readonly scenario: string;
   readonly logPath: string | undefined;
@@ -77,6 +79,8 @@ export interface FakeAgentCliOptions {
   readonly sessionHeartbeatMs: number | undefined;
   /** `--session-permission`: send a permission request first, before `session/new`, `session/load` and `session/resume` answer; the delay starts once it is answered. */
   readonly sessionPermission: boolean;
+  /** The `--paseo-*` options (only with `--scenario paseo`). */
+  readonly paseo: PaseoOptions;
 }
 
 export type PrintTerminalMode = "escape" | "lines";
@@ -179,6 +183,12 @@ export function parseArgs(
   let sessionDelayMs = 0;
   let sessionHeartbeatMs: number | undefined;
   let sessionPermission = false;
+  let paseo: PaseoOptions = DEFAULT_PASEO_OPTIONS;
+  let paseoUsed: string | undefined;
+  const setPaseo = (flag: string, change: Partial<{ -readonly [K in keyof PaseoOptions]: PaseoOptions[K] }>): void => {
+    paseo = { ...paseo, ...change };
+    paseoUsed ??= flag;
+  };
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] as string;
@@ -282,6 +292,77 @@ export function parseArgs(
       case "--session-permission":
         sessionPermission = true;
         break;
+      case "--paseo-daemon": {
+        const value = requireValue(arg, argv, i);
+        if (value !== "up" && value !== "down") throw new Error(`--paseo-daemon must be up or down, got '${value}'`);
+        setPaseo(arg, { daemon: value });
+        i += 1;
+        break;
+      }
+      case "--paseo-up-after":
+        setPaseo(arg, { upAfter: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
+        i += 1;
+        break;
+      case "--paseo-target":
+        setPaseo(arg, { target: requireValue(arg, argv, i) });
+        i += 1;
+        break;
+      case "--paseo-start-command":
+        setPaseo(arg, { startCommand: requireValue(arg, argv, i) });
+        i += 1;
+        break;
+      case "--paseo-no-start-command": {
+        const { startCommand: _dropped, ...rest } = paseo;
+        paseo = rest;
+        paseoUsed ??= arg;
+        break;
+      }
+      case "--paseo-runtime": {
+        const raw = requireValue(arg, argv, i);
+        const first = raw.indexOf(":");
+        const second = raw.indexOf(":", first + 1);
+        const provider = raw.slice(0, first);
+        const label = second < 0 ? raw.slice(first + 1) : raw.slice(first + 1, second);
+        const model = second < 0 ? "" : raw.slice(second + 1);
+        if (first < 1 || label === "") throw new Error(`--paseo-runtime must be <provider>:<label>[:<model>], got '${raw}'`);
+        setPaseo(arg, { runtime: { provider, label, ...(model === "" ? {} : { model }) } });
+        i += 1;
+        break;
+      }
+      case "--paseo-extensions":
+        setPaseo(arg, { extensions: requireValue(arg, argv, i).split(",").filter((name) => name !== "") });
+        i += 1;
+        break;
+      case "--paseo-remote":
+        setPaseo(arg, { remote: true });
+        break;
+      case "--paseo-workspace":
+        setPaseo(arg, { workspace: requireValue(arg, argv, i) });
+        i += 1;
+        break;
+      case "--paseo-workspaces-changed":
+        setPaseo(arg, { workspacesChanged: true });
+        break;
+      case "--paseo-import-fail":
+      case "--paseo-import-fail=session_open":
+        setPaseo(arg, { importFail: "session_open" });
+        break;
+      case "--paseo-import-fail=import_failed":
+      case "--paseo-import-fail=already_imported":
+        setPaseo(arg, { importFail: arg.split("=")[1] as PaseoImportFailure });
+        break;
+      case "--paseo-delay":
+        setPaseo(arg, { delayMs: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
+        i += 1;
+        break;
+      case "--paseo-cut":
+        setPaseo(arg, { cutMs: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
+        i += 1;
+        break;
+      case "--paseo-on-open":
+        setPaseo(arg, { onOpen: requireValue(arg, argv, i) });
+        i += 1;
+        break;
       case "--agent-info":
         agentInfo = parseAgentInfo(requireValue(arg, argv, i));
         i += 1;
@@ -336,6 +417,10 @@ export function parseArgs(
     throw new Error("--hold needs --scenario task-messages");
   }
 
+  if (paseoUsed !== undefined && scenario !== "paseo") {
+    throw new Error(`${paseoUsed} needs --scenario paseo`);
+  }
+
   if (persist && sessionsPath === undefined) {
     throw new Error("--persist requires --sessions <file>");
   }
@@ -379,5 +464,6 @@ export function parseArgs(
     sessionDelayMs,
     sessionHeartbeatMs,
     sessionPermission,
+    paseo,
   };
 }
