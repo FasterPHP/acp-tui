@@ -102,14 +102,15 @@ export function isRemotePaseo(session: Pick<Session, "paseo">): boolean {
   return session.paseo?.agent.daemon?.remote === true;
 }
 
-/** The splash's second identity row for a remote session: `<name> · <host path>`, or whichever of
- *  them is known; null when neither is (the launch directory is shown then). */
-export function workspaceLine(session: Pick<Session, "configOptions" | "paseo">): string | null {
+/** The splash's second identity row for a remote session: the workspace's name and host path, or
+ *  whichever of them is known (the splash joins them with its separator, `·`); null when neither
+ *  is (the launch directory is shown then). */
+export function workspaceParts(session: Pick<Session, "configOptions" | "paseo">): readonly string[] | null {
   if (!isRemotePaseo(session)) return null;
   const workspace = sessionWorkspace(session);
   if (workspace === null) return null;
   const parts = [workspace.name, workspace.path].filter((p): p is string => p !== null && p !== "");
-  return parts.length > 0 ? parts.join(" · ") : null;
+  return parts.length > 0 ? parts : null;
 }
 
 /** One workspace of `_paseo/workspaces/list` or `_paseo/workspaces_changed`, or null. */

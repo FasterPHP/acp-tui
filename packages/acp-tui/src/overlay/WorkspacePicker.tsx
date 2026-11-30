@@ -15,7 +15,7 @@
 //   `no workspace chosen for <target>` below the command line.
 // - Another overlay (the palette) may take the slot; the picker takes it back, with the focus,
 //   when that closes, since the session cannot go on without a workspace.
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type Accessor, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { TextAttributes, type BoxRenderable, type KeyEvent } from "@opentui/core";
 import { agentErrorText } from "../agent/errors.ts";
@@ -142,27 +142,32 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
   });
   const select = (n: number): void => void setHeld(shown()[n]?.id ?? null);
 
-  // The slot and the focus are the picker's while it is open; taken back when another overlay closes.
+  // The slot and the focus are the picker's while it is open; taken back when another overlay
+  // closes. What held them when it opened (the session list, for its "New session with" row) has
+  // them back when it closes.
+  const previous = untrack(() => ({ overlay: store.ui.overlay, focus: store.ui.focus }));
+  const take = () =>
+    batch(() => {
+      store.setOverlay(WORKSPACE_PICKER_OVERLAY);
+      store.setFocus("overlay");
+    });
+  take();
   createEffect(
     on(
       () => [store.ui.overlay, store.ui.focus] as const,
       ([overlay, focus]) => {
-        if (overlay === null || (overlay === WORKSPACE_PICKER_OVERLAY && focus !== "overlay")) {
-          batch(() => {
-            store.setOverlay(WORKSPACE_PICKER_OVERLAY);
-            store.setFocus("overlay");
-          });
-        }
+        if (overlay === null || (overlay === WORKSPACE_PICKER_OVERLAY && focus !== "overlay")) take();
       },
+      { defer: true },
     ),
   );
   onCleanup(() => {
-    if (store.ui.overlay === WORKSPACE_PICKER_OVERLAY) {
-      batch(() => {
-        store.setOverlay(null);
-        if (store.ui.focus === "overlay") store.setFocus("prompt");
-      });
-    }
+    if (store.ui.overlay !== WORKSPACE_PICKER_OVERLAY) return;
+    const overlay = previous.overlay === WORKSPACE_PICKER_OVERLAY ? null : previous.overlay;
+    batch(() => {
+      store.setOverlay(overlay);
+      if (store.ui.focus === "overlay") store.setFocus(overlay !== null ? "overlay" : previous.focus === "overlay" ? "prompt" : previous.focus);
+    });
   });
 
   function choose(): void {
@@ -274,7 +279,7 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
         position="absolute"
         left={0}
         bottom={OVERLAY_BOTTOM}
-        zIndex={100}
+        zIndex={200}
         width={dims().width}
         height={layout().lines.length}
         flexDirection="column"

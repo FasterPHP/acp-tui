@@ -295,7 +295,7 @@ describe("splash behind a Paseo bridge (tui-paseo \"Harness and model through Pa
 
 describe("splash on a remote Paseo session (phase-2c, tui-paseo \"Workspace shown for remote sessions\")", () => {
   test("the second identity row is the workspace and its host path in place of the directory", () => {
-    const rows = text(splashLayout({ ...INPUT, workspace: "app · /srv/app" }, 100, 30).rows);
+    const rows = text(splashLayout({ ...INPUT, workspace: ["app", "/srv/app"] }, 100, 30).rows);
     expect(rows.map((r) => r.trim())).toContain("app · /srv/app");
     expect(rows.join("\n")).not.toContain("repo-b");
   });

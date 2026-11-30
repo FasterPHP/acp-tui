@@ -40,7 +40,7 @@ export function Splash(props: { view: SessionView }): JSX.Element {
         viaPaseo: props.view.viaPaseo,
         model: props.view.model,
         cwd: props.view.cwd,
-        workspace: props.view.workspaceLine ?? null,
+        workspace: props.view.workspace ?? null,
         launch: launched(),
         connecting: connecting(),
         phase: store.ui.initialized ? "opening" : "starting",

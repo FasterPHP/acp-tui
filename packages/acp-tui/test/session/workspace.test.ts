@@ -11,7 +11,7 @@ import {
   readWorkspaceList,
   recentWorkspaceIds,
   sessionWorkspace,
-  workspaceLine,
+  workspaceParts,
 } from "../../src/session/workspace.ts";
 import { workspaceItem } from "../../src/overlay/WorkspacePicker.tsx";
 import { filterItems } from "../../src/overlay/list.ts";
@@ -62,26 +62,26 @@ describe("needsWorkspacePicker", () => {
   });
 });
 
-describe("sessionWorkspace and workspaceLine", () => {
+describe("sessionWorkspace and workspaceParts", () => {
   test("a chosen workspace: its name and host path from the option's entry", () => {
     expect(sessionWorkspace(session(agent(true), "ws-app"))).toEqual({ id: "ws-app", name: "app", path: "/srv/app" });
-    expect(workspaceLine(session(agent(true), "ws-app"))).toBe("app · /srv/app");
+    expect(workspaceParts(session(agent(true), "ws-app"))).toEqual(["app", "/srv/app"]);
   });
   test("a new workspace in a host folder: the path alone", () => {
     expect(sessionWorkspace(session(agent(true), "new:/srv/app"))).toEqual({ id: null, name: null, path: "/srv/app" });
-    expect(workspaceLine(session(agent(true), "new:/srv/app"))).toBe("/srv/app");
+    expect(workspaceParts(session(agent(true), "new:/srv/app"))).toEqual(["/srv/app"]);
   });
   test("the response's metadata when the option says nothing", () => {
     expect(sessionWorkspace(session(agent(true), null, { id: "ws-x", name: "x" }))).toEqual({ id: "ws-x", name: "x", path: null });
   });
   test("no line on a local target, or with nothing chosen", () => {
-    expect(workspaceLine(session(agent(false), "ws-app"))).toBeNull();
-    expect(workspaceLine(session(agent(true), ""))).toBeNull();
+    expect(workspaceParts(session(agent(false), "ws-app"))).toBeNull();
+    expect(workspaceParts(session(agent(true), ""))).toBeNull();
   });
   test("names are sanitised onto one line", () => {
     const s = session(agent(true), "ws-app");
     (s.configOptions[0] as unknown as { options: { value: string; name: string; description?: string }[] }).options[2] = { value: "ws-app", name: "a\u001b[31mpp\nx", description: "/srv/\u0007app" };
-    expect(workspaceLine(s)).not.toMatch(/[\u0000-\u001f]/);
+    expect(workspaceParts(s)!.join(" ")).not.toMatch(/[\u0000-\u001f]/);
   });
 });
 

@@ -2,7 +2,7 @@
 // pure functions from the session view-model"). Derived by a pure function from
 // the acp-model Session plus agent and UI state, so the session store adapter
 // can recompute it on every change and tests can build one directly.
-import { workspaceLine } from "../session/workspace.ts";
+import { workspaceParts } from "../session/workspace.ts";
 import { sanitise, type ConnectionState, type Session, type SessionOpenMode, type TurnState } from "acp-model";
 import { DEFAULT_MODEL_LABEL, legacyModelOption, modelDisplayName, type ModelListSettings } from "./provider-groups.ts";
 import { profileFor } from "../agent/harness-profiles.ts";
@@ -44,9 +44,9 @@ export interface SessionView {
   /** True for a session whose `_meta.paseo.runtime` names what runs behind the bridge: `agent` is then
    *  the runtime's label and the splash reads `<label> via Paseo`. */
   viaPaseo: boolean;
-  /** A remote Paseo session's workspace, `<name> · <host path>` (src/session/workspace.ts), shown on
-   *  the splash in place of the directory; null otherwise. Absent in fixtures built by hand. */
-  workspaceLine?: string | null;
+  /** A remote Paseo session's workspace name and host path (src/session/workspace.ts), shown on the
+   *  splash in place of the directory; null otherwise. Absent in fixtures built by hand. */
+  workspace?: readonly string[] | null;
   /** Current model name from the `model` config option, else the legacy model state, if the
    *  agent reported either. */
   model: string | null;
@@ -248,7 +248,7 @@ export function deriveSessionView(session: Session, input: ViewInput = {}): Sess
     agentProfileVersion: profile !== null ? clean(profile.version) : null,
     agentVersion: runtime !== null ? null : clean(agent?.version),
     viaPaseo: runtime !== null,
-    workspaceLine: workspaceLine(session),
+    workspace: workspaceParts(session),
     model: clean(selectedName(session, "model", input.models) ?? legacyModelName(session, input.models) ?? runtime?.model),
     mode: clean(mode),
     cwd: clean(session.cwd),

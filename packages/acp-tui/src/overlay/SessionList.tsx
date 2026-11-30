@@ -531,7 +531,9 @@ function SessionListOverlay(props: {
         height={layout().lines.length}
         flexDirection="column"
         focusable
-        focused={store.ui.focus === "overlay"}
+        // Not while the workspace picker, opened by a "New session with" row on a remote Paseo
+        // target, holds the slot over the list.
+        focused={store.ui.focus === "overlay" && store.ui.overlay === SESSION_LIST_OVERLAY}
         backgroundColor={theme.color("surface.overlay")}
         onKeyDown={onKeyDown}
         {...listPointer({

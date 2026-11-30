@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
 import { READY } from "../pty/regions.ts";
-import { listBody, listWorld, mainText, unframe, type ListWorld } from "./list-world.ts";
+import { listBody, listRows, listWorld, mainText, unframe, type ListWorld } from "./list-world.ts";
 
 let session: PtySession | null = null;
 afterEach(async () => {
@@ -149,6 +149,54 @@ describe("Workspace picker for remote Paseo targets", () => {
     await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
     await s.waitFor(() => w.index().listAll().length === 1, 5000);
     expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
+  }, 40000);
+});
+
+describe("The picker from the session list", () => {
+  const newRow = (s: PtySession) => listBody(s).some((r) => r.includes("New session with paseo"));
+
+  test("New session with paseo on a remote target: the picker opens over the list; Esc puts the message in the list's footer", async () => {
+    const w = world(["--paseo-remote"]);
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor(newRow, 20000);
+    await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+    s.sendKeys("Enter");
+    await s.waitFor(pickerOpen, 10000);
+    s.sendKeys("Esc");
+    await s.waitFor((p) => !pickerOpen(p) && listBody(p).some((r) => r.includes(`no workspace chosen for ${TARGET}`)), 10000);
+    expect(configSets(w)).toEqual([]);
+    // The list has the keys again.
+    s.sendKeys({ text: "zz" });
+    await s.waitFor((p) => listBody(p)[0]?.includes("zz") ?? false, 5000);
+  }, 40000);
+
+  test("New session with paseo on a remote target: Enter in the picker sets Workspace and the session starts", async () => {
+    const w = world(["--paseo-remote"]);
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor(newRow, 20000);
+    await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+    s.sendKeys("Enter");
+    await s.waitFor(pickerOpen, 10000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => !pickerOpen(p) && listRows(p).length === 0 && READY.test(screen(p)), 10000);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-lib"]);
+    await s.waitFor((p) => screen(p).includes("lib · /srv/lib"), 5000);
+  }, 40000);
+});
+
+describe("The workspace in the index", () => {
+  test("A reopened remote session is recorded with the workspace its response names", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    const fixture = w.sessions("store", [{ sessionId: "s-1", cwd: repo, title: "Earlier" }]);
+    w.configure({ paseo: ["--scenario", "paseo", "--paseo-target", TARGET, "--paseo-remote", "--sessions", fixture] });
+    const s = start(w, ["paseo", "--resume", "s-1"]);
+    await s.waitFor(READY, 20000);
+    await s.waitFor(() => w.index().listAll().length === 1, 5000);
+    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-loaded", name: "repo" });
+    expect(pickerRows(s)).toEqual([]);
   }, 40000);
 });
 
