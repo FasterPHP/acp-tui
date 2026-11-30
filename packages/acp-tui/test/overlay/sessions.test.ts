@@ -537,14 +537,21 @@ describe("workspace names on a remote Paseo target (phase-2c, tui-paseo \"Worksp
     current: true,
     workspace: "lib",
   };
-  test("the directory column shows the workspace's name when the harness is remote", () => {
-    const item = sessionListItem(row, { now: 0, home: null, remote: true });
+  const REMOTE = { name: "Paseo (build-host, paseo)", remote: true };
+  test("the directory column shows the workspace's name when the harness is remote, and the harness column names the Paseo", () => {
+    const item = sessionListItem(row, { now: 0, home: null, paseo: REMOTE });
+    expect(item.details?.[0]).toBe("Paseo (build-host, paseo)");
     expect(item.details?.[2]).toBe("lib");
     expect(item.search).toContain("lib");
   });
   test("on a local target, or for another harness's row, the directory stays", () => {
     expect(sessionListItem(row, { now: 0, home: null }).details?.[2]).toBe("/home/user/repo");
-    expect(sessionListItem({ ...row, current: false }, { now: 0, home: null, remote: true }).details?.[2]).toBe("/home/user/repo");
+    expect(sessionListItem(row, { now: 0, home: null, paseo: { name: "Paseo (local, paseo)", remote: false } }).details).toEqual(["Paseo (local, paseo)", expect.any(String), "/home/user/repo"]);
+    expect(sessionListItem({ ...row, current: false }, { now: 0, home: null, paseo: REMOTE }).details?.[2]).toBe("/home/user/repo");
+  });
+  test("another harness's row is named by the daemon the index records", () => {
+    expect(sessionListItem({ ...row, current: false, agent: "claude", daemon: { target: "gpu-box:6767", serverId: "s" } }, { now: 0, home: null }).details?.[0]).toBe("Paseo (gpu-box, claude)");
+    expect(sessionListItem({ ...row, current: false, agent: "claude", daemon: { target: "127.0.0.1:6767" } }, { now: 0, home: null }).details?.[0]).toBe("Paseo (local, claude)");
   });
   test("a listed session's workspace name comes from its _meta.paseo, and the index fills in", () => {
     const listed = [{ sessionId: "r1", cwd: "/srv/lib", title: "Remote work", _meta: { paseo: { workspace: { id: "ws-lib", name: "lib" } } } }];

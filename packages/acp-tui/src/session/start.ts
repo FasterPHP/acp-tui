@@ -62,7 +62,7 @@ import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
-import { needsWorkspacePicker, newWorkspaceValue, noWorkspaceMessage, rememberChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
+import { daemonOf, needsWorkspacePicker, newWorkspaceValue, paseoName, noWorkspaceMessage, rememberChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -658,11 +658,12 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const pickWorkspace = (using: ConnectedController, ask: WorkspacePickerAsk, target: string) =>
     ask({
       target,
+      name: paseoName(paseo?.daemon?.target ?? null, paseo?.daemon?.remote === true, launch.agentName === AD_HOC_AGENT ? commandDisplayName(launch.command) : launch.agentName),
       list: async () => readWorkspaceList(await using.extMethod(WORKSPACES_LIST_METHOD, {})),
       onChange: (listener) => using.onExtNotification((method, params) => {
         if (method === WORKSPACES_CHANGED_METHOD) listener(params);
       }),
-      recent: recentWorkspaceIds(index.listAll(), launch.agentName),
+      recent: recentWorkspaceIds(index.listAll(), launch.agentName, daemonOf(paseo)),
       // A new workspace in the chosen workspace's folder, as the bridge's `--workspace` makes one.
       choose: async (workspace) => {
         const sessionId = using.getSession().id;

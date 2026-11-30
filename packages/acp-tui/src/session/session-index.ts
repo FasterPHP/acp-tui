@@ -70,6 +70,12 @@ export interface RecordedWorkspace {
   readonly name: string | null;
 }
 
+/** The Paseo daemon a session ran on, from `initialize`'s `_meta.paseo` (both optional). */
+export interface RecordedDaemon {
+  readonly target?: string;
+  readonly serverId?: string;
+}
+
 /** The longest stored ID kept (a session ID, a workspace ID). */
 const ID_FIELD_MAX = 200;
 
@@ -81,6 +87,17 @@ export function cleanWorkspace(value: unknown): RecordedWorkspace | null {
   if (id === "") return null;
   const name = typeof raw["name"] === "string" ? oneLine(raw["name"]).slice(0, ID_FIELD_MAX) || null : null;
   return { id, name };
+}
+
+/** A recorded daemon cleaned for the index, or null when it holds neither a target nor a server ID. */
+export function cleanDaemon(value: unknown): RecordedDaemon | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const field = (v: unknown) => (typeof v === "string" ? oneLine(v).slice(0, ID_FIELD_MAX) : "");
+  const target = field(raw["target"]);
+  const serverId = field(raw["serverId"]);
+  if (target === "" && serverId === "") return null;
+  return { ...(target ? { target } : {}), ...(serverId ? { serverId } : {}) };
 }
 
 /** A recorded transport, or null when it is not one (a record without one is `direct`). */
@@ -119,6 +136,8 @@ export interface SessionRecord {
   readonly movedTo?: string;
   /** A Paseo session's workspace (absent: none reported, or a direct session). */
   readonly workspace?: RecordedWorkspace;
+  /** The Paseo daemon the session ran on (absent: a direct session, or an older entry). */
+  readonly daemon?: RecordedDaemon;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -143,6 +162,8 @@ export interface RecordInput extends SessionKey {
   readonly movedTo?: string;
   /** A Paseo session's workspace. */
   readonly workspace?: RecordedWorkspace;
+  /** The Paseo daemon the session ran on. */
+  readonly daemon?: RecordedDaemon;
   /** Creation and last-activity time, as epoch milliseconds; default now. */
   readonly at?: number;
 }
@@ -246,6 +267,7 @@ function readRecord(value: unknown): SessionRecord | null {
   const transport = cleanTransport(r["transport"]);
   const movedTo = cleanId(r["movedTo"]);
   const workspace = cleanWorkspace(r["workspace"]);
+  const daemon = cleanDaemon(r["daemon"]);
   return {
     sessionId: oneLine(r["sessionId"]),
     agent: oneLine(r["agent"]),
@@ -257,6 +279,7 @@ function readRecord(value: unknown): SessionRecord | null {
     ...(transport ? { transport } : {}),
     ...(movedTo ? { movedTo } : {}),
     ...(workspace ? { workspace } : {}),
+    ...(daemon ? { daemon } : {}),
     createdAt: r["createdAt"],
     updatedAt: r["updatedAt"],
   };
@@ -317,6 +340,7 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
         ...(line.record.transport ?? previous.transport ? { transport: (line.record.transport ?? previous.transport)! } : {}),
         ...(line.record.movedTo ?? previous.movedTo ? { movedTo: (line.record.movedTo ?? previous.movedTo)! } : {}),
         ...(line.record.workspace ?? previous.workspace ? { workspace: (line.record.workspace ?? previous.workspace)! } : {}),
+        ...(line.record.daemon ?? previous.daemon ? { daemon: (line.record.daemon ?? previous.daemon)! } : {}),
         createdAt: Date.parse(previous.createdAt) < Date.parse(line.record.createdAt) ? previous.createdAt : line.record.createdAt,
         title: line.record.title ?? previous.title,
         updatedAt: Date.parse(previous.updatedAt) > Date.parse(line.record.updatedAt) ? previous.updatedAt : line.record.updatedAt,
@@ -459,6 +483,7 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
       const transport = cleanTransport(input.transport);
       const movedTo = cleanId(input.movedTo);
       const workspace = cleanWorkspace(input.workspace);
+      const daemon = cleanDaemon(input.daemon);
       const record: SessionRecord = {
         sessionId: oneLine(input.sessionId),
         agent: oneLine(input.agent),
@@ -470,6 +495,7 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
         ...(transport ? { transport } : {}),
         ...(movedTo ? { movedTo } : {}),
         ...(workspace ? { workspace } : {}),
+        ...(daemon ? { daemon } : {}),
         createdAt: at,
         updatedAt: at,
       };

@@ -14,8 +14,8 @@
 // behind guards, and every shown string is sanitised onto one line; IDs are kept as sent (they are
 // only sent back), but never shown.
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
-import { hasPaseoExtension, type Session } from "acp-model";
-import { oneLine, type SessionRecord } from "./session-index.ts";
+import { hasPaseoExtension, type PaseoAgentMeta, type Session } from "acp-model";
+import { cleanDaemon, oneLine, type RecordedDaemon, type SessionRecord } from "./session-index.ts";
 
 /** The `Workspace` config option's ID. */
 export const WORKSPACE_OPTION_ID = "workspace";
@@ -172,10 +172,67 @@ export function applyWorkspaceChange(list: readonly PaseoWorkspace[], params: un
   return list;
 }
 
-/** The workspace IDs of `agent`'s recorded sessions, most recently active first, each once. */
-export function recentWorkspaceIds(records: readonly SessionRecord[], agent: string): string[] {
+// -- Which daemon ---------------------------------------------------------------------------------
+
+/** The daemon a Paseo bridge's `initialize` names (`daemon.target`, and the server ID from
+ *  `_meta.paseo` or `daemon.serverId`), cleaned for the index; null without either. */
+export function daemonOf(meta: PaseoAgentMeta | null | undefined): RecordedDaemon | null {
+  if (!meta) return null;
+  return cleanDaemon({ target: meta.daemon?.target ?? undefined, serverId: meta.serverId ?? meta.daemon?.serverId ?? undefined });
+}
+
+/** Whether a record ran on `daemon`: the server IDs when both have one, else the targets when both
+ *  have one; null when neither can be compared. */
+export function sameDaemon(recorded: RecordedDaemon | undefined, daemon: RecordedDaemon | null): boolean | null {
+  if (!recorded || !daemon) return null;
+  if (recorded.serverId && daemon.serverId) return recorded.serverId === daemon.serverId;
+  if (recorded.target && daemon.target) return recorded.target === daemon.target;
+  return null;
+}
+
+/** The host part of a daemon target: `build-host` of `build-host:6767`, `::1` of `[::1]:6767`, the
+ *  host of a URL; the target itself when it has no port. */
+export function targetHost(target: string): string {
+  let rest = target.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, "");
+  rest = rest.replace(/\/.*$/, "") || target.trim();
+  const bracket = /^\[([^\]]+)\](?::\d+)?$/.exec(rest);
+  if (bracket) return bracket[1]!;
+  const port = /^([^:]+):\d+$/.exec(rest);
+  return port ? port[1]! : rest;
+}
+
+/** How a Paseo daemon is named to the user: `Paseo (<host>, <entry>)`, with `local` for a daemon on
+ *  this machine (Marcus, 30 November 2026). */
+export function paseoName(target: string | null, remote: boolean, entry: string): string {
+  const host = !remote ? "local" : target ? oneLine(targetHost(target)) || "remote" : "remote";
+  return `Paseo (${host}, ${oneLine(entry)})`;
+}
+
+/** The Paseo bridge in use, as the session list names it. */
+export interface CurrentPaseo {
+  readonly name: string;
+  readonly remote: boolean;
+}
+
+/** Whether a recorded target is on this machine (loopback, `localhost`, a home or socket path): the
+ *  rule for records of a harness not running now, whose `initialize` is not at hand. */
+export function isLocalTarget(target: string): boolean {
+  const t = target.trim();
+  if (t === "" || t.startsWith("/") || t.startsWith("~") || /^unix:/i.test(t)) return true;
+  const host = targetHost(t).toLowerCase();
+  return host === "localhost" || host === "::1" || /^127\./.test(host);
+}
+
+/** The workspace IDs of `agent`'s recorded sessions, most recently active first, each once. With
+ *  `daemon`, of the records that ran on that daemon (server ID, else target); records that cannot
+ *  be compared fall back to the entry name. */
+export function recentWorkspaceIds(records: readonly SessionRecord[], agent: string, daemon: RecordedDaemon | null = null): string[] {
   const out: string[] = [];
-  const sorted = records.filter((r) => r.agent === agent && r.workspace).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+  const mine = (r: SessionRecord) => {
+    const same = sameDaemon(r.daemon, daemon);
+    return same ?? r.agent === agent;
+  };
+  const sorted = records.filter((r) => r.workspace && mine(r)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
   for (const record of sorted) if (!out.includes(record.workspace!.id)) out.push(record.workspace!.id);
   return out;
 }
@@ -195,8 +252,10 @@ export function orderWorkspaces(list: readonly PaseoWorkspace[], recent: readonl
 
 /** What the start asks the picker. */
 export interface WorkspaceQuestion {
-  /** The daemon's target, as the title names it. */
+  /** The daemon's target (the Esc message names it). */
   readonly target: string;
+  /** The daemon as the title names it: `Paseo (<host>, <entry>)` (`paseoName`). */
+  readonly name: string;
   /** Reads the daemon's workspaces (`_paseo/workspaces/list`). */
   list(): Promise<readonly PaseoWorkspace[]>;
   /** Calls `listener` with each `_paseo/workspaces_changed`'s params; returns the unsubscribe. */

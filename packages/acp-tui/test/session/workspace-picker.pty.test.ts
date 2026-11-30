@@ -57,7 +57,7 @@ describe("Workspace picker for remote Paseo targets", () => {
       const s = start(w, ["paseo"], size);
       await s.waitFor((p) => entries(p).length === 2, 20000);
       const rows = pickerRows(s);
-      expect(rows[0]).toContain(`Choose a workspace on ${TARGET}`);
+      expect(rows[0]).toContain(size.cols >= 100 ? "Choose a workspace on Paseo (build-host, paseo)" : "Choose a workspace on Paseo (build-h");
       for (const row of rows) expect(row.length).toBeLessThanOrEqual(size.cols);
       const listed = entries(s);
       expect(listed[0]).toMatch(/^lib\s+\/srv\/lib$/);
@@ -150,6 +150,7 @@ describe("Workspace picker for remote Paseo targets", () => {
     await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
     await s.waitFor(() => w.index().listAll().length === 1, 5000);
     expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
+    expect(w.index().listAll()[0]!.daemon).toEqual({ target: TARGET, serverId: "fake-paseo-server" });
   }, 40000);
 });
 

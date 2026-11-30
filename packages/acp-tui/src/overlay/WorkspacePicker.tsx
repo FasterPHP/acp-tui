@@ -203,7 +203,7 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
     const items = shown().map(workspaceItem);
     const empty = reading() ? "" : filter() !== "" ? "no matches" : `Paseo at ${oneLine(question.target)} has no workspaces`;
     const result = overlayLayout({
-      title: `Choose a workspace on ${oneLine(question.target)}`,
+      title: `Choose a workspace on ${question.name}`,
       filter: filter(),
       placeholder: "type to filter by name or path",
       items,

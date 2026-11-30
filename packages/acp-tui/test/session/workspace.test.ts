@@ -12,6 +12,11 @@ import {
   orderWorkspaces,
   readWorkspaceList,
   recentWorkspaceIds,
+  daemonOf,
+  paseoName,
+  sameDaemon,
+  targetHost,
+  isLocalTarget,
   sessionWorkspace,
   workspaceParts,
 } from "../../src/session/workspace.ts";
@@ -128,5 +133,39 @@ describe("the list, its changes and its order", () => {
   });
   test("the message after Esc", () => {
     expect(noWorkspaceMessage("build-host:6767")).toBe("no workspace chosen for build-host:6767");
+  });
+});
+
+describe("which daemon", () => {
+  test("daemonOf reads the target and the server ID (from _meta.paseo, else daemon.serverId)", () => {
+    expect(daemonOf(agent(true))).toEqual({ target: "build-host:6767", serverId: "s" });
+    expect(daemonOf({ ...agent(true), serverId: null })).toEqual({ target: "build-host:6767", serverId: "s" });
+    expect(daemonOf(null)).toBeNull();
+  });
+  test("sameDaemon compares server IDs, else targets, else cannot tell", () => {
+    expect(sameDaemon({ serverId: "a", target: "x" }, { serverId: "a", target: "y" })).toBe(true);
+    expect(sameDaemon({ serverId: "a", target: "x" }, { serverId: "b", target: "x" })).toBe(false);
+    expect(sameDaemon({ target: "x" }, { serverId: "b", target: "x" })).toBe(true);
+    expect(sameDaemon({ serverId: "a" }, { target: "x" })).toBeNull();
+    expect(sameDaemon(undefined, { target: "x" })).toBeNull();
+  });
+  test("recent workspaces come from records of the same server, else of the same entry", () => {
+    const rec = (agentName: string, ws: string, day: number, daemon?: object) =>
+      ({ agent: agentName, sessionId: ws + day, directory: "/", title: null, createdAt: `2026-11-0${day}T00:00:00Z`, updatedAt: `2026-11-0${day}T00:00:00Z`, workspace: { id: ws, name: ws }, ...(daemon ? { daemon } : {}) }) as unknown as SessionRecord;
+    const records = [rec("other", "ws-app", 3, { serverId: "s" }), rec("paseo", "ws-lib", 2, { serverId: "elsewhere" }), rec("paseo", "ws-docs", 1)];
+    expect(recentWorkspaceIds(records, "paseo", { target: "build-host:6767", serverId: "s" })).toEqual(["ws-app", "ws-docs"]);
+    expect(recentWorkspaceIds(records, "paseo")).toEqual(["ws-lib", "ws-docs"]);
+  });
+  test("the Paseo's name: host part of the target, or local", () => {
+    expect(targetHost("build-host:6767")).toBe("build-host");
+    expect(targetHost("[::1]:6767")).toBe("::1");
+    expect(targetHost("ws://gpu-box:6767/path")).toBe("gpu-box");
+    expect(targetHost("gpu-box")).toBe("gpu-box");
+    expect(paseoName("build-host:6767", true, "paseo")).toBe("Paseo (build-host, paseo)");
+    expect(paseoName("127.0.0.1:6767", false, "claude")).toBe("Paseo (local, claude)");
+    expect(isLocalTarget("127.0.0.1:6767")).toBe(true);
+    expect(isLocalTarget("localhost:6767")).toBe(true);
+    expect(isLocalTarget("/home/u/.paseo")).toBe(true);
+    expect(isLocalTarget("build-host:6767")).toBe(false);
   });
 });
