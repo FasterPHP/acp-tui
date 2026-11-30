@@ -90,6 +90,7 @@ import { readConfigDirectories } from "../agent/resolve.ts";
 import { openSessionIndex } from "../session/session-index.ts";
 import { SessionOpenFailure } from "../session/start.ts";
 import { createSessionStore, type SessionStore } from "../session/store.ts";
+import { watchTimelineReset } from "../session/paseo-reload.ts";
 import { createSessionSwitcher } from "../session/switch.ts";
 import { createSessionList } from "../overlay/SessionList.tsx";
 import { createCursorColour, type CursorColour } from "./cursor-colour.ts";
@@ -340,6 +341,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     // the tab `claude` as its process starts): the title is set again at those moments too.
     onHarnessActivity: (activity) => terminalSignals.harnessActivity(activity),
   });
+  // A reset of Paseo's timeline reloads the session in use (tui-paseo "Reload on a timeline reset").
+  watchTimelineReset({ store, switcher, notify: notice, logger: options.logger });
   const controller = () => switcher.current()?.controller ?? null;
   /** The notice while the harness is starting: `auggie is still starting`. */
   const stillStarting = (): string => `${splashLaunch(switcher.current()?.launch ?? launch).harness} is still starting`;

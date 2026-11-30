@@ -33,6 +33,7 @@ import { launchAgent, type LaunchedAgent } from "../agent/launch.ts";
 import { isAuthRequired, isLoggedOutSignature, isNoApiKey, loggedOutStartMessage, loginCommandFor, LoginRequiredError, loginMessage, noApiKeyMessage } from "../agent/login.ts";
 import { type HarnessProfile, profileFor } from "../agent/harness-profiles.ts";
 import { agentErrorText } from "../agent/errors.ts";
+import { FOREIGN_TURN_NOTICE, paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { indexingIntercept, type IndexingSink } from "../agent/indexing.ts";
 import { createDebugLogger, type DebugLogger } from "../log.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
@@ -205,6 +206,8 @@ export interface StartSessionOptions {
    *  (agent/harness-activity.ts): the moments a harness may have retitled the Windows console, so
    *  the title is set again (renderer/terminal-signals.ts). Never for a replay's updates. */
   onActivity?(activity: HarnessActivity): void;
+  /** Shows acp-tui's own notice in the prompt box's border (`daemon_unreachable` after start-up). */
+  onNotice?(text: string): void;
   /** How long `detach()` waits for the child to exit on its own before killing it (ms). */
   detachGraceMs?: number;
   /** Answers elicitation requests and advertises the capability (the app always gives one). */
@@ -584,6 +587,18 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
               return;
             }
             logger.log({ event: "prompt_error", sessionId });
+            // The bridge's own refusals (tui-paseo "Errors from the bridge"): a turn another client
+            // started shows the foreign-turn notice, and a daemon that went away the bridge's
+            // message in the prompt box's border too. Any other kind is an ordinary agent error.
+            const kind = paseoErrorKind(error);
+            if (kind === "turn_running") {
+              dispatch({ type: "prompt_error", message: FOREIGN_TURN_NOTICE, at: now() });
+              return;
+            }
+            if (kind === "daemon_unreachable") {
+              const text = paseoErrorMessage(error);
+              if (text !== null) options.onNotice?.(text);
+            }
             if (isNoApiKey(profile, error)) {
               // Auggie 1.x with no login answers every prompt `No API key found ...` (spec "Auggie 1.x not logged in on a prompt").
               dispatch({ type: "prompt_error", message: noApiKeyMessage(error, loginOptions), at: now() });

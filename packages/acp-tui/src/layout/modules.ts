@@ -103,10 +103,11 @@ export function formatElapsed(ms: number): string {
 }
 
 /** What `turn-state` shows while a two-press state is armed; the key comes from the key map. */
-export function armedText(armed: ArmedState): string {
+export function armedText(armed: ArmedState, viaPaseo = false): string {
   switch (armed.kind) {
     case "detach":
-      return `${armed.key} again to detach and stop the turn`;
+      // Through Paseo's extensions the agent keeps running when acp-tui detaches (tui-paseo "Detach hint through Paseo").
+      return viaPaseo ? `${armed.key} again to detach; the turn goes on in Paseo` : `${armed.key} again to detach and stop the turn`;
     case "interrupt":
       return `${armed.key} again to interrupt`;
   }
@@ -231,8 +232,13 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
     fields: ["state"],
     defaults: defaults("{state}", 90, "muted"),
     render: (view, s) =>
-      fromTemplate(s, { state: { text: view.connection, token: view.connection === "disconnected" ? "danger" : undefined } }),
-    neverDrop: (view) => view.connection === "disconnected",
+      fromTemplate(s, {
+        state: {
+          text: view.connection,
+          token: view.connection === "disconnected" || view.connection === "disconnected from Paseo" ? "danger" : view.connection === "reconnecting to Paseo" ? "warning" : undefined,
+        },
+      }),
+    neverDrop: (view) => view.connection === "disconnected" || view.connection === "disconnected from Paseo",
   },
   "turn-state": {
     // `state` is what the row needs to say: the armed two-press state, else `idle` or
@@ -246,7 +252,7 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
       const elapsed = view.turnStartedAt === null ? null : formatElapsed(view.now - view.turnStartedAt);
       const armed = view.ui.armed;
       const state = armed
-        ? { text: armedText(armed), token: "warning" as const }
+        ? { text: armedText(armed, view.paseoLink !== null), token: "warning" as const }
         : view.opening
           ? { text: view.opening === "load" ? `loading ${view.loaded ?? 0}` : "opening", token: "tool.running" as const }
           : { text: view.turnState, token: TURN_TOKENS[view.turnState] };

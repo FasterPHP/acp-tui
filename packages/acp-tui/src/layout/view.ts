@@ -57,7 +57,10 @@ export interface SessionView {
   /** The platform whose path rules the `cwd` module applies (tests inject `win32`); absent = this one. */
   platform?: NodeJS.Platform;
   /** `starting` until `initialize` has been answered, then `opening` until the session has started. */
-  connection: ConnectionState | "starting" | "opening";
+  connection: ConnectionState | "starting" | "opening" | "reconnecting to Paseo" | "disconnected from Paseo";
+  /** Paseo's link state (`connected` until a `_paseo/connection` says otherwise) for a session with
+   *  Paseo's extensions; null for any other session. */
+  paseoLink: "connected" | "reconnecting" | "disconnected" | null;
   turnState: TurnState;
   /** How the session is being opened (`load` or `resume`), or null once it is open
    *  (mvp-sessions task 6.2); absent in fixtures built by hand. */
@@ -212,6 +215,17 @@ export function configPills(session: Session, models?: ModelListSettings): Confi
   return out;
 }
 
+/** The process link wins: a bridge process that exited is `disconnected`. Otherwise Paseo's own
+ *  link (with the `connection` extension) says `reconnecting to Paseo` or `disconnected from
+ *  Paseo`, and `connected` only while neither is down (tui-paseo "Paseo connection state"). */
+function connectionText(session: Session): SessionView["connection"] {
+  if (session.connection === "disconnected") return "disconnected";
+  const link = session.paseo?.connection?.state;
+  if (link === "reconnecting") return "reconnecting to Paseo";
+  if (link === "disconnected") return "disconnected from Paseo";
+  return "connected";
+}
+
 export function deriveSessionView(session: Session, input: ViewInput = {}): SessionView {
   const agent = input.agent !== undefined ? input.agent : session.agent;
   let mode = selectedName(session, "mode");
@@ -235,7 +249,8 @@ export function deriveSessionView(session: Session, input: ViewInput = {}): Sess
     cwd: clean(session.cwd),
     additionalDirectories: session.additionalDirectories,
     home: input.home ?? null,
-    connection: input.connecting && input.harnessReady !== true ? (input.initialized === true ? "opening" : "starting") : session.connection,
+    connection: input.connecting && input.harnessReady !== true ? (input.initialized === true ? "opening" : "starting") : connectionText(session),
+    paseoLink: session.paseo !== null ? (session.paseo.connection?.state ?? "connected") : null,
     turnState: session.state,
     opening: session.opening,
     loaded: session.order.length,

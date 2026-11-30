@@ -58,6 +58,7 @@ import { CannotReopenError, connectAgent, type ConnectedController, type Launche
 import { createSessionRecorder, type SessionRecorder } from "./recorder.ts";
 import { userHome } from "../platform/paths.ts";
 import { agentErrorText } from "../agent/errors.ts";
+import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 
@@ -188,6 +189,12 @@ export function openFailure(error: unknown, sessionId: string, launch: Pick<Laun
     return new SessionOpenFailure(`cannot open ${session}: ${agent} cannot reopen sessions (no session/load or session/resume)`);
   }
   const tail = openHint ? `; ${openHint}` : "";
+  // The bridge does not know the session (tui-paseo "Errors from the bridge"): its message, then
+  // the hint, without the code that says nothing more.
+  if (paseoErrorKind(error) === "session_not_found") {
+    const said = paseoErrorMessage(error);
+    if (said !== null) return new SessionOpenFailure(`cannot open ${session} with ${agent}: ${said}${tail}`);
+  }
   const code = errorCode(error);
   const raw = agentErrorText(error);
   // The harness's message reaches the terminal: sanitised, one line.
@@ -250,7 +257,7 @@ function homeOf(options: Pick<StartLaunchOptions, "home">): string | null {
 
 /** Launches and initialises the agent `launch` names, in the session directory (or the launch
  *  directory when that has gone), with no session yet. Throws the agent's start-up errors. */
-export function connectLaunch(options: Pick<StartLaunchOptions, "launch" | "logger" | "elicitation" | "now" | "pace" | "onHarnessInitialized" | "onLaunched" | "onHarnessActivity" | "indexing">): Promise<ConnectedController> {
+export function connectLaunch(options: Pick<StartLaunchOptions, "launch" | "logger" | "elicitation" | "now" | "pace" | "onHarnessInitialized" | "onLaunched" | "onHarnessActivity" | "indexing" | "notify">): Promise<ConnectedController> {
   const { launch, logger } = options;
   // The agent runs in the session directory; one the index recorded may have gone since.
   const processCwd = isDirectory(launch.directory) ? launch.directory : launch.launchDirectory;
@@ -271,6 +278,7 @@ export function connectLaunch(options: Pick<StartLaunchOptions, "launch" | "logg
     ...(options.onLaunched ? { onLaunched: options.onLaunched } : {}),
     ...(options.onHarnessActivity ? { onActivity: options.onHarnessActivity } : {}),
     ...(options.indexing ? { indexing: options.indexing } : {}),
+    ...(options.notify ? { onNotice: options.notify } : {}),
   });
 }
 
