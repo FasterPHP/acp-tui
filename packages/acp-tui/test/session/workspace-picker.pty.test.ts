@@ -3,6 +3,7 @@
 // rule elsewhere", "Workspace shown for remote sessions"): the real CLI against fake-agent's `paseo`
 // scenario under a PTY, each run with its own configuration and session index. No bridge, no daemon.
 import { afterEach, describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { PtySession } from "../pty/harness.ts";
 import { READY } from "../pty/regions.ts";
 import { listBody, listRows, listWorld, mainText, unframe, type ListWorld } from "./list-world.ts";
@@ -193,7 +194,7 @@ describe("The workspace in the index", () => {
     // `--paseo-late-workspace`: the update sent when the first prompt creates the agent has no
     // Workspace option, and the option comes back `--paseo-delay` ms after the prompt's response
     // as the workspace the daemon made (`ws-made-1`, named after the prompt).
-    const w = world(["--paseo-remote", "--paseo-late-workspace", "--paseo-delay", "1500"]);
+    const w = world(["--paseo-remote", "--paseo-late-workspace"]);
     const s = start(w);
     await s.waitFor(pickerOpen, 20000);
     s.sendKeys({ text: "lib" });
@@ -202,12 +203,17 @@ describe("The workspace in the index", () => {
     await s.waitFor((p) => !pickerOpen(p) && READY.test(screen(p)), 10000);
     s.sendKeys({ text: "hello" }, "Enter");
     await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
-    await s.waitFor(() => w.index().listAll().length === 1, 5000);
-    // Recorded at the first answer while the option says nothing: the picker's choice.
-    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
-    // The workspace the daemon made replaces it once the option names it.
     await s.waitFor(() => w.index().listAll()[0]?.workspace?.id === "ws-made-1", 10000);
     expect(w.index().listAll()).toHaveLength(1);
+    // The index file holds both writes in order: recorded at the first answer while the option said
+    // nothing (the picker's choice), then again once the option named the workspace the daemon made.
+    const recorded = readFileSync(w.index().path, "utf8")
+      .split("\n")
+      .filter((line) => line.trim() !== "")
+      .map((line) => JSON.parse(line) as { kind?: string; record?: { workspace?: { id: string } } })
+      .filter((entry) => entry.kind === "recorded")
+      .map((entry) => entry.record?.workspace?.id ?? null);
+    expect(recorded).toEqual(["ws-lib", "ws-made-1"]);
     expect(w.index().listAll()[0]!).toMatchObject({ workspace: { id: "ws-made-1", name: "hello" }, title: "hello", daemon: { target: TARGET, serverId: "fake-paseo-server" } });
   }, 40000);
 

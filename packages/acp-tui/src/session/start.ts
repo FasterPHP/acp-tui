@@ -62,7 +62,7 @@ import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
-import { daemonOf, needsWorkspacePicker, newWorkspaceValue, paseoName, noWorkspaceMessage, rememberChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
+import { daemonOf, needsWorkspacePicker, newWorkspaceValue, paseoName, noWorkspaceMessage, rememberChosenWorkspace, forgetChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -679,7 +679,13 @@ export async function startOn(controller: ConnectedController, options: StartLau
       choose: async (workspace) => {
         const sessionId = using.getSession().id;
         if (sessionId) rememberChosenWorkspace(sessionId, workspace);
-        await using.setConfigOption(WORKSPACE_OPTION_ID, newWorkspaceValue(workspace));
+        try {
+          await using.setConfigOption(WORKSPACE_OPTION_ID, newWorkspaceValue(workspace));
+        } catch (error) {
+          // Refused: the choice must not stand in for the session's workspace.
+          if (sessionId) forgetChosenWorkspace(sessionId);
+          throw error;
+        }
       },
     });
 

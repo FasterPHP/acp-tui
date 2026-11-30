@@ -50,6 +50,16 @@ export function rememberChosenWorkspace(sessionId: string, workspace: PaseoWorks
   chosenWorkspaces.set(sessionId, { value: newWorkspaceValue(workspace), workspace });
 }
 
+/** Forgets the picker's choice for `sessionId` (the bridge refused it). */
+export function forgetChosenWorkspace(sessionId: string): void {
+  chosenWorkspaces.delete(sessionId);
+}
+
+// The last workspace each session was seen to be in by its ID (an option value naming a workspace):
+// once the daemon has made the workspace, an update that leaves the option out again keeps it,
+// never the picker's stand-in.
+const seenWorkspaces = new Map<string, SessionWorkspace>();
+
 /** What a session's workspace is known to be: the workspace it is in, or for a new workspace not yet
  *  made, the one its folder was chosen by in the picker (`id`; null when neither is known). */
 export interface SessionWorkspace {
@@ -104,11 +114,15 @@ export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo
     const entry = entriesOf(option).find((e) => e.value === value);
     const meta = session.paseo?.session?.workspace ?? null;
     const name = text(entry?.name) || (meta?.id === value ? meta.name : null) || null;
-    return { id: value, name, path: text(entry?.description) || null };
+    const seen = { id: value, name, path: text(entry?.description) || null };
+    if (session.id) seenWorkspaces.set(session.id, seen);
+    return seen;
   }
   // The option says nothing (it can be left out of an update for a while, as the bridge does
   // right after it creates the agent): the picker's choice for this session, else the response's
-  // `_meta.paseo.workspace`.
+  // `_meta.paseo.workspace`; a workspace already seen by its ID wins over both.
+  const seen = session.id ? seenWorkspaces.get(session.id) : undefined;
+  if (seen) return seen;
   const chosen = session.id ? chosenWorkspaces.get(session.id) : undefined;
   if (chosen) return { id: chosen.workspace.id, name: chosen.workspace.name, path: chosen.workspace.path || null };
   const meta = session.paseo?.session?.workspace ?? null;

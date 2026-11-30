@@ -26,16 +26,17 @@ function startPaseo(args: readonly string[]): PtySession {
   return session;
 }
 
-/** Opens the Provider picker from acp-tui's commands and chooses the entry `downs` rows below the current one. */
-async function chooseProvider(s: PtySession, downs: number): Promise<void> {
+/** Opens the Provider picker from acp-tui's commands and chooses the entry `downs` rows below the current one
+ *  (the keys reach the picker in order, so no wait is needed between them); `check` sees the open picker. */
+async function chooseProvider(s: PtySession, downs: number, check: (picker: string) => void = () => {}): Promise<void> {
   s.sendKeys("Ctrl+P");
   await s.waitFor((p) => screen(p).includes("Choose Provider"), 5000);
   s.sendKeys({ text: "provider" });
   await s.waitFor((p) => /Choose Provider/.test(screen(p)) && !/Choose Mode/.test(screen(p)), 5000);
   s.sendKeys("Enter");
-  await s.waitFor((p) => /╭─ Provider/.test(screen(p)), 5000);
+  await s.waitFor((p) => /╭─ Provider/.test(screen(p)) && /Fake two/.test(screen(p)), 5000);
+  check(screen(s));
   for (let i = 0; i < downs; i++) s.sendKeys("Down");
-  await Bun.sleep(100);
   s.sendKeys("Enter");
   await s.waitFor((p) => !/╭─ Provider/.test(screen(p)), 5000);
 }
@@ -47,7 +48,10 @@ describe("Harness label from the Provider option", () => {
     await s.waitFor((p) => identityRow(p).startsWith("Harness: Paseo"), 5000);
     expect(identityRow(s)).not.toContain("via Paseo");
     // Rows: No provider chosen (current), Fake, Fake two.
-    await chooseProvider(s, 2);
+    await chooseProvider(s, 2, (picker) => {
+      // The current entry has no description and is longer than the others: drawn whole.
+      expect(picker).toContain("● No provider chosen");
+    });
     await s.waitFor((p) => identityRow(p) === "Harness: Fake two via Paseo · Model: Fake2 fast", 5000);
   }, 40000);
 

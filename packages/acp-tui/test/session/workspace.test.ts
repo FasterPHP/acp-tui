@@ -8,6 +8,7 @@ import {
   needsWorkspacePicker,
   newWorkspaceValue,
   rememberChosenWorkspace,
+  forgetChosenWorkspace,
   noWorkspaceMessage,
   orderWorkspaces,
   readWorkspaceList,
@@ -167,5 +168,24 @@ describe("which daemon", () => {
     expect(isLocalTarget("localhost:6767")).toBe(true);
     expect(isLocalTarget("/home/u/.paseo")).toBe(true);
     expect(isLocalTarget("build-host:6767")).toBe(false);
+  });
+});
+
+describe("the picker's choice while the Workspace option says nothing", () => {
+  const lib = { id: "ws-lib", name: "lib", path: "/srv/lib", hostPath: "/srv/lib" };
+  const at = (id: string, configOptions: unknown[]) => ({ ...createSession(), id, configOptions: configOptions as SessionConfigOption[] }) as Session;
+  const made = { id: "workspace", name: "Workspace", type: "select", currentValue: "ws-made", options: [{ value: "ws-made", name: "hello", description: "/srv/lib" }] };
+
+  test("stands in while the option is absent, gives way to the made workspace, and never comes back", () => {
+    rememberChosenWorkspace("stand-in-1", lib);
+    expect(sessionWorkspace(at("stand-in-1", []))).toEqual({ id: "ws-lib", name: "lib", path: "/srv/lib" });
+    expect(sessionWorkspace(at("stand-in-1", [made]))).toEqual({ id: "ws-made", name: "hello", path: "/srv/lib" });
+    expect(sessionWorkspace(at("stand-in-1", []))).toEqual({ id: "ws-made", name: "hello", path: "/srv/lib" });
+  });
+
+  test("a refused choice is forgotten", () => {
+    rememberChosenWorkspace("stand-in-2", lib);
+    forgetChosenWorkspace("stand-in-2");
+    expect(sessionWorkspace(at("stand-in-2", []))).toBeNull();
   });
 });
