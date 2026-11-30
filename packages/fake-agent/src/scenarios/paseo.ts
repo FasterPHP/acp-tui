@@ -50,6 +50,8 @@ export interface PaseoOptions {
   readonly workspacesChanged: boolean;
   /** `--paseo-import-fail[=kind]`: `_paseo/import` fails with this error. */
   readonly importFail?: PaseoImportFailure;
+  /** `--paseo-import-load-fail`: `_paseo/import` succeeds, but `session/load` of an imported ID fails. */
+  readonly importLoadFail?: boolean;
   /** `--paseo-delay <ms>`: absolute pause before a detached script plays and between its steps. */
   readonly delayMs: number;
   /** `--paseo-cut <ms>`: absolute length of the cut. */
@@ -98,6 +100,11 @@ const REQUEST_CANCELLED_CODE = -32800;
 type FakeId = string;
 
 /** The error the bridge gives: -32603, a message with the detail, and slim data. */
+/** `session/load` of an imported session under `--paseo-import-load-fail`: an internal error with no Paseo kind. */
+export function importLoadFailure(sessionId: string): RequestError {
+  return new RequestError(-32603, `Paseo could not open session ${sessionId}: the provider exited while loading it`);
+}
+
 export function paseoError(kind: string, message: string, target?: string): RequestError {
   return new RequestError(-32603, message, { paseo: { error: kind, ...(target === undefined ? {} : { target }) } });
 }
@@ -170,7 +177,13 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     return paseoError("daemon_unreachable", message, target);
   }
 
-  function guard(_method: string): void {
+  // The IDs `_paseo/import` gave (for `--paseo-import-load-fail`).
+  const importedIds = new Set<string>();
+
+  function guard(method: string, sessionId?: string): void {
+    if (options.importLoadFail && method === "session/load" && sessionId !== undefined && importedIds.has(sessionId)) {
+      throw importLoadFailure(sessionId);
+    }
     if (!isDown()) return;
     failedRequests += 1;
     throw unreachable();
@@ -536,6 +549,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
           ],
         });
         providerOf.set(imported, provider);
+        importedIds.add(imported);
         return { sessionId: imported, check: { state: "not_open" } };
       }
       return undefined;

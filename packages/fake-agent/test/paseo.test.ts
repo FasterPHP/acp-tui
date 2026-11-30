@@ -407,6 +407,19 @@ describe("paseo scenario: workspaces and import", () => {
     });
   });
 
+  test("--paseo-import-load-fail: the import succeeds, session/load of the imported ID fails, and other sessions still load", async () => {
+    await run(["--paseo-import-load-fail"], async (cx) => {
+      await initialize(cx);
+      const result = (await cx.request("_paseo/import", { provider: "fake", sessionId: "direct-1", cwd: "/work" })) as { sessionId: string };
+      expect(result.sessionId).toBe("paseo-imported-1");
+      const error = (await rejectionOf(cx.request("session/load", { sessionId: result.sessionId, cwd: "/work", mcpServers: [] }))) as RequestError;
+      expect(error.code).toBe(-32603);
+      expect(error.message).toBe("Paseo could not open session paseo-imported-1: the provider exited while loading it");
+      const created = (await cx.request("session/new", { cwd: "/work", mcpServers: [] })) as { sessionId: string };
+      await cx.request("session/load", { sessionId: created.sessionId, cwd: "/work", mcpServers: [] });
+    });
+  });
+
   test("an extensions list without import leaves _paseo/import method-not-found", async () => {
     await run(["--paseo-extensions", "turn,runtime"], async (cx) => {
       const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);

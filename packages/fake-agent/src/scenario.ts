@@ -135,7 +135,7 @@ export interface Scenario {
   /** Called once, with the agent's host, when the agent is created. */
   attach?(host: ScenarioHost): void;
   /** Throws to refuse `session/new`, `session/load`, `session/resume` or `session/list` before any work (a daemon that is down). */
-  guard?(method: string): void;
+  guard?(method: string, sessionId?: string): void;
   /** Handles an extension method (`_paseo/import`); undefined when it is not one of the scenario's. */
   extMethod?(method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
   /** Called when `session/cancel` arrives for a session, after the agent has aborted its own turn. */

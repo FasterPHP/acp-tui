@@ -451,7 +451,7 @@ export function createFakeAgent(
       if (!canLoad) {
         throw RequestError.methodNotFound("session/load");
       }
-      scenario.guard?.("session/load");
+      scenario.guard?.("session/load", request.sessionId);
       const session = openable(request.sessionId);
       await holdSession(session.sessionId);
       const updates = await replay(session);

@@ -351,6 +351,9 @@ export function parseArgs(
       case "--paseo-import-fail=already_imported":
         setPaseo(arg, { importFail: arg.split("=")[1] as PaseoImportFailure });
         break;
+      case "--paseo-import-load-fail":
+        setPaseo(arg, { importLoadFail: true });
+        break;
       case "--paseo-delay":
         setPaseo(arg, { delayMs: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
         i += 1;
