@@ -197,7 +197,7 @@ describe("paseo scenario: foreign turns", () => {
       await harness.waitFor(() => harness.events.includes("update:tool_call"), "the held foreign turn");
       const error = (await rejectionOf(prompt(cx, session.sessionId, "again"))) as RequestError;
       expect(error.data).toEqual({ paseo: { error: "turn_running", target: "127.0.0.1:6767" } });
-      expect(error.message).toBe("A turn started on another Paseo client is running; wait for it to end");
+      expect(error.message).toBe("A turn is already running; wait for it to end or cancel it");
       expect(harness.events.includes("turn:cancelled:other")).toBe(false);
       await (cx as unknown as { notify(method: string, params: unknown): Promise<void> }).notify("session/cancel", { sessionId: session.sessionId });
       await harness.waitFor(() => harness.events.includes("turn:cancelled:other"), "the cancelled foreign turn");

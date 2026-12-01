@@ -697,7 +697,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
 
     async prompt(ctx: ScenarioContext): Promise<PromptResponse> {
       if (foreign.has(ctx.sessionId)) {
-        throw paseoError("turn_running", "A turn started on another Paseo client is running; wait for it to end", target);
+        throw paseoError("turn_running", "A turn is already running; wait for it to end or cancel it", target);
       }
       const text = promptText(ctx.prompt);
       const word = text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";

@@ -56,7 +56,7 @@ describe("data.paseo.error (task 9.4)", () => {
   });
 
   test("turn_running refuses the prompt with the foreign-turn notice, in place of the bridge's message", async () => {
-    const result = await promptRefused("turn_running", "A turn started on another Paseo client is running; wait for it to end");
+    const result = await promptRefused("turn_running", "A turn is already running; wait for it to end or cancel it");
     expect(result.lines).toEqual([FOREIGN_TURN_NOTICE]);
     expect(result.notices).toEqual([]);
     expect(result.state).toBe("idle");
