@@ -65,7 +65,8 @@ export interface SessionEntry {
   /** How the session is reopened: the index's transport (`direct` for a record without one); absent
    *  for a session only the harness in use lists, which opens as that harness runs. */
   readonly transport?: SessionTransport;
-  /** A Paseo session's workspace name (the harness's list, else the index); absent without one. */
+  /** A Paseo session's workspace name (the harness's list, else the index), else the name (or root)
+ *  of the project the index records while its new workspace has none; absent without either. */
   readonly workspace?: string;
   /** The Paseo daemon the index records it ran on. */
   readonly daemon?: RecordedDaemon;
@@ -84,6 +85,12 @@ export type SessionListEntry = NewSessionEntry | SessionEntry;
 
 /** The directory of the session in use, or every directory (`toggleScope`, Tab). */
 export type SessionScope = "directory" | "all";
+
+/** What a record names its session's place by: the workspace's name, else (a new workspace the
+ *  daemon has not named yet) the project's name, else its root; null without either. */
+export function recordedPlace(record: Pick<SessionRecord, "workspace" | "project">): string | null {
+  return record.workspace?.name || record.project?.name || record.project?.root || null;
+}
 
 /** After a remote session's workspace or host path in the directory column. */
 export const REMOTE_MARK = " (remote)";
@@ -169,7 +176,7 @@ export function mergeSessions(
         title: record.title ?? listedRow.title,
         ...(record.harness ? { harness: record.harness } : {}),
         ...(record.transport ? { transport: record.transport } : {}),
-        ...(listedRow.workspace ?? record.workspace?.name ? { workspace: (listedRow.workspace ?? record.workspace?.name)! } : {}),
+        ...(listedRow.workspace ?? recordedPlace(record) ? { workspace: (listedRow.workspace ?? recordedPlace(record))! } : {}),
         ...(record.daemon ? { daemon: record.daemon } : {}),
         updatedAt: instant(record.updatedAt) > instant(listedRow.updatedAt) ? record.updatedAt : listedRow.updatedAt,
       });
@@ -186,7 +193,7 @@ export function mergeSessions(
       current: mine,
       ...(record.harness ? { harness: record.harness } : {}),
       transport: record.transport ?? "direct",
-      ...(record.workspace?.name ? { workspace: record.workspace.name } : {}),
+      ...(recordedPlace(record) ? { workspace: recordedPlace(record)! } : {}),
       ...(record.daemon ? { daemon: record.daemon } : {}),
     });
   }

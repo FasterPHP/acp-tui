@@ -63,7 +63,7 @@ import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 import { needsProviderPicker, noProviderMessage, PROVIDER_OPTION_ID, type ConfigChoiceAsk } from "./provider-choice.ts";
-import { choiceValue, daemonOf, needsWorkspacePicker, offeredFolders, paseoName, noWorkspaceMessage, rememberChosenWorkspace, forgetChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
+import { choiceValue, daemonOf, needsWorkspacePicker, offeredFolders, paseoName, noWorkspaceMessage, rememberChosenWorkspace, forgetChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentPlaces, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -690,7 +690,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
       onChange: (listener) => using.onExtNotification((method, params) => {
         if (method === WORKSPACES_CHANGED_METHOD) listener(params);
       }),
-      recent: recentWorkspaceIds(index.listAll(), launch.agentName, daemonOf(paseo)),
+      recent: recentPlaces(index.listAll(), launch.agentName, daemonOf(paseo)),
       folders: offeredFolders(using.getSession()),
       // A new workspace in the project's root (`new:<root>`), or an existing workspace joined (its ID).
       choose: async (choice) => {

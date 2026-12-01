@@ -11,6 +11,8 @@ import {
   offeredFolders,
   orderProjects,
   readWorkspace,
+  recentPlaces,
+  sessionProject,
   rememberChosenWorkspace,
   forgetChosenWorkspace,
   noWorkspaceMessage,
@@ -84,11 +86,12 @@ describe("sessionWorkspace and workspaceParts", () => {
   });
   test("a new workspace chosen in the picker: the project's name and root, and no ID to record", () => {
     const s = { ...session(agent(true), "new:/srv/app"), id: "picked-1" } as Session;
-    const project = { key: "id:p", name: "app", root: "/srv/app", hostRoot: "/srv/app" };
+    const project = { key: "id:p", id: "p", name: "app", root: "/srv/app", hostRoot: "/srv/app" };
     rememberChosenWorkspace("picked-1", { kind: "new", project });
     expect(choiceValue({ kind: "new", project })).toBe("new:/srv/app");
     expect(sessionWorkspace(s)).toEqual({ id: null, name: "app", path: "/srv/app" });
     expect(workspaceParts(s)).toEqual(["app", "/srv/app"]);
+    expect(sessionProject(s)).toEqual({ id: "p", root: "/srv/app", name: "app" });
   });
   test("a workspace joined in the picker: its ID", () => {
     const joined = readWorkspace({ id: "ws-app", name: "app", path: "/srv/app" })!;
@@ -133,8 +136,9 @@ describe("the list, its changes and its order", () => {
       { agent: "paseo", sessionId: "2", directory: "/", title: null, createdAt: "2026-11-02T00:00:00Z", updatedAt: "2026-11-02T00:00:00Z", workspace: { id: "ws-lib", name: "lib" } },
       { agent: "other", sessionId: "3", directory: "/", title: null, createdAt: "2026-11-03T00:00:00Z", updatedAt: "2026-11-03T00:00:00Z", workspace: { id: "ws-app", name: "app" } },
     ] as unknown as SessionRecord[];
-    const recent = recentWorkspaceIds(records, "paseo");
-    expect(recent).toEqual(["ws-lib", "ws-app"]);
+    expect(recentWorkspaceIds(records, "paseo")).toEqual(["ws-lib", "ws-app"]);
+    const recent = recentPlaces(records, "paseo");
+    expect(recent).toEqual([{ workspaceId: "ws-lib" }, { workspaceId: "ws-app" }]);
     expect(orderProjects(groupProjects(list), recent).map((p) => p.name)).toEqual(["lib", "app"]);
     expect(orderProjects(groupProjects(list), []).map((p) => p.name)).toEqual(["app", "lib"]);
   });
@@ -183,6 +187,20 @@ describe("projects", () => {
       ["Fix the login", "needs input", "5 minutes ago", "worktree"],
       ["app", "done", "2 hours ago", ""],
     ]);
+  });
+  test("recent projects by the recorded project: its ID, else its root, else (an older record) its workspace", () => {
+    const projects = groupProjects(list, ["/srv/tools"]);
+    const rec = (n: number, extra: object) =>
+      ({ agent: "paseo", sessionId: `s${n}`, directory: "/", title: null, createdAt: `2026-11-0${n}T00:00:00Z`, updatedAt: `2026-11-0${n}T00:00:00Z`, ...extra }) as unknown as SessionRecord;
+    // tools has no workspace: only its recorded root can make it recent.
+    const byRoot = recentPlaces([rec(1, { workspace: { id: "ws-app", name: "app" } }), rec(2, { project: { root: "/srv/tools" } })], "paseo");
+    expect(orderProjects(projects, byRoot).map((p) => p.name)).toEqual(["tools", "app", "lib"]);
+    // The ID wins over a root that no longer matches (the project moved).
+    const byId = recentPlaces([rec(3, { project: { id: "proj-lib", root: "/old/lib" } })], "paseo");
+    expect(orderProjects(projects, byId).map((p) => p.name)).toEqual(["lib", "app", "tools"]);
+    // Records of another daemon do not count.
+    const other = recentPlaces([rec(4, { project: { root: "/srv/tools" }, daemon: { serverId: "elsewhere" } })], "paseo", { serverId: "s" });
+    expect(other).toEqual([]);
   });
   test("the folders the Workspace option offers", () => {
     const s = session(agent(true), "");

@@ -17,7 +17,7 @@
 // only sent back), but never shown.
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { hasPaseoExtension, type PaseoAgentMeta, type Session } from "acp-model";
-import { cleanDaemon, oneLine, type RecordedDaemon, type SessionRecord } from "./session-index.ts";
+import { cleanDaemon, cleanProject, oneLine, type RecordedDaemon, type RecordedProject, type SessionRecord } from "./session-index.ts";
 
 /** The `Workspace` config option's ID. */
 export const WORKSPACE_OPTION_ID = "workspace";
@@ -28,6 +28,8 @@ export const WORKSPACES_CHANGED_METHOD = "_paseo/workspaces_changed";
 export interface PaseoProject {
   /** What groups the project's workspaces: its ID as sent, else its root (never shown). */
   readonly key: string;
+  /** Its ID as sent; null when the bridge sent none (an older bridge, or a folder the option offers). */
+  readonly id: string | null;
   /** The name shown, sanitised: the project's name, else the root's last folder. */
   readonly name: string;
   /** The root path, sanitised; "" when there is none. */
@@ -70,7 +72,7 @@ export function choiceValue(choice: WorkspaceChoice): string {
 // The workspace chosen in the picker for each session, by session ID: a new workspace has no name
 // until the daemon titles it, so the project it was made in is shown meanwhile (no ID: nothing is
 // recorded for it until the daemon names the workspace it made).
-const chosenWorkspaces = new Map<string, { readonly value: string; readonly shown: SessionWorkspace }>();
+const chosenWorkspaces = new Map<string, { readonly value: string; readonly shown: SessionWorkspace; readonly project: PaseoProject }>();
 
 /** Remembers the picker's choice for `sessionId` (set as `choiceValue(choice)`). */
 export function rememberChosenWorkspace(sessionId: string, choice: WorkspaceChoice): void {
@@ -78,7 +80,16 @@ export function rememberChosenWorkspace(sessionId: string, choice: WorkspaceChoi
     choice.kind === "new"
       ? { id: null, name: choice.project.name || null, path: choice.project.root || null }
       : { id: choice.workspace.id, name: choice.workspace.name, path: choice.workspace.path || null };
-  chosenWorkspaces.set(sessionId, { value: choiceValue(choice), shown });
+  chosenWorkspaces.set(sessionId, { value: choiceValue(choice), shown, project: choice.kind === "new" ? choice.project : choice.workspace.project });
+}
+
+/** The project of the workspace chosen in the picker for a session, as the index records it (its ID,
+ *  root and name, cleaned there); null when the picker chose none for it. The session keeps it after
+ *  the daemon has named the workspace it made, since the option says nothing of projects. */
+export function sessionProject(session: Partial<Pick<Session, "id">>): RecordedProject | null {
+  const chosen = session.id ? chosenWorkspaces.get(session.id) : undefined;
+  if (!chosen) return null;
+  return cleanProject({ id: chosen.project.id ?? undefined, root: chosen.project.hostRoot || undefined, name: chosen.project.name || undefined });
 }
 
 /** Forgets the picker's choice for `sessionId` (the bridge refused it). */
@@ -205,11 +216,11 @@ function readProject(value: unknown, hostPath: string, fallbackName: string): Pa
     const hostRoot = typeof value["root"] === "string" ? value["root"] : "";
     const id = typeof value["id"] === "string" && value["id"] !== "" ? value["id"] : null;
     if (hostRoot !== "" || id !== null) {
-      return { key: id !== null ? `id:${id}` : `root:${hostRoot}`, name: text(value["name"]) || text(lastFolder(hostRoot)) || fallbackName, root: text(hostRoot), hostRoot };
+      return { key: id !== null ? `id:${id}` : `root:${hostRoot}`, id, name: text(value["name"]) || text(lastFolder(hostRoot)) || fallbackName, root: text(hostRoot), hostRoot };
     }
   }
-  if (hostPath === "") return { key: `none:${fallbackName}`, name: fallbackName, root: "", hostRoot: "" };
-  return { key: `root:${hostPath}`, name: text(lastFolder(hostPath)) || fallbackName, root: text(hostPath), hostRoot: hostPath };
+  if (hostPath === "") return { key: `none:${fallbackName}`, id: null, name: fallbackName, root: "", hostRoot: "" };
+  return { key: `root:${hostPath}`, id: null, name: text(lastFolder(hostPath)) || fallbackName, root: text(hostPath), hostRoot: hostPath };
 }
 
 /** One workspace of `_paseo/workspaces/list` or `_paseo/workspaces_changed`, or null. */
@@ -312,17 +323,34 @@ export function isLocalTarget(target: string): boolean {
   return host === "localhost" || host === "::1" || /^127\./.test(host);
 }
 
-/** The workspace IDs of `agent`'s recorded sessions, most recently active first, each once. With
- *  `daemon`, of the records that ran on that daemon (server ID, else target); records that cannot
- *  be compared fall back to the entry name. */
+/** What a recent session says of where it ran: its project (ID, else root) when recorded, else its
+ *  workspace's ID (records written before projects were). */
+export interface RecentPlace {
+  readonly projectId?: string;
+  readonly root?: string;
+  readonly workspaceId?: string;
+}
+
+/** The places of `agent`'s recorded sessions, most recently active first. With `daemon`, of the
+ *  records that ran on that daemon (server ID, else target); records that cannot be compared fall
+ *  back to the entry name. */
+export function recentPlaces(records: readonly SessionRecord[], agent: string, daemon: RecordedDaemon | null = null): RecentPlace[] {
+  const mine = (r: SessionRecord) => sameDaemon(r.daemon, daemon) ?? r.agent === agent;
+  return records
+    .filter((r) => (r.project || r.workspace) && mine(r))
+    .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt))
+    .map((r) => ({
+      ...(r.project?.id ? { projectId: r.project.id } : {}),
+      ...(r.project?.root ? { root: r.project.root } : {}),
+      ...(r.workspace ? { workspaceId: r.workspace.id } : {}),
+    }));
+}
+
+/** The workspace IDs of `agent`'s recorded sessions, most recently active first, each once
+ *  (`recentPlaces`' workspaces). */
 export function recentWorkspaceIds(records: readonly SessionRecord[], agent: string, daemon: RecordedDaemon | null = null): string[] {
   const out: string[] = [];
-  const mine = (r: SessionRecord) => {
-    const same = sameDaemon(r.daemon, daemon);
-    return same ?? r.agent === agent;
-  };
-  const sorted = records.filter((r) => r.workspace && mine(r)).sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
-  for (const record of sorted) if (!out.includes(record.workspace!.id)) out.push(record.workspace!.id);
+  for (const place of recentPlaces(records, agent, daemon)) if (place.workspaceId && !out.includes(place.workspaceId)) out.push(place.workspaceId);
   return out;
 }
 
@@ -370,16 +398,20 @@ export function groupProjects(list: readonly PaseoWorkspace[], folders: readonly
   }));
 }
 
-/** The picker's first step in order: the projects of recent sessions' workspaces first (most recent
- *  first), then the rest in the daemon's order. */
-export function orderProjects(projects: readonly ProjectEntry[], recent: readonly string[]): ProjectEntry[] {
+/** Whether a recent session ran in `project`: by the recorded project's ID when both have one, else
+ *  by its root, else (an older record) by its workspace's ID among the project's workspaces. */
+function ranIn(place: RecentPlace, project: ProjectEntry): boolean {
+  if (place.projectId && project.id !== null) return place.projectId === oneLine(project.id);
+  if (place.root) return place.root === project.root;
+  return place.workspaceId !== undefined && project.workspaces.some((w) => w.id === place.workspaceId);
+}
+
+/** The picker's first step in order: the projects of recent sessions first (most recent first), then
+ *  the rest in the daemon's order. */
+export function orderProjects(projects: readonly ProjectEntry[], recent: readonly RecentPlace[]): ProjectEntry[] {
   const rank = (p: ProjectEntry) => {
-    let best = Infinity;
-    for (const w of p.workspaces) {
-      const at = recent.indexOf(w.id);
-      if (at >= 0 && at < best) best = at;
-    }
-    return best;
+    const at = recent.findIndex((place) => ranIn(place, p));
+    return at < 0 ? Infinity : at;
   };
   return projects
     .map((p, at) => ({ p, at, rank: rank(p) }))
@@ -408,8 +440,8 @@ export interface WorkspaceQuestion {
   list(): Promise<readonly PaseoWorkspace[]>;
   /** Calls `listener` with each `_paseo/workspaces_changed`'s params; returns the unsubscribe. */
   onChange(listener: (params: unknown) => void): () => void;
-  /** The workspace IDs of this harness's recent sessions, most recent first. */
-  readonly recent: readonly string[];
+  /** Where this harness's recent sessions on the daemon ran, most recent first (`recentPlaces`). */
+  readonly recent: readonly RecentPlace[];
   /** The folders the `Workspace` option offers for a new workspace (`new:<path>`, as sent). */
   readonly folders: readonly string[];
   /** Sets the session's `Workspace` to the choice; a rejection's message goes in the footer row. */

@@ -354,7 +354,7 @@ describe("paseo scenario: workspaces and import", () => {
       const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
       expect(meta?.daemon?.remote).toBe(true);
       const listed = await cx.request<{ workspaces: { id: string; name: string; path: string }[] }>("_paseo/workspaces/list", {});
-      expect(listed.workspaces.map((entry) => [entry.name, entry.path])).toEqual([["app", "/srv/app"], ["lib", "/srv/lib"], ["app-wt", "/srv/app-wt"]]);
+      expect(listed.workspaces.map((entry) => [entry.name, entry.path])).toEqual([["app", "/srv/app"], ["app-wt", "/srv/app-wt"]]);
       const session = await newSession(cx);
       const option = session.configOptions?.find((entry) => entry.id === "workspace");
       expect(option?.name).toBe("Workspace");
@@ -366,7 +366,7 @@ describe("paseo scenario: workspaces and import", () => {
     });
   });
 
-  test("--paseo-remote lists projects: kind, status, activityAt and project on each workspace; a new workspace in every project root, tools included", async () => {
+  test("--paseo-remote lists projects: kind, status, activityAt and project on each workspace; a new workspace in every project root, lib (no workspaces) included", async () => {
     await run(["--paseo-remote"], async (cx) => {
       await initialize(cx);
       const before = Date.now();
@@ -376,11 +376,11 @@ describe("paseo scenario: workspaces and import", () => {
       const minutes = (before - Date.parse(wt.activityAt!)) / 60_000;
       expect(minutes).toBeGreaterThan(4);
       expect(minutes).toBeLessThan(6);
-      expect(listed.workspaces.map((entry) => entry.project.name)).toEqual(["app", "lib", "app"]);
+      expect(listed.workspaces.map((entry) => entry.project.name)).toEqual(["app", "app"]);
       const session = await newSession(cx);
       const option = session.configOptions?.find((entry) => entry.id === "workspace") as { options: { value: string }[] } | undefined;
-      expect(option?.options.map((entry) => entry.value).filter((value) => value.startsWith("new:"))).toEqual(["new:/srv/app", "new:/srv/lib", "new:/srv/app-wt", "new:/srv/tools"]);
-      for (const value of ["new:/srv/tools", "new:/srv/app", "ws-app-wt"]) {
+      expect(option?.options.map((entry) => entry.value).filter((value) => value.startsWith("new:"))).toEqual(["new:/srv/app", "new:/srv/app-wt", "new:/srv/lib"]);
+      for (const value of ["new:/srv/lib", "new:/srv/app", "ws-app-wt"]) {
         const set = await cx.request<{ configOptions: { id: string; currentValue: string }[] }>("session/set_config_option", { sessionId: session.sessionId, configId: "workspace", value });
         expect(set.configOptions.find((entry) => entry.id === "workspace")?.currentValue).toBe(value);
       }
@@ -393,12 +393,11 @@ describe("paseo scenario: workspaces and import", () => {
       const listed = await cx.request<{ workspaces: Record<string, unknown>[] }>("_paseo/workspaces/list", {});
       expect(listed.workspaces.map((entry) => Object.keys(entry).sort())).toEqual([
         ["id", "name", "path"],
-        ["id", "name", "path"],
         ["id", "name", "path", "title"],
       ]);
       const session = await newSession(cx);
       const option = session.configOptions?.find((entry) => entry.id === "workspace") as { options: { value: string }[] } | undefined;
-      expect(option?.options.map((entry) => entry.value).filter((value) => value.startsWith("new:"))).toEqual(["new:/srv/app", "new:/srv/lib", "new:/srv/app-wt"]);
+      expect(option?.options.map((entry) => entry.value).filter((value) => value.startsWith("new:"))).toEqual(["new:/srv/app", "new:/srv/app-wt"]);
     });
   });
 
@@ -415,7 +414,7 @@ describe("paseo scenario: workspaces and import", () => {
       expect(option?.currentValue).toBe("new");
       expect(option?.options[0].name).toBe(`New workspace in ${tmpdir()}`);
       const listed = await cx.request<{ workspaces: unknown[] }>("_paseo/workspaces/list", {});
-      expect(listed.workspaces).toHaveLength(3);
+      expect(listed.workspaces).toHaveLength(2);
     });
   });
 

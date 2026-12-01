@@ -93,16 +93,16 @@ describe("Provider chosen before the first prompt", () => {
   test("After the workspace picker on a remote target: the workspace is set first, then the provider", async () => {
     const w = world(["--paseo-remote", "--paseo-provider-option", "--paseo-no-runtime"]);
     const s = start(w);
-    await s.waitFor((p) => p.screenText().some((r) => r.startsWith("╭─ Choose a project")) && screen(p).includes("/srv/tools"), 20000);
+    await s.waitFor((p) => p.screenText().some((r) => r.startsWith("╭─ Choose a project")) && screen(p).includes("/srv/lib"), 20000);
     expect(pickerRows(s)).toEqual([]);
-    s.sendKeys({ text: "tools" });
-    await s.waitFor((p) => !screen(p).includes("/srv/lib"), 5000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => !screen(p).includes("/srv/app"), 5000);
     s.sendKeys("Enter");
     await s.waitFor(pickerOpen, 10000);
     s.sendKeys("Enter");
     await s.waitFor((p) => pickerRows(p).length === 0 && READY.test(screen(p)), 10000);
     expect(configSets(w)).toEqual([
-      ["workspace", "new:/srv/tools"],
+      ["workspace", "new:/srv/lib"],
       ["provider", "fake"],
     ]);
     await s.waitFor((p) => screen(p).includes("Harness: Fake via Paseo"), 5000);

@@ -55,6 +55,19 @@ describe("Transport recorded with the session", () => {
     expect(index.find("p-3").record).not.toHaveProperty("daemon");
   });
 
+  test("the project is written and read back, kept when recorded again without it, and cleaned", () => {
+    const home = stateHome();
+    const index = openSessionIndex({ stateHome: home, now: () => T0 });
+    index.record({ agent: "paseo", sessionId: "p-1", directory: "/w", transport: "paseo", project: { id: "proj-lib", root: "/srv/lib", name: "lib" } });
+    expect(index.find("p-1").record!.project).toEqual({ id: "proj-lib", root: "/srv/lib", name: "lib" });
+    index.record({ agent: "paseo", sessionId: "p-1", directory: "/w", title: null, workspace: { id: "ws-made", name: "hello" } });
+    expect(openSessionIndex({ stateHome: home }).find("p-1").record).toMatchObject({ project: { id: "proj-lib", root: "/srv/lib", name: "lib" }, workspace: { id: "ws-made", name: "hello" } });
+    index.record({ agent: "paseo", sessionId: "p-2", directory: "/w", project: { root: "/srv/\u001b[31mx\ny", name: "a\u0007b" } as never });
+    expect(JSON.stringify(index.find("p-2").record!.project)).not.toMatch(/\\u00(0|1)/);
+    index.record({ agent: "paseo", sessionId: "p-3", directory: "/w", project: { id: 7, root: "  ", name: "only a name" } as never });
+    expect(index.find("p-3").record).not.toHaveProperty("project");
+  });
+
   test("values that are not of their kind are ignored (the file is not trusted)", () => {
     const home = stateHome();
     const index = openSessionIndex({ stateHome: home, now: () => T0 });
@@ -68,13 +81,16 @@ describe("Transport recorded with the session", () => {
   test("acp-tui 0.4.0's reader finds the records an index with the new fields holds, intact, and ignores the fields", () => {
     const home = stateHome();
     const index = openSessionIndex({ stateHome: home, now: () => T0 });
-    index.record({ agent: "claude", sessionId: "p-1", directory: "/work/a", title: "through paseo", harness: { name: "paseo-acp-bridge", version: "0.2.0" }, transport: "paseo", workspace: { id: "ws-1", name: "app" }, daemon: { target: "build-host:6767", serverId: "srv-1" } });
+    index.record({ agent: "claude", sessionId: "p-1", directory: "/work/a", title: "through paseo", harness: { name: "paseo-acp-bridge", version: "0.2.0" }, transport: "paseo", workspace: { id: "ws-1", name: "app" }, project: { id: "proj-1", root: "/srv/app", name: "app" }, daemon: { target: "build-host:6767", serverId: "srv-1" } });
+    // A new workspace the daemon has not named yet: the project alone.
+    index.record({ agent: "claude", sessionId: "p-2", directory: "/work/a", title: "new workspace", transport: "paseo", project: { root: "/srv/lib" } });
     index.record({ agent: "claude", sessionId: "d-1", directory: "/work/a", title: "moved", addedDirectories: ["/work/lib"], transport: "direct", movedTo: "p-1" });
     index.updateTitle({ agent: "claude", sessionId: "p-1" }, "renamed");
 
     const old = openIndex040({ stateHome: home });
     const records = old.listAll();
-    expect(records.map((r) => r.sessionId).sort()).toEqual(["d-1", "p-1"]);
+    expect(records.map((r) => r.sessionId).sort()).toEqual(["d-1", "p-1", "p-2"]);
+    expect(old.find("p-2").record).toEqual({ sessionId: "p-2", agent: "claude", directory: "/work/a", title: "new workspace", createdAt: new Date(T0).toISOString(), updatedAt: new Date(T0).toISOString() });
     expect(old.find("p-1").record).toEqual({
       sessionId: "p-1",
       agent: "claude",

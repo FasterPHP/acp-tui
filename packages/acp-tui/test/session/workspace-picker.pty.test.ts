@@ -68,16 +68,16 @@ describe("Workspace picker for remote Paseo targets", () => {
   for (const [name, size] of SIZES) {
     test(`Remote new session (${name}): projects, the recent one first; \`ap\` leaves only app; its workspaces; New workspace in app sets new:/srv/app before any prompt`, async () => {
       const w = world(["--paseo-remote"]);
-      w.record({ agent: "paseo", sessionId: "old-lib", directory: w.dir("repo"), title: "Earlier work", transport: "direct", workspace: { id: "ws-lib", name: "lib" }, daemon: { target: TARGET, serverId: "fake-paseo-server" } });
+      // A recent session in lib, a project with no workspaces: recent by its recorded project.
+      w.record({ agent: "paseo", sessionId: "old-lib", directory: w.dir("repo"), title: "Earlier work", transport: "paseo", project: { id: "proj-lib", root: "/srv/lib", name: "lib" }, daemon: { target: TARGET, serverId: "fake-paseo-server" } });
       const s = start(w, ["paseo"], size);
-      await s.waitFor((p) => entries(p).length === 3, 20000);
+      await s.waitFor((p) => entries(p).length === 2, 20000);
       const rows = pickerRows(s);
       expect(rows[0]).toContain(size.cols >= 100 ? "Choose a project on Paseo (build-host, paseo)" : "Choose a project on Paseo (build-h");
       for (const row of rows) expect(row.length).toBeLessThanOrEqual(size.cols);
       const listed = entries(s);
       expect(listed[0]).toMatch(/^lib\s+\/srv\/lib$/);
       expect(listed[1]).toMatch(/^app\s+\/srv\/app$/);
-      expect(listed[2]).toMatch(/^tools\s+\/srv\/tools$/);
       expect(rows.at(-1)).toContain("enter choose");
       expect(rows.at(-1)).toContain("esc quit");
       expect(w.received("paseo").some((r) => r.method === "_paseo/workspaces/list")).toBe(true);
@@ -126,12 +126,12 @@ describe("Workspace picker for remote Paseo targets", () => {
       const w = world(["--paseo-remote"]);
       const s = start(w, ["paseo"], size);
       await s.waitFor(pickerOpen, 20000);
-      s.sendKeys({ text: "tools" });
+      s.sendKeys({ text: "lib" });
       await s.waitFor((p) => entries(p).length === 1, 5000);
       s.sendKeys("Enter");
       await s.waitFor((p) => pickerRows(p).length === 0 && READY.test(screen(p)), 10000);
-      expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/tools"]);
-      await s.waitFor((p) => p.screenText().some((r) => r.trim() === "tools · /srv/tools"), 5000);
+      expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/lib"]);
+      await s.waitFor((p) => p.screenText().some((r) => r.trim() === "lib · /srv/lib"), 5000);
     }, 40000);
 
     test(`Esc (${name}): back from the workspaces to the projects as they were, then exit status 1 with \`no workspace chosen for <target>\``, async () => {
@@ -170,16 +170,17 @@ describe("Workspace picker for remote Paseo targets", () => {
     test(`A bridge older than projects (${name}): each host path is a project named after its folder`, async () => {
       const w = world(["--paseo-remote", "--paseo-no-projects"]);
       const s = start(w, ["paseo"], size);
-      await s.waitFor((p) => entries(p).length === 3, 20000);
-      expect(entries(s).map((r) => r.split(/\s+/)[0])).toEqual(["app", "lib", "app-wt"]);
-      s.sendKeys({ text: "srv/lib" });
+      await s.waitFor((p) => entries(p).length === 2, 20000);
+      expect(entries(s).map((r) => r.split(/\s+/)[0])).toEqual(["app", "app-wt"]);
+      s.sendKeys({ text: "app-wt" });
       await s.waitFor((p) => entries(p).length === 1, 5000);
       s.sendKeys("Enter");
-      await s.waitFor((p) => step2(p) && body(p).some((r) => r.startsWith("New workspace in lib")), 5000);
-      expect(body(s).some((r) => /^lib$/.test(r))).toBe(true);
+      await s.waitFor((p) => step2(p) && body(p).some((r) => r.startsWith("New workspace in app-wt")), 5000);
+      // No status, activity or kind from an older bridge: the title alone.
+      expect(body(s).some((r) => /^Fix the login$/.test(r))).toBe(true);
       s.sendKeys("Enter");
       await s.waitFor((p) => pickerRows(p).length === 0 && READY.test(screen(p)), 10000);
-      expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/lib"]);
+      expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/app-wt"]);
     }, 40000);
   }
 
@@ -196,7 +197,7 @@ describe("Workspace picker for remote Paseo targets", () => {
     const s = start(w);
     await s.waitFor((p) => entries(p).some((r) => r.startsWith("app")), 20000);
     await s.waitFor((p) => entries(p).some((r) => /^docs\s+\/srv\/docs$/.test(r)), 10000);
-    expect(entries(s)).toHaveLength(4);
+    expect(entries(s)).toHaveLength(3);
     // The added project can be chosen.
     await openProject(s, "docs");
     s.sendKeys("Enter");
@@ -204,18 +205,35 @@ describe("Workspace picker for remote Paseo targets", () => {
     expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/docs"]);
   }, 40000);
 
-  test("A joined workspace is recorded in the index with the session", async () => {
+  test("A joined workspace is recorded in the index with the session and its project", async () => {
     const w = world(["--paseo-remote"]);
     const s = start(w);
-    await openProject(s, "lib");
-    s.sendKeys("Down", "Enter");
+    await openProject(s, "app");
+    s.sendKeys("Down", "Down", "Enter");
     await s.waitFor((p) => pickerRows(p).length === 0 && READY.test(screen(p)), 10000);
-    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-lib"]);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["ws-app"]);
     s.sendKeys({ text: "hello" }, "Enter");
     await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
     await s.waitFor(() => w.index().listAll().length === 1, 5000);
-    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-lib", name: "lib" });
+    expect(w.index().listAll()[0]!.workspace).toEqual({ id: "ws-app", name: "app" });
+    expect(w.index().listAll()[0]!.project).toEqual({ id: "proj-app", root: "/srv/app", name: "app" });
     expect(w.index().listAll()[0]!.daemon).toEqual({ target: TARGET, serverId: "fake-paseo-server" });
+  }, 40000);
+
+  test("A new workspace is recorded with its project straight away, before the daemon names the workspace", async () => {
+    const w = world(["--paseo-remote"]);
+    const s = start(w);
+    await s.waitFor(pickerOpen, 20000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => pickerRows(p).length === 0 && READY.test(screen(p)), 10000);
+    s.sendKeys({ text: "hello" }, "Enter");
+    await s.waitFor((p) => screen(p).includes("Paseo fake: hello"), 10000);
+    await s.waitFor(() => w.index().listAll().length === 1, 5000);
+    expect(w.index().listAll()[0]!).not.toHaveProperty("workspace");
+    // lib is known only from the option's \`new:/srv/lib\`, so it has a root and a name but no ID.
+    expect(w.index().listAll()[0]!.project).toEqual({ root: "/srv/lib", name: "lib" });
   }, 40000);
 });
 
@@ -243,11 +261,11 @@ describe("The picker from the session list", () => {
     await s.waitFor(newRow, 20000);
     await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
     s.sendKeys("Enter");
-    await openProject(s, "lib");
+    await openProject(s, "app");
     s.sendKeys("Enter");
     await s.waitFor((p) => pickerRows(p).length === 0 && listRows(p).length === 0 && READY.test(screen(p)), 10000);
-    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/lib"]);
-    await s.waitFor((p) => screen(p).includes("lib · /srv/lib"), 5000);
+    expect(configSets(w).map((r) => r.params?.["value"])).toEqual(["new:/srv/app"]);
+    await s.waitFor((p) => screen(p).includes("app · /srv/app"), 5000);
   }, 40000);
 });
 
@@ -258,7 +276,9 @@ describe("The workspace in the index", () => {
     // as the workspace the daemon made (`ws-made-1`, named after the prompt).
     const w = world(["--paseo-remote", "--paseo-late-workspace"]);
     const s = start(w);
-    await openProject(s, "lib");
+    await s.waitFor(pickerOpen, 20000);
+    s.sendKeys({ text: "lib" });
+    await s.waitFor((p) => entries(p).length === 1, 5000);
     s.sendKeys("Enter");
     await s.waitFor((p) => pickerRows(p).length === 0 && READY.test(screen(p)), 10000);
     s.sendKeys({ text: "hello" }, "Enter");
@@ -275,7 +295,7 @@ describe("The workspace in the index", () => {
       .filter((entry) => entry.kind === "recorded")
       .map((entry) => entry.record?.workspace?.id ?? null);
     expect(recorded).toEqual([null, "ws-made-1"]);
-    expect(w.index().listAll()[0]!).toMatchObject({ workspace: { id: "ws-made-1", name: "hello" }, title: "hello", daemon: { target: TARGET, serverId: "fake-paseo-server" } });
+    expect(w.index().listAll()[0]!).toMatchObject({ workspace: { id: "ws-made-1", name: "hello" }, project: { root: "/srv/lib", name: "lib" }, title: "hello", daemon: { target: TARGET, serverId: "fake-paseo-server" } });
   }, 40000);
 
   test("A reopened remote session is recorded with the workspace its response names", async () => {
@@ -307,6 +327,17 @@ describe("Workspace shown for remote sessions", () => {
       for (const r of listRows(s)) expect(r.length).toBeLessThanOrEqual(size.cols);
       expect(row(s)).not.toContain("elsewhere");
       expect(listRows(s)[0]).toContain("Sessions in");
+    }, 40000);
+
+    test(`Session list (${name}): a remote session with a project but no workspace yet shows \`<project> (remote)\``, async () => {
+      const w = world(["--paseo-remote"]);
+      w.dir("repo");
+      w.record({ agent: "paseo", sessionId: "remote-2", directory: w.dir("repo"), title: "Not named yet", transport: "paseo", project: { id: "proj-lib", root: "/srv/lib", name: "lib" } });
+      const s = start(w, ["-a", "paseo", "--resume"], size);
+      const row = (p: PtySession) => listBody(p).find((r) => r.includes("Not named yet")) ?? "";
+      const wanted = size.cols >= 100 ? /Paseo \(build-host, paseo\).*\blib \(remote\)\s*$/ : /Paseo \(build-host, paseo\)/;
+      await s.waitFor((p) => wanted.test(row(p)), 20000);
+      expect(row(s)).not.toContain("repo");
     }, 40000);
 
     test(`Session list on a local target (${name}): the directory, the scope applies, and the Paseo is local`, async () => {
