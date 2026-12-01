@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
 import { READY } from "../pty/regions.ts";
-import { listBody, listWorld, mainText, unframe, type ListWorld } from "./list-world.ts";
+import { listBody, listRows, listWorld, mainText, unframe, type ListWorld } from "./list-world.ts";
 
 let session: PtySession | null = null;
 afterEach(async () => {
@@ -120,5 +120,20 @@ describe("Provider chosen before the first prompt", () => {
     expect(configSets(w)).toEqual([]);
     s.sendKeys({ text: "zz" });
     await s.waitFor((p) => listBody(p)[0]?.includes("zz") ?? false, 5000);
+  }, 40000);
+
+  test("Over the session list: Enter sets the provider, the list closes and the session starts", async () => {
+    const w = world(["--paseo-provider-option", "--paseo-no-runtime"]);
+    const s = start(w, ["-a", "paseo", "--resume"]);
+    await s.waitFor((p) => listBody(p).some((r) => r.includes("New session with paseo")), 20000);
+    await s.waitFor((p) => !screen(p).includes("reading paseo"), 10000);
+    s.sendKeys("Enter");
+    await s.waitFor(pickerOpen, 10000);
+    s.sendKeys("Down", "Enter");
+    await s.waitFor((p) => pickerRows(p).length === 0 && listRows(p).length === 0 && READY.test(screen(p)), 10000);
+    expect(configSets(w)).toEqual([["provider", "fake2"]]);
+    await s.waitFor((p) => screen(p).includes("Harness: Fake two via Paseo"), 5000);
+    s.sendKeys({ text: "hi" }, "Enter");
+    await s.waitFor(() => prompts(w).length === 1, 10000);
   }, 40000);
 });
