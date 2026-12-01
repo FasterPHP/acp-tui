@@ -35,7 +35,7 @@ const agent = (remote: boolean, extensions: string[] = ["workspaces"]): PaseoAge
   extensions,
   provider: null,
   serverId: "s",
-  daemon: { state: "connected", target: "build-host:6767", remote, startCommand: null, serverId: "s", version: null },
+  daemon: { state: "connected", target: "build-host:6767", remote, startCommand: null, desktop: false, serverId: "s", version: null },
 });
 
 function option(currentValue: string): SessionConfigOption {

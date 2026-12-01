@@ -50,6 +50,8 @@ export interface PaseoOptions {
   readonly target: string;
   /** `--paseo-start-command` / `--paseo-no-start-command`: the command the user can run; absent for a host target. */
   readonly startCommand?: string;
+  /** `--paseo-desktop`: `_meta.paseo.daemon.desktop` true and the message's `, or open Paseo Desktop`. */
+  readonly desktop?: boolean;
   /** `--paseo-runtime <provider>:<label>:<model>`. */
   readonly runtime: { readonly provider: string; readonly label: string; readonly model?: string };
   /** `--paseo-extensions`: the list `initialize` gives (default: all of them). */
@@ -246,7 +248,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
   function unreachable(): RequestError {
     const where = target;
     const message = options.startCommand
-      ? `Paseo is not running (${where}); start it with: \`${options.startCommand}\``
+      ? `Paseo is not running (${where}); start it with: \`${options.startCommand}\`${options.desktop ? ", or open Paseo Desktop" : ""}`
       : `Paseo is not running (${where})`;
     return paseoError("daemon_unreachable", message, target);
   }
@@ -620,6 +622,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
                 state: down ? "unreachable" : "connected",
                 remote: options.remote,
                 ...(options.startCommand === undefined ? {} : { startCommand: options.startCommand }),
+                ...(options.desktop ? { desktop: true } : {}),
                 ...(down ? {} : { serverId: PASEO_SERVER_ID, version: "0.0.0-fake" }),
               },
             },

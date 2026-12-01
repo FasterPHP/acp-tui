@@ -157,6 +157,29 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     }, 40000);
   }
 
+  for (const size of [WIDE, NARROW]) {
+    test(`Desktop installed at ${size.cols}x${size.rows}: the command line ends with, or open Paseo Desktop, wrapped and never cut`, async () => {
+      const w = listWorld();
+      pure(w, ["--paseo-desktop"]);
+      const s = start(w, ["pure"], size);
+      await s.waitFor(shown, 20000);
+      expect(cardBody(s)).toContain(`Start it with: ${COMMAND}, or open Paseo Desktop 1 try again 2 cancel`);
+      for (const row of card(s)) expect(row.length).toBeLessThanOrEqual(size.cols);
+      expect(card(s).at(-1)).toContain("c copy command");
+    }, 40000);
+  }
+
+  test("Desktop installed: c copies only the command", async () => {
+    const w = listWorld();
+    pure(w, ["--paseo-desktop"]);
+    const s = start(w, ["pure"]);
+    await s.waitFor(shown, 20000);
+    s.sendKeys({ text: "c" });
+    await s.waitFor((p) => screen(p).includes(`sent ${COMMAND.length} chars to the terminal (OSC 52`), 5000);
+    expect(osc52Payloads(s.rawOutput())).toContain(COMMAND);
+    expect(osc52Payloads(s.rawOutput()).some((p) => p.includes("Desktop"))).toBe(false);
+  }, 40000);
+
   test("Drawn as acp-tui's own card: the permission fill behind the card's text, and agent text with the same words gets neither the frame nor the fill", async () => {
     const w = listWorld();
     pure(w);

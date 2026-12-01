@@ -18,6 +18,8 @@ export interface PaseoCardQuestion {
   readonly target: string | null;
   /** The command that starts the daemon (home targets only); null when the bridge gave none. */
   readonly startCommand: string | null;
+  /** Paseo Desktop is installed (the bridge's `desktop`): the card adds `, or open Paseo Desktop`. */
+  readonly desktop: boolean;
   /** Whether `run <name> directly` is offered (an entry with `"fallback": "direct"`). */
   readonly direct: boolean;
   /** A `try again` found the daemon still down: the first line says so. */
@@ -44,9 +46,9 @@ export function isDaemonUnreachable(error: unknown): boolean {
  * start it with: \`<command>\``, built from `initialize`'s daemon. After a `try again` the bridge's
  * own message is used instead.
  */
-export function notRunningMessage(daemon: Pick<PaseoDaemonInfo, "target" | "startCommand">): string {
+export function notRunningMessage(daemon: Pick<PaseoDaemonInfo, "target" | "startCommand"> & { readonly desktop?: boolean }): string {
   const where = daemon.target !== null ? ` (${oneLine(daemon.target)})` : "";
-  return daemon.startCommand !== null ? `Paseo is not running${where}; start it with: \`${oneLine(daemon.startCommand)}\`` : `Paseo is not running${where}`;
+  return daemon.startCommand !== null ? `Paseo is not running${where}; start it with: \`${oneLine(daemon.startCommand)}\`${daemon.desktop === true ? ", or open Paseo Desktop" : ""}` : `Paseo is not running${where}`;
 }
 
 /** Thrown by the start when the user chose `run <name> directly`: the caller relaunches the entry's

@@ -966,7 +966,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           const release = bridge.holdStartup?.() ?? (() => {});
           let answer;
           try {
-            answer = await options.paseoCard({ harness: found.name, target: daemon.target, startCommand: daemon.startCommand, direct: false, still: still !== null });
+            answer = await options.paseoCard({ harness: found.name, target: daemon.target, startCommand: daemon.startCommand, desktop: daemon.desktop, direct: false, still: still !== null });
           } finally {
             release();
           }

@@ -38,6 +38,8 @@ export interface PaseoDaemonInfo {
   readonly remote: boolean;
   /** The command the user can run to start the daemon (home targets only); null when not sent. */
   readonly startCommand: string | null;
+  /** Paseo Desktop is installed and the target is the default local home, so opening it starts the daemon too. */
+  readonly desktop: boolean;
   readonly serverId: string | null;
   readonly version: string | null;
 }
@@ -171,6 +173,7 @@ function daemonOf(value: unknown): PaseoDaemonInfo | null {
     target: line(value.target),
     remote: value.remote === true,
     startCommand: line(value.startCommand),
+    desktop: value.desktop === true,
     serverId: line(value.serverId),
     version: line(value.version),
   };

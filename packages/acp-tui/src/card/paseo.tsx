@@ -47,7 +47,7 @@ export function paseoParagraphs(question: PaseoCardQuestion): ClientParagraph[] 
   return [
     { text: question.still ? PASEO_STILL_NOT_RUNNING : PASEO_NOT_RUNNING, token: "text" },
     { text: `The harness '${clean(question.harness)}' uses Paseo${target}.`, token: "text" },
-    ...(question.startCommand !== null ? [{ text: `Start it with: ${clean(question.startCommand)}`, token: "text" as const }] : []),
+    ...(question.startCommand !== null ? [{ text: `Start it with: ${clean(question.startCommand)}${question.desktop ? ", or open Paseo Desktop" : ""}`, token: "text" as const }] : []),
   ];
 }
 
@@ -115,7 +115,7 @@ export function createPaseoCardHost(options: PaseoCardHostOptions = {}): PaseoCa
     ...(options.copier ? { copier: options.copier } : {}),
     ...(options.logger ? { logger: options.logger } : {}),
     ask: (question) => {
-      options.logger?.log({ event: "paseo_card", still: question.still, direct: question.direct, command: question.startCommand !== null });
+      options.logger?.log({ event: "paseo_card", still: question.still, direct: question.direct, command: question.startCommand !== null, desktop: question.desktop });
       return show<PaseoCardAnswer>(question);
     },
     confirmMove: (question) => {

@@ -718,7 +718,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
     const release = using.holdStartup?.() ?? (() => {});
     let answer;
     try {
-      answer = await card({ harness, target: daemon.target, startCommand: daemon.startCommand, direct, still: still !== null });
+      answer = await card({ harness, target: daemon.target, startCommand: daemon.startCommand, desktop: daemon.desktop, direct, still: still !== null });
     } finally {
       release();
     }

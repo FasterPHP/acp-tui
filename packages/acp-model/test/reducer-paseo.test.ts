@@ -439,7 +439,7 @@ describe("_meta.paseo and the notifications behind the advertised extensions", (
       extensions: ["turn", "runtime"],
       provider: "claude",
       serverId: null,
-      daemon: { state: "unreachable", target: "home /h", remote: false, startCommand: "paseo daemon start --home /h", serverId: null, version: null },
+      daemon: { state: "unreachable", target: "home /h", remote: false, startCommand: "paseo daemon start --home /h", desktop: false, serverId: null, version: null },
     });
     expect(parsePaseoAgentMeta({ other: true })).toBeNull();
     expect(parsePaseoAgentMeta(undefined)).toBeNull();

@@ -361,12 +361,12 @@ With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `fallback
 ```text
 Paseo is not running
 The harness 'claude' uses Paseo at 127.0.0.1:6767.
-Start it with: systemctl --user start paseo.service
+Start it with: systemctl --user start paseo.service, or open Paseo Desktop
 
 > 1 try again   2 run claude directly   3 cancel
 ```
 
-`try again` asks the bridge again, and the card returns with `Paseo is still not running` while it fails. `run <name> directly` appears only with `"fallback": "direct"`, for a new session, and applies to that harness for the rest of the run. `cancel` (or Esc) leaves with status 1 and the bridge's message, or, over the session list, returns to the list with the message in its footer. `c` and Ctrl+C copy the start command, so you can paste it into a terminal. acp-tui never starts Paseo itself. For a Paseo on another machine the card names the target and has no command to copy. Ctrl+D leaves at once.
+`try again` asks the bridge again, and the card returns with `Paseo is still not running` while it fails. `run <name> directly` appears only with `"fallback": "direct"`, for a new session, and applies to that harness for the rest of the run. `cancel` (or Esc) leaves with status 1 and the bridge's message, or, over the session list, returns to the list with the message in its footer. `c` and Ctrl+C copy the start command, so you can paste it into a terminal. The `, or open Paseo Desktop` ending appears when the bridge reports that Paseo Desktop is installed and the target is the default local home; `c` still copies only the command. acp-tui never starts Paseo itself. For a Paseo on another machine the card names the target and has no command to copy. Ctrl+D leaves at once.
 
 **What the splash and the status row show.** The first identity row reads `Harness: Claude via Paseo`, then the model, taken from Paseo's own account of the agent, and the `agent` module shows the same label. A Paseo session follows the provider's behaviour rather than a harness profile, so no version notice, indexing card or login hint applies to it.
 
