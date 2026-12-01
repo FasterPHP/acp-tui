@@ -4,7 +4,7 @@
 import { sanitise } from "acp-model";
 
 /** The notice for a prompt the bridge refused with `turn_running` (spec "Foreign turns shown"). */
-export const FOREIGN_TURN_NOTICE = "a turn started on another Paseo client is running; wait for it to end";
+export const FOREIGN_TURN_NOTICE = "a turn is already running; wait for it to end";
 
 export type PaseoErrorKind = "session_not_found" | "turn_running" | "daemon_unreachable";
 

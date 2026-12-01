@@ -197,8 +197,8 @@ export function toolTitle(item: ToolCallItem): string {
   return toolTitleText(item) || oneLine(item.toolKind ?? item.toolName ?? "") || "tool";
 }
 
-/** A permission record's outcome as a label (`allow once`, `pending`, `cancelled`), with a lost
- *  race's note after it (`allow once · answered first on another client: reject once`). */
+/** A permission record's outcome as a label (`allow once`, `pending`, `cancelled`); after a lost
+ *  race the answer that won and the note (`reject once · your answer was too late`). */
 export function outcomeLabel(item: PermissionRecordItem): string {
   const correction = correctionLabel(item);
   return correction === null ? recordOutcome(item) : `${recordOutcome(item)}${CORRECTION_SEPARATOR}${correction}`;

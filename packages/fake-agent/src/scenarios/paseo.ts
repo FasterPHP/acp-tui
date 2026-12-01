@@ -366,7 +366,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       send({ sessionUpdate: kind, messageId, content: { type: "text", text: value } } as SessionUpdate);
     try {
       await notifyTurn(sessionId, turnId, "started", "other");
-      await text("user_message_chunk", `${turnId}-user`, "Question from another client");
+      await text("user_message_chunk", `${turnId}-user`, "Question from the phone");
       await text("agent_message_chunk", `${turnId}-agent`, "Looking at the other client's request. ");
       const toolCallId = `${turnId}-tool`;
       if (variant === "plain") {

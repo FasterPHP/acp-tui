@@ -16,7 +16,7 @@ import { toolTitleText } from "./tool-title.ts";
 import { isStoppedTool } from "./tool-state.ts";
 import { countSegments } from "./counts.ts";
 import type { TurnTotals } from "./turn-totals.ts";
-import { CORRECTION_SEPARATOR, correctionLabel, optionKind, outcomeLabel, questionLines } from "./permission-label.ts";
+import { CORRECTION_SEPARATOR, correctionLabel, outcomeLabel, questionLines, shownOptionKind } from "./permission-label.ts";
 import { splitEmoji, type EmojiClass } from "../render/emoji/emoji.ts";
 import { terminalEmojiClasses } from "./markdown/context.ts";
 import { EMOJI_NAME_TOKEN } from "./markdown/emoji.ts";
@@ -281,18 +281,17 @@ export function permissionQuestionRows(item: PermissionRecordItem, named: readon
   );
 }
 
-/** The outcome's token: the chosen option's kind (here or, with Paseo, on another client) in
- *  `tool.ok` for an allow and `tool.fail` for a reject; anything else `muted`. */
+/** The outcome's token: the shown option's kind (chosen here or, with Paseo, the answer that won)
+ *  in `tool.ok` for an allow and `tool.fail` for a reject; anything else `muted`. */
 function outcomeToken(item: PermissionRecordItem): Segment["token"] {
-  const outcome = item.outcome;
-  const kind = outcome.type === "answered" ? outcome.optionKind : outcome.type === "answered_elsewhere" ? optionKind(item, outcome.optionId) : null;
+  const kind = shownOptionKind(item);
   if (kind === null) return "muted";
   return kind.startsWith("allow") ? "tool.ok" : kind.startsWith("reject") ? "tool.fail" : "muted";
 }
 
 /** Permission outcome one-liner without its gutter: `#2 permission  allow once  Edit src/x.ts`.
- *  A lost race (Paseo) follows the user's answer with `· answered first on another client: <option
- *  name>` in `warning`. `expanded` leaves the question to the card below it (when it has line breaks). */
+ *  A lost race (Paseo) shows the answer that won followed by `· your answer was too late` in
+ *  `warning`. `expanded` leaves the question to the card below it (when it has line breaks). */
 export function permissionLine(item: PermissionRecordItem, tool: ToolCallItem | null, width: number, expanded = false): Segment[] {
   const correction = correctionLabel(item);
   const head: Segment[] = [
@@ -310,22 +309,10 @@ function stopReasonLabel(reason: string): string {
   return reason.replace(/_/g, " ");
 }
 
-/** What a turn ended a foreign turn's end line with, after acp-tui's own interrupt. */
-export const FOREIGN_INTERRUPTED = "interrupted (turn started on another client)";
-
-/** The turn-end line's first part. A foreign turn's end (spec tui-paseo "Foreign turns shown") is
- *  read from `foreign` before the stand-in stop reason: `interrupted (turn started on another
- *  client)` when acp-tui interrupted it, `cancelled` when another client did, `failed` with the
- *  error (sanitised by the model), else `end turn`. An own turn's: `interrupted` when the user
- *  interrupted it, whatever the agent answered, else the stop reason. */
+/** The turn-end line's first part: `interrupted` when the user interrupted the turn, whatever the
+ *  agent answered, else the stop reason. A turn another Paseo client started reads the same
+ *  (spec tui-paseo "Foreign turns shown"): its stop reason is `cancelled` or `end_turn`. */
 function turnEndReason(marker: Extract<MarkerItem, { markerKind: "turn_end" }>): string {
-  const foreign = marker.foreign;
-  if (foreign !== undefined) {
-    if (marker.interrupted) return FOREIGN_INTERRUPTED;
-    if (foreign.state === "cancelled") return "cancelled";
-    if (foreign.state === "failed") return foreign.error ? `failed: ${oneLine(foreign.error)}` : "failed";
-    return "end turn";
-  }
   return marker.interrupted ? "interrupted" : stopReasonLabel(marker.stopReason);
 }
 

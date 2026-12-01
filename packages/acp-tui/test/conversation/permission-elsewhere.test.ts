@@ -1,7 +1,8 @@
 // phase-2c-acp-tui-paseo (spec tui-paseo "Permissions answered on another client", "Foreign turns
 // shown", "Prompts and interrupts during a foreign turn"; design D6, D7): the record of a request
-// another Paseo client answered, the note after a lost race, and the end line of a turn another
-// client started, as drawn, copied and exported.
+// another Paseo client answered reads as if the user had answered here, a lost race shows the
+// answer that won with a note, and the end line of a turn another client started reads as an own
+// turn's; as drawn, copied and exported.
 import { describe, expect, test } from "bun:test";
 import type { MarkerItem, PermissionRecordItem } from "acp-model";
 import { permissionLine, turnEndLine } from "../../src/conversation/format.ts";
@@ -29,37 +30,45 @@ const record = (outcome: PermissionRecordItem["outcome"], extra: Partial<Permiss
 const text = (row: readonly { text: string }[]) => row.map((s) => s.text).join("");
 
 describe("a request answered on another client", () => {
-  test("Answered on the phone: `answered on another client: reject once`, in the reject colour", () => {
+  test("Answered on the phone: the record reads `reject once`, in the reject colour, as if answered here", () => {
     const item = record({ type: "answered_elsewhere", optionId: "reject-once" });
     const row = permissionLine(item, null, 100);
-    expect(text(row)).toBe("permission  answered on another client: reject once  Edit src/other.ts");
-    expect(row.find((s) => s.text.startsWith("answered on"))?.token).toBe("tool.fail");
-    expect(projectItem(item).text).toBe("Permission (answered on another client: reject once): Edit src/other.ts");
-    expect(conversationMarkdown([item.id], () => item)).toContain("**Permission** (answered on another client: reject once): Edit src/other.ts");
+    expect(text(row)).toBe("permission  reject once  Edit src/other.ts");
+    expect(row.find((s) => s.text === "reject once")?.token).toBe("tool.fail");
+    const own = record({ type: "answered", optionId: "reject-once", optionKind: "reject_once" });
+    expect(row).toEqual(permissionLine(own, null, 100));
+    expect(projectItem(item).text).toBe("Permission (reject once): Edit src/other.ts");
+    expect(conversationMarkdown([item.id], () => item)).toContain("**Permission** (reject once): Edit src/other.ts");
+    expect(text(permissionLine(record({ type: "answered_elsewhere", optionId: "allow-always" }), null, 100))).toBe("permission  allow always  Edit src/other.ts");
   });
 
-  test("without an option ID, or with one the request did not offer: `answered on another client`", () => {
+  test("without an option ID, or with one the request did not offer: `withdrawn by agent`", () => {
     for (const optionId of [null, "no-such-option"]) {
       const item = record({ type: "answered_elsewhere", optionId });
-      expect(text(permissionLine(item, null, 100))).toBe("permission  answered on another client  Edit src/other.ts");
-      expect(permissionLine(item, null, 100).find((s) => s.text === "answered on another client")?.token).toBe("muted");
+      expect(text(permissionLine(item, null, 100))).toBe("permission  withdrawn by agent  Edit src/other.ts");
+      expect(permissionLine(item, null, 100).find((s) => s.text === "withdrawn by agent")?.token).toBe("muted");
     }
   });
 
-  test("the option's name is sanitised", () => {
-    const item = record({ type: "answered_elsewhere", optionId: "x" }, { options: [{ optionId: "x", name: "deny\u001b[31m ‮now", kind: "reject_once" }] });
-    expect(text(permissionLine(item, null, 100))).toBe("permission  answered on another client: deny now  Edit src/other.ts");
+  test("options that share a kind are named by their sanitised names, as on the card", () => {
+    const options = [
+      { optionId: "x", name: "deny\u001b[31m \u202enow", kind: "reject_once" },
+      { optionId: "y", name: "deny", kind: "reject_once" },
+    ] as const;
+    const item = record({ type: "answered_elsewhere", optionId: "x" }, { options: [...options] });
+    expect(text(permissionLine(item, null, 100))).toBe("permission  deny now  Edit src/other.ts");
   });
 
-  test("Lost the race: the user's answer, then `answered first on another client: reject once` in warning", () => {
+  test("Lost the race: the answer that won, then `your answer was too late` in warning", () => {
     const item = record({ type: "answered", optionId: "allow-once", optionKind: "allow_once" }, { correction: { optionId: "reject-once" } });
     const row = permissionLine(item, null, 100);
-    expect(text(row)).toBe("permission  allow once · answered first on another client: reject once  Edit src/other.ts");
-    expect(row.find((s) => s.text === "allow once")?.token).toBe("tool.ok");
-    expect(row.find((s) => s.text.startsWith("answered first"))?.token).toBe("warning");
-    expect(projectItem(item).text).toBe("Permission (allow once · answered first on another client: reject once): Edit src/other.ts");
+    expect(text(row)).toBe("permission  reject once · your answer was too late  Edit src/other.ts");
+    expect(row.find((s) => s.text === "reject once")?.token).toBe("tool.fail");
+    expect(row.find((s) => s.text === "your answer was too late")?.token).toBe("warning");
+    expect(projectItem(item).text).toBe("Permission (reject once · your answer was too late): Edit src/other.ts");
+    expect(conversationMarkdown([item.id], () => item)).toContain("**Permission** (reject once · your answer was too late): Edit src/other.ts");
     const unnamed = record({ type: "answered", optionId: "allow-once", optionKind: "allow_once" }, { correction: { optionId: null } });
-    expect(text(permissionLine(unnamed, null, 100))).toBe("permission  allow once · answered first on another client  Edit src/other.ts");
+    expect(text(permissionLine(unnamed, null, 100))).toBe("permission  withdrawn by agent · your answer was too late  Edit src/other.ts");
   });
 
   test("a withdrawal stays `withdrawn by agent`", () => {
@@ -67,7 +76,7 @@ describe("a request answered on another client", () => {
   });
 });
 
-describe("the end line of a turn another client started", () => {
+describe("the end line of a turn another client started reads as an own turn's", () => {
   const end = (foreign: NonNullable<Extract<MarkerItem, { markerKind: "turn_end" }>["foreign"]>, interrupted = false): Extract<MarkerItem, { markerKind: "turn_end" }> => ({
     id: "marker:1",
     status: "final",
@@ -81,14 +90,12 @@ describe("the end line of a turn another client started", () => {
     foreign,
   });
 
-  test("interrupted here: `interrupted (turn started on another client)`", () => {
-    expect(text(turnEndLine(end({ state: "cancelled", error: null, recovered: false }, true)))).toBe("interrupted (turn started on another client) · 4.0s");
+  test("interrupted here: `interrupted`", () => {
+    expect(text(turnEndLine(end({ state: "cancelled", error: null, recovered: false }, true)))).toBe("interrupted · 4.0s");
   });
 
-  test("completed, cancelled elsewhere and failed", () => {
+  test("completed and cancelled elsewhere", () => {
     expect(text(turnEndLine(end({ state: "completed", error: null, recovered: false })))).toBe("end turn · 4.0s");
     expect(text(turnEndLine(end({ state: "cancelled", error: null, recovered: false })))).toBe("cancelled · 4.0s");
-    expect(text(turnEndLine(end({ state: "failed", error: "provider error", recovered: false })))).toBe("failed: provider error · 4.0s");
-    expect(text(turnEndLine(end({ state: "failed", error: null, recovered: false })))).toBe("failed · 4.0s");
   });
 });

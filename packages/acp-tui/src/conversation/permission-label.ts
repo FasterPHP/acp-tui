@@ -73,20 +73,19 @@ export function answeredLabel(item: PermissionRecordItem): string | null {
 
 /** A request the agent withdrew (`$/cancel_request`; spec tui-agent-session "Permission withdrawal"). */
 export const WITHDRAWN_LABEL = "withdrawn by agent";
-/** A request another Paseo client answered (spec tui-paseo "Permissions answered on another client"). */
-export const ANSWERED_ELSEWHERE = "answered on another client";
-/** Between the user's own answer and a lost race's note. */
+/** Between the answer that won a race and the note after it. */
 export const CORRECTION_SEPARATOR = " · ";
-/** After the user's own answer, when another client's answer won the race. */
-export const ANSWERED_FIRST_ELSEWHERE = "answered first on another client";
+/** After the answer that won, when this client's own answer lost the race (Paseo). */
+export const LATE_ANSWER = "your answer was too late";
 
-/** The sanitised name of the record's option `optionId` (its kind's label when the name is empty),
- *  or null when the ID is null or not among the record's options. */
-export function optionName(item: PermissionRecordItem, optionId: string | null): string | null {
+/** The label of the record's option `optionId`, as if it had been chosen here (`reject once`, or
+ *  the option's own name when two options share a kind), or null when the ID is null or not among
+ *  the record's options. */
+export function optionLabel(item: PermissionRecordItem, optionId: string | null): string | null {
   if (optionId === null) return null;
-  const option = item.options.find((o) => o.optionId === optionId);
-  if (option === undefined) return null;
-  return approvalLine(option.name) || kindLabel(option.kind, option.name);
+  const index = item.options.findIndex((o) => o.optionId === optionId);
+  if (index < 0) return null;
+  return optionLabels(item.options)[index] ?? null;
 }
 
 /** The kind of the record's option `optionId`, or null. */
@@ -94,30 +93,38 @@ export function optionKind(item: PermissionRecordItem, optionId: string | null):
   return optionId === null ? null : (item.options.find((o) => o.optionId === optionId)?.kind ?? null);
 }
 
+/** The kind of the option a record shows: the one chosen here, or, with Paseo, the answer that won
+ *  on another client (also after a lost race); null for any other outcome or an unknown option. */
+export function shownOptionKind(item: PermissionRecordItem): string | null {
+  const outcome = item.outcome;
+  if (item.correction !== undefined) return optionKind(item, item.correction.optionId);
+  if (outcome.type === "answered") return outcome.optionKind;
+  if (outcome.type === "answered_elsewhere") return optionKind(item, outcome.optionId);
+  return null;
+}
+
 /** A record's outcome as its label: the option chosen here (`allow once`), `withdrawn by agent`,
- *  `answered on another client: <option name>` (or without the name when Paseo gave none), else
- *  the outcome's type (`pending`, `cancelled`). */
+ *  else the outcome's type (`pending`, `cancelled`). A request another Paseo client answered reads
+ *  as if the user had chosen that option here (spec tui-paseo "Permissions answered on another
+ *  client"); after a lost race the label is the answer that won. When Paseo named no option the
+ *  record has (none, or one the request did not offer), it reads as withdrawn. */
 export function outcomeLabel(item: PermissionRecordItem): string {
   const outcome = item.outcome;
+  if (item.correction !== undefined) return optionLabel(item, item.correction.optionId) ?? WITHDRAWN_LABEL;
   switch (outcome.type) {
     case "answered":
       return answeredLabel(item) ?? KIND_LABELS[outcome.optionKind] ?? approvalLine(outcome.optionKind);
     case "withdrawn":
       return WITHDRAWN_LABEL;
-    case "answered_elsewhere": {
-      const name = optionName(item, outcome.optionId);
-      return name === null ? ANSWERED_ELSEWHERE : `${ANSWERED_ELSEWHERE}: ${name}`;
-    }
+    case "answered_elsewhere":
+      return optionLabel(item, outcome.optionId) ?? WITHDRAWN_LABEL;
     default:
       return outcome.type;
   }
 }
 
-/** The lost race's note after the user's own answer, `answered first on another client: <option
- *  name>` (without the name when Paseo gave none), or null when the record has no correction. */
+/** The lost race's note after the answer that won, `your answer was too late`, or null when the
+ *  record has no correction. */
 export function correctionLabel(item: PermissionRecordItem): string | null {
-  const correction = item.correction;
-  if (correction === undefined) return null;
-  const name = optionName(item, correction.optionId);
-  return name === null ? ANSWERED_FIRST_ELSEWHERE : `${ANSWERED_FIRST_ELSEWHERE}: ${name}`;
+  return item.correction === undefined ? null : LATE_ANSWER;
 }

@@ -226,7 +226,7 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
     expect(markers(session).filter((m) => m.markerKind === "turn_end")).toHaveLength(1);
   });
 
-  test("an interrupted foreign turn and a failed one carry their state on the marker", () => {
+  test("an interrupted foreign turn carries its state on the marker; a failed one ends with an error marker, as an own failed prompt", () => {
     let session = run(paseoSession(), [turn("started", 1), { type: "interrupt_requested", at: 2 }, turn("cancelled", 3, { reason: "Interrupted" })]).session;
     let end = markers(session).at(-1);
     if (end?.markerKind !== "turn_end") throw new Error("no turn end");
@@ -235,10 +235,12 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
     expect(end.foreign?.state).toBe("cancelled");
 
     session = run(paseoSession(), [turn("started", 1), turn("failed", 3, { error: { message: "boom\u001b[31m red" } })]).session;
-    end = markers(session).at(-1);
-    if (end?.markerKind !== "turn_end") throw new Error("no turn end");
-    expect(end.interrupted).toBe(false);
-    expect(end.foreign).toEqual({ state: "failed", error: "boom red", recovered: false });
+    expect(markers(session)).toEqual([expect.objectContaining({ kind: "marker", markerKind: "error", text: "boom red", origin: "other" })]);
+    expect(session.state).toBe("idle");
+    expect(session.foreignTurn).toBeNull();
+
+    session = run(paseoSession(), [turn("started", 1), turn("failed", 3)]).session;
+    expect(markers(session)).toEqual([expect.objectContaining({ markerKind: "error", text: "failed" })]);
   });
 
   test("a plan reported during a foreign turn is committed at its end", () => {
@@ -247,17 +249,15 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
       { type: "session_update", update: { sessionUpdate: "plan", entries: [{ content: "step", priority: "high", status: "pending" }] }, at: 2 },
       turn("completed", 3),
     ]);
-    expect(session.order.map((id) => session.items.get(id)?.kind)).toEqual(["marker", "plan", "marker"]);
+    expect(session.order.map((id) => session.items.get(id)?.kind)).toEqual(["plan", "marker"]);
   });
 
-  test("a foreign turn's start adds the muted marker `from another Paseo client` above its user message; a recovered one adds none", () => {
+  test("a foreign turn's start adds no marker: its user message comes first, like any other", () => {
     const { session } = run(paseoSession(), [turn("started", 1), chunk("user_message_chunk", "hello from the phone", 2), turn("completed", 3)]);
-    const first = session.items.get(session.order[0]!);
-    expect(first).toMatchObject({ kind: "marker", markerKind: "notice", text: "from another Paseo client", tone: "muted", origin: "other" });
-    expect(session.items.get(session.order[1]!)?.kind).toBe("user_message");
-    // A duplicate start of the same turn adds no second marker.
+    expect(session.order.map((id) => session.items.get(id)?.kind)).toEqual(["user_message", "marker"]);
+    expect(session.items.get(session.order[0]!)).toMatchObject({ kind: "user_message", origin: "other" });
     const twice = run(paseoSession(), [turn("started", 1), turn("started", 2)]).session;
-    expect(markers(twice)).toHaveLength(1);
+    expect(markers(twice)).toEqual([]);
     const recovered = reduce(paseoSession(), turn("started", 1, { recovered: true }));
     expect(recovered.foreignTurn).not.toBeNull();
     expect(markers(recovered)).toEqual([]);

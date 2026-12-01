@@ -143,9 +143,9 @@ export type MarkerItem =
       readonly durationMs: number;
       readonly usage: UsageUpdate | null;
       /** Set on the end of a turn another client started (`_paseo/turn` with origin `other`): its
-       *  end state and, for `failed`, the error. For such a marker `stopReason` is only a stand-in
-       *  (`cancelled` for a cancelled turn, else `end_turn`, failed included), so a renderer reads
-       *  this first. Absent on the end of this client's own prompt. */
+       *  end state. `stopReason` is `cancelled` for a cancelled turn, else `end_turn`, so the line
+       *  reads as an own turn's; a failed foreign turn ends with an error marker instead, as an own
+       *  failed prompt does. Absent on the end of this client's own prompt. */
       readonly foreign?: { readonly state: PaseoTurnEndState; readonly error: string | null; readonly recovered: boolean };
     }
   | {
@@ -155,9 +155,6 @@ export type MarkerItem =
       readonly kind: "marker";
       readonly markerKind: "error" | "notice";
       readonly text: string;
-      /** `muted` for a notice drawn quietly instead of in the warning colour: the marker
-       *  `from another Paseo client` above a foreign turn. Absent: the kind's own colour. */
-      readonly tone?: "muted";
     };
 
 export type Item =

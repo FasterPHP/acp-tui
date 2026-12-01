@@ -719,7 +719,7 @@ function sameTurn(a: string | null, b: string | null): boolean {
  *  its response. A foreign `started` makes the session `running` at once (also while a load's
  *  history arrives, for a turn the load announced); its end, when it is the turn known to be
  *  running, finalises what is live, commits a reported plan and adds a turn-end marker with its
- *  state and duration, and the state follows the open requests (`requires_action` while one is
+ *  state and duration (an error marker for a failed turn, as for an own failed prompt), and the state follows the open requests (`requires_action` while one is
  *  still open, then `idle`, never `running`). An end for a turn not known to be running is ignored. */
 function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind: "turn" }>, at: number): Session {
   if (n.origin !== "other") return session;
@@ -728,21 +728,24 @@ function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind:
     if (known !== null && sameTurn(known.turnId, n.turnId)) return session;
     const foreignTurn = { turnId: n.turnId, startedAt: at, recovered: n.recovered };
     const turn = session.turn === null ? emptyTurn(at, false) : session.turn.promptOpen ? session.turn : { ...session.turn, startedAt: at };
-    // The marker above the turn's user message (design D6). A turn a load announced (`recovered`)
-    // has its user message in the history already, so it gets none.
-    const marked = n.recovered ? session : appendForeignMarker(session);
-    return settle({ ...marked, foreignTurn }, turn);
+    // No marker: the turn's user message is drawn like any other, as every Paseo client mirrors it.
+    return settle({ ...session, foreignTurn }, turn);
   }
   if (known === null || !sameTurn(known.turnId, n.turnId)) return session;
-  const marker = {
-    kind: "marker" as const,
-    markerKind: "turn_end" as const,
-    stopReason: foreignStopReason(n.state),
-    interrupted: session.turn?.promptOpen === false ? session.turn.interrupted : false,
-    durationMs: Math.max(0, at - known.startedAt),
-    usage: session.usage,
-    foreign: { state: n.state, error: n.error, recovered: n.recovered },
-  };
+  // A failed turn ends as an own failed prompt does: an error marker with the error, no turn-end
+  // line. Otherwise a turn-end marker, read as an own turn's.
+  const marker =
+    n.state === "failed"
+      ? { kind: "marker" as const, markerKind: "error" as const, text: sanitise(n.error ?? "failed") }
+      : {
+          kind: "marker" as const,
+          markerKind: "turn_end" as const,
+          stopReason: foreignStopReason(n.state),
+          interrupted: session.turn?.promptOpen === false ? session.turn.interrupted : false,
+          durationMs: Math.max(0, at - known.startedAt),
+          usage: session.usage,
+          foreign: { state: n.state, error: n.error, recovered: n.recovered },
+        };
   let next: Session = { ...session, foreignTurn: null };
   if (next.turn?.promptOpen === true) {
     // Not expected (the bridge refuses a prompt while a foreign turn runs): the own turn's items
@@ -755,22 +758,6 @@ function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind:
   next = { ...appendItem(next, item), nextMarkerSeq: next.nextMarkerSeq + 1 };
   const turn = next.turn === null ? null : { ...next.turn, planReportedThisTurn: false, interrupted: false };
   return settle(next, turn);
-}
-
-/** The text of the marker row above a turn another Paseo client started. */
-export const FOREIGN_TURN_MARKER = "from another Paseo client";
-
-function appendForeignMarker(session: Session): Session {
-  const item: MarkerItem = {
-    id: `marker:${session.nextMarkerSeq}`,
-    status: "final",
-    origin: "other",
-    kind: "marker",
-    markerKind: "notice",
-    text: FOREIGN_TURN_MARKER,
-    tone: "muted",
-  };
-  return { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
 }
 
 /** The permission record a `_paseo/permission_resolved` names: by tool call ID, else by Paseo's
