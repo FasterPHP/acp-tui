@@ -24,9 +24,9 @@ describe.skipIf(process.platform === "win32")("Start-up timeout", () => {
     const [command, ...args] = w.fake("pure", ["--scenario", "paseo", "--paseo-daemon", "down", "--paseo-up-after", "1"]);
     writeFileSync(join(w.base, "config", "acp-tui", "config.jsonc"), JSON.stringify({ density: "compact", agent_servers: { pure: { command, args, startup_timeout_seconds: 5 } } }));
     const s = (session = w.start(["pure"], { cwd: w.dir("repo"), cols: 100, rows: 30 }));
-    await s.waitFor(() => boxRows(s, "◊ Question").some((r) => r.includes("1 try again")), 20000);
+    await s.waitFor(() => boxRows(s, "◊ Decision").some((r) => r.includes("1 try again")), 20000);
     await Bun.sleep(10000);
-    expect(boxRows(s, "◊ Question").length).toBeGreaterThan(0);
+    expect(boxRows(s, "◊ Decision").length).toBeGreaterThan(0);
     expect(w.events("startup_timeout")).toEqual([]);
     s.sendKeys("Enter");
     await s.waitFor(READY, 10000);

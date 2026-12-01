@@ -60,7 +60,7 @@ describe("no harness profile behind Paseo (task 7.2)", () => {
     s.sendKeys({ text: "indexing" }, "Enter");
     await s.waitFor((p) => screen(p).includes("Indexing disabled for current workspace"), 10000);
     await s.waitFor(READY, 10000);
-    expect(boxRows(s, "◊ Question")).toEqual([]);
+    expect(boxRows(s, "◊ Decision")).toEqual([]);
     expect(screen(s)).not.toContain("allow indexing");
   }, 40000);
 
