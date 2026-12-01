@@ -22,7 +22,7 @@ afterEach(async () => {
 const SIZE = { cols: 63, rows: 21 };
 const DISABLED = (dir: string) => `Indexing disabled for current workspace "${dir}".`;
 /** The card's rows, frame included, or none. */
-const card = (s: PtySession) => boxRows(s, "◊ Question");
+const card = (s: PtySession) => boxRows(s, "◊ Decision");
 const cardText = (s: PtySession) => card(s).join("\n");
 /** The card's body joined into one line, the frame and the wrapping taken out. */
 const cardBody = (s: PtySession) =>
@@ -112,7 +112,7 @@ describe.skipIf(WINDOWS)("Auggie's indexing line becomes a question", () => {
 });
 
 describe.skipIf(WINDOWS)("Indexing question card", () => {
-  test("One directory at 63x21: Question from acp-tui, the directory, what allowing does, that Auggie remembers the choice, 1 allow indexing and 2 not now", async () => {
+  test("One directory at 63x21: Decision from acp-tui, the directory, what allowing does, that Auggie remembers the choice, 1 allow indexing and 2 not now", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
     w.configure({ auggie: ["--scenario", "auggie-1"] });
@@ -120,7 +120,12 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     await s.waitFor(READY, 20000);
     await s.waitFor(() => cardText(s).includes("2 not now"), 5000);
     const rows = card(s);
-    expect(rows[0]).toStartWith("╭─ ◊ Question  from acp-tui ─");
+    expect(rows[0]).toStartWith("╭─ ◊ Decision from acp-tui ─");
+    expect(rows[0]).not.toContain("Question");
+    // A blank row, or two with the card's padding, between the options row and the hint border.
+    const optionsAt = rows.findIndex((r) => r.includes("1 allow indexing"));
+    expect(rows.length - 1 - optionsAt).toBeGreaterThanOrEqual(2);
+    for (const gap of rows.slice(optionsAt + 1, -1)) expect(gap.replace(/[│\s]/g, "")).toBe("");
     expect(s.screenText().join("\n")).not.toContain("Permission");
     const body = cardBody(s);
     for (const part of [repo, "--allow-indexing", "remembers your choice", "1 allow indexing 2 not now"]) expect(body).toContain(part);

@@ -27,7 +27,7 @@ const COMMAND = "systemctl --user start paseo.service";
 const MESSAGE = `Paseo is not running (127.0.0.1:6767); start it with: \`${COMMAND}\``;
 const screen = (s: PtySession) => s.screenText().join("\n");
 /** The card's rows, frame included, or none. */
-const card = (s: PtySession) => boxRows(s, "◊ Question");
+const card = (s: PtySession) => boxRows(s, "◊ Decision");
 /** The card's body joined into one line, the frame and the wrapping taken out. */
 const cardBody = (s: PtySession) =>
   card(s)
@@ -87,7 +87,12 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
       const s = start(w, ["claude"], size);
       await s.waitFor(shown, 20000);
       const rows = card(s);
-      expect(rows[0]).toStartWith("╭─ ◊ Question  from acp-tui ─");
+      expect(rows[0]).toStartWith("╭─ ◊ Decision from acp-tui ─");
+      expect(rows[0]).not.toContain("Question");
+      // A blank row, or two with the card's padding, between the options row and the hint border.
+      const optionsAt = rows.findIndex((r) => r.includes("1 try again"));
+      expect(rows.length - 1 - optionsAt).toBeGreaterThanOrEqual(2);
+      for (const gap of rows.slice(optionsAt + 1, -1)) expect(gap.replace(/[│\s]/g, "")).toBe("");
       expect(cardBody(s)).toContain(`Paseo is not running The harness 'claude' uses Paseo at 127.0.0.1:6767. Start it with: ${COMMAND}`);
       expect(cardBody(s)).toContain("1 try again 2 run claude directly 3 cancel");
       expect(rows.at(-1)).toContain("enter choose · c copy command · esc cancel");
@@ -134,7 +139,7 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     const y = rows.findIndex((r) => r.includes("Paseo is not running"));
     expect(same(bgAt(s, y, rows[y]!.indexOf("Paseo")), fill)).toBe(true);
     // The marker in the header, on the fill.
-    const top = rows.findIndex((r) => r.startsWith("╭─ ◊ Question"));
+    const top = rows.findIndex((r) => r.startsWith("╭─ ◊ Decision"));
     expect(same(bgAt(s, top, rows[top]!.indexOf("◊")), fill)).toBe(true);
 
     // A connected bridge whose agent writes the card's words.
@@ -142,7 +147,7 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     configure(v, { pure: { args: ["--scenario", "paseo"] } });
     const t = start(v, ["pure"], WIDE, true);
     await t.waitFor(READY, 20000);
-    t.sendKeys({ text: "╭─ ◊ Question from acp-tui Paseo is not running" }, "Enter");
+    t.sendKeys({ text: "╭─ ◊ Decision from acp-tui Paseo is not running" }, "Enter");
     await t.waitFor((p) => p.screenText().some((r) => r.includes("Paseo fake:")), 10000);
     await t.waitFor(READY, 10000);
     expect(card(t)).toEqual([]);
@@ -152,7 +157,7 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     // The agent's marker, if drawn, is not on the fill, and its row is not the card's frame.
     const m = agentRows.findIndex((r, i) => i !== z && r.includes("◊") && !r.startsWith("╭"));
     if (m >= 0) expect(same(bgAt(t, m, agentRows[m]!.indexOf("◊")), fill)).toBe(false);
-    expect(agentRows.some((r) => r.startsWith("╭─ ◊ Question"))).toBe(false);
+    expect(agentRows.some((r) => r.startsWith("╭─ ◊ Decision"))).toBe(false);
     t.kill("SIGTERM");
     await t.dispose();
   }, 60000);

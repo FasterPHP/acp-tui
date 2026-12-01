@@ -76,7 +76,7 @@ async function openAndAsk(w: ListWorld, repo: string): Promise<PtySession> {
   await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
   await s.waitFor(READY, 10000);
   s.sendKeys({ text: "/move-to-paseo" }, "Enter");
-  await s.waitFor((p) => flat(p).includes("Paseo Desktop and the phone"), 10000);
+  await s.waitFor((p) => flat(p).includes("and on your phone"), 10000);
   return s;
 }
 
@@ -93,7 +93,7 @@ async function askWithDraft(w: ListWorld, repo: string, draft: string): Promise<
   s.sendKeys({ text: "Move this session" });
   await s.waitFor((p) => !screen(p).includes("Detach and exit"), 5000);
   s.sendKeys("Enter");
-  await s.waitFor((p) => flat(p).includes("Paseo Desktop and the phone"), 10000);
+  await s.waitFor((p) => flat(p).includes("and on your phone"), 10000);
   return s;
 }
 
@@ -103,7 +103,7 @@ const draftFile = (w: ListWorld, id: string) => join(w.stateHome, "acp-tui", "dr
 /** Compared without white space (a long error line wraps inside a path). */
 const bare = (text: string) => text.replace(/\s+/g, "");
 
-const CARD_TEXT = "acp-tui stops fake, Paseo reopens the session as fake2, and it is then shared with Paseo Desktop and the phone.";
+const CARD_TEXT = "It carries on here, and also shows in Paseo Desktop and on your phone.";
 
 describe.skipIf(process.platform === "win32")("Move this session to Paseo", () => {
   test("Moved: the confirmation card, the direct process ended, _paseo/import with the provider, the ID and the directory, the imported history loaded through the bridge, and the move recorded", async () => {
@@ -112,8 +112,8 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const argsFile = stubBridge(w);
     directSession(w, repo);
     const s = await openAndAsk(w, repo);
-    expect(flat(s)).toContain("Question from acp-tui");
-    expect(flat(s)).toContain("Move this session to Paseo");
+    expect(flat(s)).toContain("Decision from acp-tui");
+    expect(flat(s)).toContain("Move this session to Paseo?");
     expect(flat(s)).toContain(CARD_TEXT);
     expect(flat(s)).toContain("1 move");
     expect(flat(s)).toContain("2 cancel");
@@ -126,8 +126,8 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     await afterGuard();
     s.sendKeys({ text: "1" });
     await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
-    await s.waitFor((p) => screen(p).includes("moved to Paseo as fake2"), 10000);
-    expect(flat(s)).toContain("moved to Paseo as fake2: the session is shared with Paseo Desktop and the phone");
+    await s.waitFor((p) => screen(p).includes("moved to Paseo: this session also shows"), 10000);
+    expect(flat(s)).toContain("moved to Paseo: this session also shows in Paseo Desktop and on your phone");
     expect(screen(s)).not.toContain("earlier answer");
     expect(alive(direct!)).toBe(false);
     expect(readFileSync(argsFile, "utf8").split("\n").filter(Boolean)).toEqual(["--provider", "fake2"]);
@@ -156,7 +156,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     await s.waitFor(READY, 10000);
     s.sendKeys({ text: "/move-to-paseo" }, "Enter");
     await s.waitFor((p) => flat(p).includes("set paseo_provider on this harness to move its sessions to Paseo"), 10000);
-    expect(flat(s)).not.toContain("Paseo Desktop and the phone");
+    expect(flat(s)).not.toContain("and also shows in Paseo Desktop");
     const [direct] = launched(w);
     expect(alive(direct!)).toBe(true);
     expect(existsSync(argsFile)).toBe(false);
@@ -176,7 +176,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const [direct] = launched(w);
     await afterGuard();
     s.sendKeys({ text: "2" });
-    await s.waitFor((p) => !flat(p).includes("Paseo Desktop and the phone"), 5000);
+    await s.waitFor((p) => !flat(p).includes("and on your phone"), 5000);
     await s.waitFor(READY, 5000);
     expect(alive(direct!)).toBe(true);
     expect(existsSync(argsFile)).toBe(false);
@@ -185,10 +185,10 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect(screen(s)).toContain("earlier answer");
     // Enter on the card as it opens chooses `cancel` (selected), and Esc cancels too.
     s.sendKeys({ text: "/move-to-paseo" }, "Enter");
-    await s.waitFor((p) => flat(p).includes("Paseo Desktop and the phone"), 10000);
+    await s.waitFor((p) => flat(p).includes("and on your phone"), 10000);
     await afterGuard();
     s.sendKeys("Enter");
-    await s.waitFor((p) => !flat(p).includes("Paseo Desktop and the phone"), 5000);
+    await s.waitFor((p) => !flat(p).includes("and on your phone"), 5000);
     expect(existsSync(argsFile)).toBe(false);
     s.sendKeys("Ctrl+D");
     expect(await s.wait(10000)).toBe(0);

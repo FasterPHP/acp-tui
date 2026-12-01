@@ -101,15 +101,31 @@ describe("the indexing card's rows", () => {
     ).map((row) => row.map((s) => s.text).join(""));
   const body = (r: string[]) => r.slice(1, -1).map((row) => row.slice(1, -1).trim()).join(" ");
 
-  test("One directory at 80 columns: the exact card, a blank row before the options", () => {
+  test("One directory at 80 columns: the exact card, a blank row before the options and one after", () => {
     expect(rows(["/home/user/Projects/app"], 80)).toEqual([
-      "╭─ ◊ Question  from acp-tui ───────────────────────────────────────────────────╮",
+      "╭─ ◊ Decision from acp-tui ────────────────────────────────────────────────────╮",
       "│ Auggie is not indexing ~/Projects/app.                                       │",
       "│ Allow restarts with --allow-indexing; Auggie remembers your choice.          │",
       "│                                                                              │",
       "│ 1 allow indexing   2 not now                                                 │",
+      "│                                                                              │",
       "╰───────────────────────────────────────────────── enter choose · esc not now ─╯",
     ]);
+  });
+
+  test("A blank row between the options row and the hint border, and a second one from the card's padding", () => {
+    for (const width of [100, 63]) {
+      const r = elicitationRows(
+        { kind: "client", subtitle: FROM_ACP_TUI, paragraphs: indexingParagraphs([shownDirectory("/home/user/Projects/app", "/home/user")]), options: INDEXING_OPTIONS, cursor: null },
+        width,
+        { focused: true, maxRows: 100, hints: [{ text: "enter choose", token: "muted" }], padding: { rows: 1, columns: 2 } },
+      ).map((row) => row.map((s) => s.text).join(""));
+      expect(r[0]).toStartWith("╭─ ◊ Decision from acp-tui ");
+      expect(r.at(-2)!.replace(/[│\s]/g, "")).toBe("");
+      expect(r.at(-3)!.replace(/[│\s]/g, "")).toBe("");
+      expect(r.at(-4)).toContain("1 allow indexing");
+      expect(r.at(-1)).toStartWith("╰");
+    }
   });
 
   test("One directory at 63 columns wraps, names no settings file and no way to deny", () => {

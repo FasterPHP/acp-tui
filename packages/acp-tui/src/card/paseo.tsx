@@ -1,7 +1,7 @@
 // The "Paseo is not running" card (phase-2c design D3; spec tui-paseo "Paseo not running card", "The
 // start command can be copied" and "Answers to the Paseo not running card"). acp-tui's own question,
 // drawn as the indexing card is (src/card/indexing.tsx): the elicitation card's fill, frame and
-// marker, the header word `Question` and `from acp-tui` after it, so agent text can never pass for it.
+// marker, the header `Decision from acp-tui` after it, so agent text can never pass for it.
 //
 // The start (src/session/start.ts) asks it through the host before any session request when a Paseo
 // bridge's `initialize` reports the daemon unreachable, and again after a `try again` that finds it
@@ -51,13 +51,16 @@ export function paseoParagraphs(question: PaseoCardQuestion): ClientParagraph[] 
 }
 
 /** The confirmation card's first line (phase-2c design D10). */
-export const MOVE_TITLE = "Move this session to Paseo";
+export const MOVE_TITLE = "Move this session to Paseo?";
 
-/** The confirmation card's paragraphs: the title and what the move does. */
-export function moveParagraphs(question: MoveCardQuestion): ClientParagraph[] {
+/** The confirmation card's one sentence. */
+export const MOVE_BODY = "It carries on here, and also shows in Paseo Desktop and on your phone.";
+
+/** The confirmation card's paragraphs: the question and what the move does. */
+export function moveParagraphs(_question: MoveCardQuestion): ClientParagraph[] {
   return [
     { text: MOVE_TITLE, token: "text" },
-    { text: `acp-tui stops ${clean(question.harness)}, Paseo reopens the session as ${clean(question.provider)}, and it is then shared with Paseo Desktop and the phone.`, token: "text" },
+    { text: MOVE_BODY, token: "text" },
   ];
 }
 
