@@ -68,7 +68,10 @@ describe("a request answered on a different client", () => {
     expect(projectItem(item).text).toBe("Permission (reject once · your answer was too late): Edit src/other.ts");
     expect(conversationMarkdown([item.id], () => item)).toContain("**Permission** (reject once · your answer was too late): Edit src/other.ts");
     const unnamed = record({ type: "answered", optionId: "allow-once", optionKind: "allow_once" }, { correction: { optionId: null } });
-    expect(text(permissionLine(unnamed, null, 100))).toBe("permission  withdrawn by agent · your answer was too late  Edit src/other.ts");
+    const late = permissionLine(unnamed, null, 100);
+    expect(text(late)).toBe("permission  allow once · your answer was too late  Edit src/other.ts");
+    expect(late.find((s) => s.text === "allow once")?.token).toBe("tool.ok");
+    expect(projectItem(unnamed).text).toBe("Permission (allow once · your answer was too late): Edit src/other.ts");
   });
 
   test("a withdrawal stays `withdrawn by agent`", () => {

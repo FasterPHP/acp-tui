@@ -94,10 +94,12 @@ export function optionKind(item: PermissionRecordItem, optionId: string | null):
 }
 
 /** The kind of the option a record shows: the one chosen here, or, with Paseo, the answer that won
- *  on a different client (also after a lost race); null for any other outcome or an unknown option. */
+ *  on a different client (also after a lost race, when that answer is known); null for any other
+ *  outcome or an unknown option. */
 export function shownOptionKind(item: PermissionRecordItem): string | null {
   const outcome = item.outcome;
-  if (item.correction !== undefined) return optionKind(item, item.correction.optionId);
+  const winner = item.correction === undefined ? null : optionKind(item, item.correction.optionId);
+  if (winner !== null) return winner;
   if (outcome.type === "answered") return outcome.optionKind;
   if (outcome.type === "answered_elsewhere") return optionKind(item, outcome.optionId);
   return null;
@@ -106,11 +108,13 @@ export function shownOptionKind(item: PermissionRecordItem): string | null {
 /** A record's outcome as its label: the option chosen here (`allow once`), `withdrawn by agent`,
  *  else the outcome's type (`pending`, `cancelled`). A request a different Paseo client answered reads
  *  as if the user had chosen that option here (spec tui-paseo "Permissions answered on another
- *  client"); after a lost race the label is the answer that won. When Paseo named no option the
- *  record has (none, or one the request did not offer), it reads as withdrawn. */
+ *  client"); after a lost race the label is the answer that won, or the user's own answer when Paseo
+ *  named no option the record has. A request answered elsewhere with no such option reads as
+ *  withdrawn. */
 export function outcomeLabel(item: PermissionRecordItem): string {
   const outcome = item.outcome;
-  if (item.correction !== undefined) return optionLabel(item, item.correction.optionId) ?? WITHDRAWN_LABEL;
+  const winner = item.correction === undefined ? null : optionLabel(item, item.correction.optionId);
+  if (winner !== null) return winner;
   switch (outcome.type) {
     case "answered":
       return answeredLabel(item) ?? KIND_LABELS[outcome.optionKind] ?? approvalLine(outcome.optionKind);
