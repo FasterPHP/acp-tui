@@ -13,7 +13,7 @@
 //                    `indexing` a turn whose agent text is Auggie's "Indexing disabled for current workspace" line (what an
 //                               Auggie 1.x behind the bridge would send; acp-tui must show it as text, never as a card).
 //   foreign turns    `foreign`, `foreign-hold`, `foreign-elsewhere`, `foreign-ask`, `foreign-race`: the prompt is answered
-//                    at once, then (after `--paseo-delay` ms) a turn another client started is played, see FOREIGN below.
+//                    at once, then (after `--paseo-delay` ms) a turn a different client started is played, see FOREIGN below.
 //   other            `reset`, `reset-unreadable`: `_paseo/timeline_reset` while idle; `orphan`, `orphan-ask`: a permission
 //                    request outside any turn, withdrawn by the agent (`orphan`) or left open until acp-tui answers (`orphan-ask`).
 //
@@ -350,7 +350,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
   const notifyTurn = (sessionId: string, turnId: string, state: string, origin: "self" | "other", extra: Record<string, unknown> = {}) =>
     requireHost().notify("_paseo/turn", { sessionId, turnId, state, origin, ...extra });
 
-  /** Plays a turn another client started; see the file's header and `guides/fake-agent.md`. */
+  /** Plays a turn a different client started; see the file's header and `guides/fake-agent.md`. */
   async function playForeign(sessionId: string, variant: "plain" | "hold" | "elsewhere" | "ask" | "race"): Promise<void> {
     const h = requireHost();
     turnCounter += 1;

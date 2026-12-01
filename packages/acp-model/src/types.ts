@@ -31,7 +31,7 @@ export type ItemStatus = "live" | "final";
 
 /**
  * Where an item came from: `self` for this client's own turn, `other` for activity observed
- * while idle (another client's turn on the same session, design 5.3), `replay` for history
+ * while idle (a different client's turn on the same session, design 5.3), `replay` for history
  * ingested by `session/load` (every item created between `session_opening` and `session_opened`,
  * plus the resume marker added at `session_opened` and the client's own notices, `client_notice`,
  * which are not activity either).
@@ -122,7 +122,7 @@ export interface PermissionRecordItem extends ItemBase {
   /** Noted from `_paseo/permission_resolved` while the request is still open here: the
    *  `$/cancel_request` that follows closes the record as `answered_elsewhere` with this option. */
   readonly resolvedElsewhere?: { readonly optionId: string | null };
-  /** This client answered, but another client's answer won (a lost race): the winning option ID
+  /** This client answered, but a different client's answer won (a lost race): the winning option ID
    *  (null when Paseo reported none). The record's own `outcome` keeps this client's answer. */
   readonly correction?: { readonly optionId: string | null };
 }
@@ -142,7 +142,7 @@ export type MarkerItem =
       readonly interrupted: boolean;
       readonly durationMs: number;
       readonly usage: UsageUpdate | null;
-      /** Set on the end of a turn another client started (`_paseo/turn` with origin `other`): its
+      /** Set on the end of a turn a different client started (`_paseo/turn` with origin `other`): its
        *  end state. `stopReason` is `cancelled` for a cancelled turn, else `end_turn`, so the line
        *  reads as an own turn's; a failed foreign turn ends with an error marker instead, as an own
        *  failed prompt does. Absent on the end of this client's own prompt. */
@@ -232,7 +232,7 @@ export interface LegacyModelState {
 
 export type TextItemKind = "user_message" | "agent_message" | "thought";
 
-/** A turn another client started, known from `_paseo/turn` (origin `other`). */
+/** A turn a different client started, known from `_paseo/turn` (origin `other`). */
 export interface ForeignTurn {
   /** Paseo's turn ID; null when the notification carried none. */
   readonly turnId: string | null;
@@ -308,7 +308,7 @@ export interface Session {
    *  item rather than reattaching to an earlier one. Reset when the turn ends. */
   readonly activeRun: { readonly kind: TextItemKind; readonly itemId: string } | null;
   readonly turn: TurnRuntime | null;
-  /** The turn another client started that is known to be running (extension `turn`); null when
+  /** The turn a different client started that is known to be running (extension `turn`); null when
    *  none is. While set the state is `running` (or `requires_action` with a request open), and
    *  `turn.startedAt` is its start. */
   readonly foreignTurn: ForeignTurn | null;
@@ -399,7 +399,7 @@ export type ModelEvent =
   | { readonly type: "session_update"; readonly update: SessionUpdate; readonly at: number }
   /** A notice from the client itself, not the agent (mvp-sessions: the session directory marker,
    *  sent after a load or resume): appended at the end as a final `notice` marker with origin
-   *  `replay`, so it never reads as activity from another client; the state is unchanged. */
+   *  `replay`, so it never reads as activity from a different client; the state is unchanged. */
   | { readonly type: "client_notice"; readonly text: string; readonly at: number }
   /** An error from the client itself (a failed `/add-dir`): appended like `client_notice`, as a
    *  final `error` marker with origin `replay`; the state is unchanged. */

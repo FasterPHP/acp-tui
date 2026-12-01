@@ -324,7 +324,7 @@ It is refused, with a notice and nothing sent, while a turn runs or a permission
 
 ### Paseo
 
-Paseo is a daemon that runs coding agents and shares them between clients: Paseo Desktop, the phone app, its command line and now acp-tui. A harness can run **through Paseo**, so the session is one Paseo can see, and you can pick it up from another client and the other way round. This is opt-in per harness and changes nothing for a harness without it.
+Paseo is a daemon that runs coding agents and shares them between clients: Paseo Desktop, the phone app, its command line and now acp-tui. A harness can run **through Paseo**, so the session is one Paseo can see, and you can pick it up from a different client and the other way round. This is opt-in per harness and changes nothing for a harness without it.
 
 Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH`. The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself.
 
@@ -370,9 +370,9 @@ Start it with: systemctl --user start paseo.service
 
 **What the splash and the status row show.** The first identity row reads `Harness: Claude via Paseo`, then the model, taken from Paseo's own account of the agent, and the `agent` module shows the same label. A Paseo session follows the provider's behaviour rather than a harness profile, so no version notice, indexing card or login hint applies to it.
 
-**Turns from other clients.** A turn that another client started (the phone, Paseo Desktop) is mirrored in your conversation as it happens, exactly as every Paseo client mirrors it: its prompt is drawn like one of yours, the activity line reads `running 12s`, and its end line reads as your own turns' do (`end turn`, `cancelled` when another client stopped it, `interrupted` when you did, or the error when it failed). While it runs, a prompt you type is refused with `a turn is already running; wait for it to end`, and the draft stays in the box. You can stop the turn with the double Esc, as your own.
+**Turns from other clients.** A turn that a different client started (the phone, Paseo Desktop) is mirrored in your conversation as it happens, exactly as every Paseo client mirrors it: its prompt is drawn like one of yours, the activity line reads `running 12s`, and its end line reads as your own turns' do (`end turn`, `cancelled` when a different client stopped it, `interrupted` when you did, or the error when it failed). While it runs, a prompt you type is refused with `a turn is already running; wait for it to end`, and the draft stays in the box. You can stop the turn with the double Esc, as your own.
 
-**Permissions answered elsewhere.** When a permission request is answered on another client, its card closes and the record reads exactly as if you had chosen that option here (`reject once`, coloured by whether it allowed or rejected). If you and another client answer at once, the first answer wins and your record shows it with a note, for example `reject once · your answer was too late`.
+**Permissions answered elsewhere.** When a permission request is answered on a different client, its card closes and the record reads exactly as if you had chosen that option here (`reject once`, coloured by whether it allowed or rejected). If you and a different client answer at once, the first answer wins and your record shows it with a note, for example `reject once · your answer was too late`.
 
 **The connection.** If acp-tui's link to Paseo drops, the status row's connection state reads `reconnecting to Paseo`, then `disconnected from Paseo` if it does not come back.
 

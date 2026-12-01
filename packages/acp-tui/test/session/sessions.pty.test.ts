@@ -607,7 +607,7 @@ describe("Batched history replay (tui-sessions, tasks 6.2 and 6.4)", () => {
     expect(await s.wait(10000)).toBe(0);
   }, 90000);
 
-  test("Replay is not foreign activity: no frame during or after the load reads `activity from another client`", async () => {
+  test("Replay is not foreign activity: no frame during or after the load reads `activity from a different client`", async () => {
     const w = world();
     const fixture = w.sessions([
       { sessionId: "sess-foreign", cwd: w.base, turns: [turn("first", "an answer with tools"), turn("second", "another answer")] },
@@ -619,7 +619,7 @@ describe("Batched history replay (tui-sessions, tasks 6.2 and 6.4)", () => {
     await Bun.sleep(500);
     await s.flush();
     // Every byte acp-tui wrote, so every frame drawn, during and after the load.
-    expect(s.rawOutput()).not.toContain("another client");
+    expect(s.rawOutput()).not.toMatch(/another (Paseo )?client/);
     s.sendKeys("Ctrl+D");
     expect(await s.wait(10000)).toBe(0);
   }, 30000);

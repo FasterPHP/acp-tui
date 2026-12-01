@@ -38,7 +38,7 @@ import { indexingIntercept, type IndexingSink } from "../agent/indexing.ts";
 import { createDebugLogger, type DebugLogger } from "../log.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 
-/** Why a prompt was refused: a turn is running, a turn another Paseo client started is running
+/** Why a prompt was refused: a turn is running, a turn a different Paseo client started is running
  *  (spec tui-paseo "Prompts and interrupts during a foreign turn"), the session is still being
  *  opened by load or resume (spec tui-sessions "Input while history loads"), or there is no
  *  session yet. */
@@ -623,7 +623,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
               return;
             }
             logger.log({ event: "prompt_error", sessionId });
-            // The bridge's own refusals (tui-paseo "Errors from the bridge"): a turn another client
+            // The bridge's own refusals (tui-paseo "Errors from the bridge"): a turn a different client
             // started shows the foreign-turn notice, and a daemon that went away the bridge's
             // message in the prompt box's border too. Any other kind is an ordinary agent error.
             const kind = paseoErrorKind(error);

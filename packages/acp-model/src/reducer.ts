@@ -946,7 +946,7 @@ export function reduce(
       };
 
     case "session_opening": {
-      // A turn another client was running is announced again (`recovered`) before the answer.
+      // A turn a different client was running is announced again (`recovered`) before the answer.
       const opened: Session = {
         ...session,
         id: event.sessionId,

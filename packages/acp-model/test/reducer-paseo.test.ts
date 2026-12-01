@@ -1,5 +1,5 @@
 // Paseo's extensions in the model: foreign turns from `_paseo/turn`, the state after the last open
-// request closes (for every harness), permissions answered on another client, and `_meta.paseo`
+// request closes (for every harness), permissions answered on a different client, and `_meta.paseo`
 // read and sanitised behind the advertised extensions (spec `model-session`, `tui-paseo` "No
 // extensions"; contract `protocol-paseo-extensions`).
 
@@ -270,7 +270,7 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
   });
 });
 
-describe("permissions answered on another client are recorded", () => {
+describe("permissions answered on a different client are recorded", () => {
   test("Answered on the phone: answered_elsewhere with the option, distinct from withdrawn", () => {
     const { session } = run(paseoSession(), [
       { type: "prompt_sent", text: "go", at: 0 },

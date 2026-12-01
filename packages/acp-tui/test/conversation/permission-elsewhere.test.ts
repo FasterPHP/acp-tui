@@ -1,7 +1,7 @@
-// phase-2c-acp-tui-paseo (spec tui-paseo "Permissions answered on another client", "Foreign turns
+// phase-2c-acp-tui-paseo (spec tui-paseo "Permissions answered on a different client", "Foreign turns
 // shown", "Prompts and interrupts during a foreign turn"; design D6, D7): the record of a request
-// another Paseo client answered reads as if the user had answered here, a lost race shows the
-// answer that won with a note, and the end line of a turn another client started reads as an own
+// a different Paseo client answered reads as if the user had answered here, a lost race shows the
+// answer that won with a note, and the end line of a turn a different client started reads as an own
 // turn's; as drawn, copied and exported.
 import { describe, expect, test } from "bun:test";
 import type { MarkerItem, PermissionRecordItem } from "acp-model";
@@ -29,7 +29,7 @@ const record = (outcome: PermissionRecordItem["outcome"], extra: Partial<Permiss
 
 const text = (row: readonly { text: string }[]) => row.map((s) => s.text).join("");
 
-describe("a request answered on another client", () => {
+describe("a request answered on a different client", () => {
   test("Answered on the phone: the record reads `reject once`, in the reject colour, as if answered here", () => {
     const item = record({ type: "answered_elsewhere", optionId: "reject-once" });
     const row = permissionLine(item, null, 100);
@@ -76,7 +76,7 @@ describe("a request answered on another client", () => {
   });
 });
 
-describe("the end line of a turn another client started reads as an own turn's", () => {
+describe("the end line of a turn a different client started reads as an own turn's", () => {
   const end = (foreign: NonNullable<Extract<MarkerItem, { markerKind: "turn_end" }>["foreign"]>, interrupted = false): Extract<MarkerItem, { markerKind: "turn_end" }> => ({
     id: "marker:1",
     status: "final",

@@ -58,7 +58,7 @@ export interface SessionState {
   readonly items: Readonly<Record<string, Item>>;
   /** Id of the open permission record (`permission:<toolCallId>`), or null. */
   readonly openPermissionId: string | null;
-  /** The turn another Paseo client started, while it runs (`_paseo/turn`); null otherwise. */
+  /** The turn a different Paseo client started, while it runs (`_paseo/turn`); null otherwise. */
   readonly foreignTurn: Session["foreignTurn"];
 }
 

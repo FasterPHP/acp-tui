@@ -1,7 +1,7 @@
 // phase-2c-acp-tui-paseo (spec tui-paseo "Foreign turns shown", "Prompts and interrupts during a
-// foreign turn", "Permissions answered on another client"; tui-agent-session "Permission
+// foreign turn", "Permissions answered on a different client"; tui-agent-session "Permission
 // withdrawal" "Withdrawn with no prompt open"; design D5 to D7, D13): the real CLI against
-// fake-agent's `paseo` scenario under a PTY. `--paseo-on-open <word>` plays a turn another client
+// fake-agent's `paseo` scenario under a PTY. `--paseo-on-open <word>` plays a turn a different client
 // started (or a request outside any turn) once the session is open, with no prompt from acp-tui.
 // Such a turn and its permission answers are mirrored as every Paseo client mirrors them: no
 // marker, no qualifier, plain end lines, and records that read as if answered here.
@@ -104,7 +104,7 @@ describe("Prompts and interrupts during a foreign turn", () => {
   }, 40000);
 });
 
-describe("Permissions answered on another client", () => {
+describe("Permissions answered on a different client", () => {
   test("Answered on the phone: the card disappears and the record reads `reject once`, as if answered here; then a prompt of acp-tui's own is sent and answered", async () => {
     const r = startPaseo(["--paseo-on-open", "foreign-elsewhere", "--paseo-delay", "1500"]);
     await r.s.waitFor((p) => cardRows(p).length > 0, 15000);

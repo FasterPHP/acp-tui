@@ -2,7 +2,7 @@
 // capabilities, against fake-agent's session store (spec tui-sessions "Load or
 // resume by the agent's capabilities"), and task 6.1's batched replay seen
 // from the controller: a 5000-item load reaches the listeners in fewer than
-// 500 notifications, in order, with nothing counted as another client's
+// 500 notifications, in order, with nothing counted as a different client's
 // activity.
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";

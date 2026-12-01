@@ -73,6 +73,6 @@ describe("data.paseo.error (task 9.4)", () => {
     const result = await promptRefused("provider_failed", "The provider failed");
     expect(result.notices).toEqual([]);
     expect(result.lines.join("\n")).toContain("The provider failed");
-    expect(result.lines.join("\n")).not.toContain("another Paseo client");
+    expect(result.lines.join("\n")).not.toMatch(/another (Paseo )?client/);
   }, 20000);
 });

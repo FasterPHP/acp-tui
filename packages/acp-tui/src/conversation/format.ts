@@ -310,7 +310,7 @@ function stopReasonLabel(reason: string): string {
 }
 
 /** The turn-end line's first part: `interrupted` when the user interrupted the turn, whatever the
- *  agent answered, else the stop reason. A turn another Paseo client started reads the same
+ *  agent answered, else the stop reason. A turn a different Paseo client started reads the same
  *  (spec tui-paseo "Foreign turns shown"): its stop reason is `cancelled` or `end_turn`. */
 function turnEndReason(marker: Extract<MarkerItem, { markerKind: "turn_end" }>): string {
   return marker.interrupted ? "interrupted" : stopReasonLabel(marker.stopReason);

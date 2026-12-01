@@ -250,7 +250,7 @@ export interface SessionSwitcher {
    * The reload after `_paseo/timeline_reset` (spec tui-paseo "Reload on a timeline reset"): reopens
    * the session in use by `session/load` on the same connection, its items replaced through the
    * batched replay, the draft kept and the view at the end. Unlike a switch it is not refused
-   * while another client's turn runs (`reloadBlocked` says when it must wait). Resolves with null
+   * while a different client's turn runs (`reloadBlocked` says when it must wait). Resolves with null
    * once done, else with the failure, which is also added to the conversation as an error line.
    */
   reload(): Promise<string | null>;
@@ -401,7 +401,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     return null;
   }
 
-  /** What stops a reload now: the same as a switch, except that another client's turn may run. */
+  /** What stops a reload now: the same as a switch, except that a different client's turn may run. */
   function reloadRefusal(): string | null {
     const session = state?.controller.getSession();
     if (!session?.id) return "no session";

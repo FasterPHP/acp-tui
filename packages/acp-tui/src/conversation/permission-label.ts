@@ -94,7 +94,7 @@ export function optionKind(item: PermissionRecordItem, optionId: string | null):
 }
 
 /** The kind of the option a record shows: the one chosen here, or, with Paseo, the answer that won
- *  on another client (also after a lost race); null for any other outcome or an unknown option. */
+ *  on a different client (also after a lost race); null for any other outcome or an unknown option. */
 export function shownOptionKind(item: PermissionRecordItem): string | null {
   const outcome = item.outcome;
   if (item.correction !== undefined) return optionKind(item, item.correction.optionId);
@@ -104,7 +104,7 @@ export function shownOptionKind(item: PermissionRecordItem): string | null {
 }
 
 /** A record's outcome as its label: the option chosen here (`allow once`), `withdrawn by agent`,
- *  else the outcome's type (`pending`, `cancelled`). A request another Paseo client answered reads
+ *  else the outcome's type (`pending`, `cancelled`). A request a different Paseo client answered reads
  *  as if the user had chosen that option here (spec tui-paseo "Permissions answered on another
  *  client"); after a lost race the label is the answer that won. When Paseo named no option the
  *  record has (none, or one the request did not offer), it reads as withdrawn. */

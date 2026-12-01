@@ -281,7 +281,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     }
     // The text stays in the box (spec tui-sessions "Input while history loads").
     else if (result.reason === "opening") controller.notify(HISTORY_LOADING_NOTICE, "muted");
-    // Enter while a turn another Paseo client started runs: nothing is sent and the draft stays
+    // Enter while a turn a different Paseo client started runs: nothing is sent and the draft stays
     // (spec tui-paseo "Prompts and interrupts during a foreign turn").
     else if (result.reason === "foreign_turn") controller.notify(FOREIGN_TURN_NOTICE);
     else {
