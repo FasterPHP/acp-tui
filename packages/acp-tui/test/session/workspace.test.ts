@@ -6,11 +6,14 @@ import { createSession, type PaseoAgentMeta, type Session } from "acp-model";
 import {
   applyWorkspaceChange,
   needsWorkspacePicker,
-  newWorkspaceValue,
+  choiceValue,
+  groupProjects,
+  offeredFolders,
+  orderProjects,
+  readWorkspace,
   rememberChosenWorkspace,
   forgetChosenWorkspace,
   noWorkspaceMessage,
-  orderWorkspaces,
   readWorkspaceList,
   recentWorkspaceIds,
   daemonOf,
@@ -21,7 +24,7 @@ import {
   sessionWorkspace,
   workspaceParts,
 } from "../../src/session/workspace.ts";
-import { workspaceItem } from "../../src/overlay/WorkspacePicker.tsx";
+import { projectItem, projectWorkspaceItems } from "../../src/overlay/WorkspacePicker.tsx";
 import { filterItems } from "../../src/overlay/list.ts";
 import type { SessionRecord } from "../../src/session/session-index.ts";
 
@@ -79,12 +82,20 @@ describe("sessionWorkspace and workspaceParts", () => {
     expect(sessionWorkspace(session(agent(true), "new:/srv/app"))).toEqual({ id: null, name: null, path: "/srv/app" });
     expect(workspaceParts(session(agent(true), "new:/srv/app"))).toEqual(["/srv/app"]);
   });
-  test("a new workspace chosen in the picker: the chosen workspace's name and path, and its ID to record", () => {
+  test("a new workspace chosen in the picker: the project's name and root, and no ID to record", () => {
     const s = { ...session(agent(true), "new:/srv/app"), id: "picked-1" } as Session;
-    rememberChosenWorkspace("picked-1", { id: "ws-app", name: "app", path: "/srv/app", hostPath: "/srv/app" });
-    expect(newWorkspaceValue({ hostPath: "/srv/app" })).toBe("new:/srv/app");
-    expect(sessionWorkspace(s)).toEqual({ id: "ws-app", name: "app", path: "/srv/app" });
+    const project = { key: "id:p", name: "app", root: "/srv/app", hostRoot: "/srv/app" };
+    rememberChosenWorkspace("picked-1", { kind: "new", project });
+    expect(choiceValue({ kind: "new", project })).toBe("new:/srv/app");
+    expect(sessionWorkspace(s)).toEqual({ id: null, name: "app", path: "/srv/app" });
     expect(workspaceParts(s)).toEqual(["app", "/srv/app"]);
+  });
+  test("a workspace joined in the picker: its ID", () => {
+    const joined = readWorkspace({ id: "ws-app", name: "app", path: "/srv/app" })!;
+    expect(choiceValue({ kind: "join", workspace: joined })).toBe("ws-app");
+    const s = { ...session(agent(true), "ws-app"), id: "picked-2" } as Session;
+    rememberChosenWorkspace("picked-2", { kind: "join", workspace: joined });
+    expect(sessionWorkspace(s)).toEqual({ id: "ws-app", name: "app", path: "/srv/app" });
   });
   test("the response's metadata when the option says nothing", () => {
     expect(sessionWorkspace(session(agent(true), null, { id: "ws-x", name: "x" }))).toEqual({ id: "ws-x", name: "x", path: null });
@@ -103,9 +114,9 @@ describe("sessionWorkspace and workspaceParts", () => {
 describe("the list, its changes and its order", () => {
   const list = readWorkspaceList({ workspaces: [{ id: "ws-app", name: "app", path: "/srv/app" }, { id: "ws-lib", name: "lib", path: "/srv/lib" }, { id: "ws-app", name: "dup" }, { name: "no id" }, 7] });
   test("read in order, without duplicates or entries without an ID", () => {
-    expect(list).toEqual([
-      { id: "ws-app", name: "app", path: "/srv/app", hostPath: "/srv/app" },
-      { id: "ws-lib", name: "lib", path: "/srv/lib", hostPath: "/srv/lib" },
+    expect(list.map((w) => [w.id, w.name, w.path, w.hostPath])).toEqual([
+      ["ws-app", "app", "/srv/app", "/srv/app"],
+      ["ws-lib", "lib", "/srv/lib", "/srv/lib"],
     ]);
     expect(readWorkspaceList(null)).toEqual([]);
   });
@@ -124,13 +135,62 @@ describe("the list, its changes and its order", () => {
     ] as unknown as SessionRecord[];
     const recent = recentWorkspaceIds(records, "paseo");
     expect(recent).toEqual(["ws-lib", "ws-app"]);
-    expect(orderWorkspaces(list, recent).map((w) => w.name)).toEqual(["lib", "app"]);
-    expect(orderWorkspaces(list, []).map((w) => w.name)).toEqual(["app", "lib"]);
+    expect(orderProjects(groupProjects(list), recent).map((p) => p.name)).toEqual(["lib", "app"]);
+    expect(orderProjects(groupProjects(list), []).map((p) => p.name)).toEqual(["app", "lib"]);
   });
-  test("the filter matches the name and the path", () => {
-    const items = list.map(workspaceItem);
+  test("the filter matches the project's name and root", () => {
+    const items = groupProjects(list).map(projectItem);
     expect(filterItems(items, "ap").map((i) => i.title)).toEqual(["app"]);
     expect(filterItems(items, "srv/lib").map((i) => i.title)).toEqual(["lib"]);
+  });
+});
+
+describe("projects", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const ago = (minutes: number) => new Date(now - minutes * 60_000).toISOString();
+  const app = { id: "proj-app", name: "app", root: "/srv/app" };
+  const list = readWorkspaceList({
+    workspaces: [
+      { id: "ws-app", name: "app", path: "/srv/app", kind: "directory", status: "done", activityAt: ago(120), project: app },
+      { id: "ws-lib", name: "lib", path: "/srv/lib", kind: "directory", status: null, activityAt: null, project: { id: "proj-lib", name: "lib", root: "/srv/lib" } },
+      { id: "ws-wt", name: "app-wt", title: "Fix the login", path: "/srv/app-wt", kind: "worktree", status: "needs_input", activityAt: ago(5), project: app },
+    ],
+  });
+  test("workspaces grouped by project, the most recently active first; a folder the option offers is a project of its own", () => {
+    const projects = groupProjects(list, ["/srv/app", "/srv/app-wt", "/srv/lib", "/srv/tools"]);
+    expect(projects.map((p) => [p.name, p.root, p.workspaces.map((w) => w.id)])).toEqual([
+      ["app", "/srv/app", ["ws-wt", "ws-app"]],
+      ["lib", "/srv/lib", ["ws-lib"]],
+      ["tools", "/srv/tools", []],
+    ]);
+  });
+  test("a project with no ID is grouped by its root", () => {
+    const noId = readWorkspaceList({ workspaces: [{ id: "a", name: "a", path: "/x/a", project: { id: null, name: "x", root: "/x" } }, { id: "b", name: "b", path: "/x/b", project: { root: "/x" } }] });
+    expect(groupProjects(noId).map((p) => [p.name, p.workspaces.length])).toEqual([["x", 2]]);
+  });
+  test("an older bridge (no project): each host path is a project named after its last folder", () => {
+    const old = readWorkspaceList({ workspaces: [{ id: "ws-app", name: "main", path: "/srv/app/" }, { id: "ws-lib", name: "lib", path: "/srv/lib" }] });
+    expect(groupProjects(old, ["/srv/app/", "/srv/lib"]).map((p) => [p.name, p.root, p.workspaces.length])).toEqual([
+      ["app", "/srv/app/", 1],
+      ["lib", "/srv/lib", 1],
+    ]);
+  });
+  test("the second step: New workspace in the project first, then each workspace's title, status, last activity and kind", () => {
+    const [project] = groupProjects(list);
+    const items = projectWorkspaceItems(project!, now);
+    expect(items.map((i) => [i.title, ...(i.details ?? [])])).toEqual([
+      ["New workspace in app", "/srv/app"],
+      ["Fix the login", "needs input", "5 minutes ago", "worktree"],
+      ["app", "done", "2 hours ago", ""],
+    ]);
+  });
+  test("the folders the Workspace option offers", () => {
+    const s = session(agent(true), "");
+    expect(offeredFolders(s)).toEqual(["/srv/app"]);
+  });
+  test("shown fields are sanitised", () => {
+    const w = readWorkspace({ id: "x", name: "n", title: "t\u001b[31m", path: "/p", status: "r\nx", project: { id: "p", name: "a\u0007b", root: "/p" } })!;
+    expect([w.title, w.status, w.project.name].join("")).not.toMatch(/[\u0000-\u001f]/);
   });
   test("the message after Esc", () => {
     expect(noWorkspaceMessage("build-host:6767")).toBe("no workspace chosen for build-host:6767");
@@ -172,7 +232,7 @@ describe("which daemon", () => {
 });
 
 describe("the picker's choice while the Workspace option says nothing", () => {
-  const lib = { id: "ws-lib", name: "lib", path: "/srv/lib", hostPath: "/srv/lib" };
+  const lib = { kind: "join" as const, workspace: readWorkspace({ id: "ws-lib", name: "lib", path: "/srv/lib" })! };
   const at = (id: string, configOptions: unknown[]) => ({ ...createSession(), id, configOptions: configOptions as SessionConfigOption[] }) as Session;
   const made = { id: "workspace", name: "Workspace", type: "select", currentValue: "ws-made", options: [{ value: "ws-made", name: "hello", description: "/srv/lib" }] };
 

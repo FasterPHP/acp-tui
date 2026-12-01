@@ -8,7 +8,9 @@
 // the workspace's name as its name and its host path as its description. `_meta.paseo.workspace`
 // of the session response (`{ id, name }`) is read when the option says nothing more.
 //
-// `_paseo/workspaces/list` answers `{ workspaces: [{ id, name, title?, path }] }` and
+// `_paseo/workspaces/list` answers `{ workspaces: [{ id, name, title?, path, kind?, status?,
+// activityAt?, project? }] }` (`project` is `{ id, name, root }`; a bridge older than projects sends
+// none, and the picker then takes each host path for a project of its own) and
 // `_paseo/workspaces_changed` is `{ kind: "upsert", workspace }` or `{ kind: "remove", id }`
 // (`protocol-paseo-extensions` "Workspaces list method"). Everything arrives as `unknown`, is read
 // behind guards, and every shown string is sanitised onto one line; IDs are kept as sent (they are
@@ -22,32 +24,61 @@ export const WORKSPACE_OPTION_ID = "workspace";
 export const WORKSPACES_LIST_METHOD = "_paseo/workspaces/list";
 export const WORKSPACES_CHANGED_METHOD = "_paseo/workspaces_changed";
 
+/** A Paseo project, as the picker groups workspaces by it. */
+export interface PaseoProject {
+  /** What groups the project's workspaces: its ID as sent, else its root (never shown). */
+  readonly key: string;
+  /** The name shown, sanitised: the project's name, else the root's last folder. */
+  readonly name: string;
+  /** The root path, sanitised; "" when there is none. */
+  readonly root: string;
+  /** The root path as sent: what the `Workspace` value `new:<root>` carries. */
+  readonly hostRoot: string;
+}
+
 /** A workspace of the daemon, as the picker lists it. */
 export interface PaseoWorkspace {
   /** As sent (sent back in `session/set_config_option`). */
   readonly id: string;
   /** The name shown (the workspace's name, else its title, else its ID), sanitised. */
   readonly name: string;
+  /** The workspace's title, sanitised; "" when it has none. */
+  readonly title: string;
   /** The host path, sanitised; "" when the bridge sent none. */
   readonly path: string;
-  /** The host path as sent: what the `Workspace` value `new:<path>` carries. */
+  /** The host path as sent. */
   readonly hostPath: string;
+  /** Paseo's kind (`directory`, `worktree`, `checkout`, `local_checkout`), sanitised; null when not sent. */
+  readonly kind: string | null;
+  /** Paseo's status (`running`, `needs_input`, `attention`, `failed`, `done`), sanitised; null when not sent. */
+  readonly status: string | null;
+  /** The last activity, an ISO time as sent; null when not sent. */
+  readonly activityAt: string | null;
+  /** The project the workspace belongs to. */
+  readonly project: PaseoProject;
 }
 
-/** The `Workspace` value for a new workspace in `workspace`'s folder, as the bridge's `--workspace`
- *  makes one (`bridge-workspaces` "Workspaces listed in the option": `new:<path>`; Marcus, 30
- *  November 2026). */
-export function newWorkspaceValue(workspace: Pick<PaseoWorkspace, "hostPath">): string {
-  return `new:${workspace.hostPath}`;
+/** What the picker chose: a new workspace in a project's root, or an existing workspace to join. */
+export type WorkspaceChoice = { readonly kind: "new"; readonly project: PaseoProject } | { readonly kind: "join"; readonly workspace: PaseoWorkspace };
+
+/** The `Workspace` value of a choice: `new:<root>` for a new workspace in a project's root (the
+ *  root exactly as sent), the workspace's ID to join it (Marcus, 1 December 2026). */
+export function choiceValue(choice: WorkspaceChoice): string {
+  return choice.kind === "new" ? `new:${choice.project.hostRoot}` : choice.workspace.id;
 }
 
 // The workspace chosen in the picker for each session, by session ID: a new workspace has no name
-// until the daemon titles it, so the one the folder was chosen by is shown and recorded meanwhile.
-const chosenWorkspaces = new Map<string, { readonly value: string; readonly workspace: PaseoWorkspace }>();
+// until the daemon titles it, so the project it was made in is shown meanwhile (no ID: nothing is
+// recorded for it until the daemon names the workspace it made).
+const chosenWorkspaces = new Map<string, { readonly value: string; readonly shown: SessionWorkspace }>();
 
-/** Remembers the picker's choice for `sessionId` (set as `newWorkspaceValue(workspace)`). */
-export function rememberChosenWorkspace(sessionId: string, workspace: PaseoWorkspace): void {
-  chosenWorkspaces.set(sessionId, { value: newWorkspaceValue(workspace), workspace });
+/** Remembers the picker's choice for `sessionId` (set as `choiceValue(choice)`). */
+export function rememberChosenWorkspace(sessionId: string, choice: WorkspaceChoice): void {
+  const shown: SessionWorkspace =
+    choice.kind === "new"
+      ? { id: null, name: choice.project.name || null, path: choice.project.root || null }
+      : { id: choice.workspace.id, name: choice.workspace.name, path: choice.workspace.path || null };
+  chosenWorkspaces.set(sessionId, { value: choiceValue(choice), shown });
 }
 
 /** Forgets the picker's choice for `sessionId` (the bridge refused it). */
@@ -108,10 +139,15 @@ export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo
   if (option !== null && value !== null && value !== "" && value !== "new") {
     if (value.startsWith("new:")) {
       const chosen = session.id ? chosenWorkspaces.get(session.id) : undefined;
-      if (chosen && chosen.value === value) return { id: chosen.workspace.id, name: chosen.workspace.name, path: chosen.workspace.path || null };
+      if (chosen && chosen.value === value) return chosen.shown;
       return { id: null, name: null, path: text(value.slice(4)) || null };
     }
     const entry = entriesOf(option).find((e) => e.value === value);
+    const picked = session.id ? chosenWorkspaces.get(session.id) : undefined;
+    if (!entry && picked && picked.value === value) {
+      if (session.id) seenWorkspaces.set(session.id, picked.shown);
+      return picked.shown;
+    }
     const meta = session.paseo?.session?.workspace ?? null;
     const name = text(entry?.name) || (meta?.id === value ? meta.name : null) || null;
     const seen = { id: value, name, path: text(entry?.description) || null };
@@ -124,7 +160,7 @@ export function sessionWorkspace(session: Pick<Session, "configOptions" | "paseo
   const seen = session.id ? seenWorkspaces.get(session.id) : undefined;
   if (seen) return seen;
   const chosen = session.id ? chosenWorkspaces.get(session.id) : undefined;
-  if (chosen) return { id: chosen.workspace.id, name: chosen.workspace.name, path: chosen.workspace.path || null };
+  if (chosen) return chosen.shown;
   const meta = session.paseo?.session?.workspace ?? null;
   return meta !== null ? { id: meta.id, name: meta.name, path: null } : null;
 }
@@ -154,13 +190,47 @@ export function workspaceParts(session: Pick<Session, "configOptions" | "paseo">
   return parts.length > 0 ? parts : null;
 }
 
+/** The last folder of a path (`app` of `/srv/app/`), or the path itself. */
+function lastFolder(path: string): string {
+  const trimmed = path.length > 1 ? path.replace(/[\\/]+$/, "") : path;
+  const parts = trimmed.split(/[\\/]/);
+  return parts[parts.length - 1] || trimmed;
+}
+
+/** The project of a workspace with the host path `hostPath` and the `project` field `value`: the
+ *  field when it names a root or an ID, else (a bridge older than projects) a project of its own at
+ *  the host path, named after its last folder. */
+function readProject(value: unknown, hostPath: string, fallbackName: string): PaseoProject {
+  if (isRecord(value)) {
+    const hostRoot = typeof value["root"] === "string" ? value["root"] : "";
+    const id = typeof value["id"] === "string" && value["id"] !== "" ? value["id"] : null;
+    if (hostRoot !== "" || id !== null) {
+      return { key: id !== null ? `id:${id}` : `root:${hostRoot}`, name: text(value["name"]) || text(lastFolder(hostRoot)) || fallbackName, root: text(hostRoot), hostRoot };
+    }
+  }
+  if (hostPath === "") return { key: `none:${fallbackName}`, name: fallbackName, root: "", hostRoot: "" };
+  return { key: `root:${hostPath}`, name: text(lastFolder(hostPath)) || fallbackName, root: text(hostPath), hostRoot: hostPath };
+}
+
 /** One workspace of `_paseo/workspaces/list` or `_paseo/workspaces_changed`, or null. */
 export function readWorkspace(value: unknown): PaseoWorkspace | null {
   if (!isRecord(value) || typeof value["id"] !== "string" || value["id"] === "") return null;
   const id = value["id"];
   const name = text(value["name"]) || text(value["title"]) || oneLine(id);
   const hostPath = typeof value["path"] === "string" ? value["path"] : "";
-  return { id, name, path: text(hostPath), hostPath };
+  const field = (key: string): string | null => text(value[key]) || null;
+  const activity = typeof value["activityAt"] === "string" && value["activityAt"] !== "" ? value["activityAt"] : null;
+  return {
+    id,
+    name,
+    title: text(value["title"]),
+    path: text(hostPath),
+    hostPath,
+    kind: field("kind"),
+    status: field("status"),
+    activityAt: activity,
+    project: readProject(value["project"], hostPath, name),
+  };
 }
 
 /** The workspaces of a `_paseo/workspaces/list` answer, in its order, without duplicate IDs. */
@@ -256,17 +326,76 @@ export function recentWorkspaceIds(records: readonly SessionRecord[], agent: str
   return out;
 }
 
-/** The picker's order: the workspaces of recent sessions first (most recent first), then the rest
- *  in the daemon's order. */
-export function orderWorkspaces(list: readonly PaseoWorkspace[], recent: readonly string[]): PaseoWorkspace[] {
-  const rank = (w: PaseoWorkspace) => {
-    const at = recent.indexOf(w.id);
-    return at < 0 ? Infinity : at;
+/** A project with its workspaces, as the picker's first step lists it. */
+export interface ProjectEntry extends PaseoProject {
+  /** Its workspaces, the most recently active first (the daemon's order among equals). */
+  readonly workspaces: readonly PaseoWorkspace[];
+}
+
+const activityOf = (w: PaseoWorkspace): number => {
+  const at = w.activityAt === null ? NaN : Date.parse(w.activityAt);
+  return Number.isNaN(at) ? -Infinity : at;
+};
+
+/**
+ * The daemon's projects: the workspaces grouped by project (its ID, else its root; by host path for
+ * a bridge older than projects), in the order of their first workspace, then a project for each
+ * folder the `Workspace` option offers (`new:<path>`) that is no listed project's root or
+ * workspace's path, named after its last folder (a project with no workspaces).
+ */
+export function groupProjects(list: readonly PaseoWorkspace[], folders: readonly string[] = []): ProjectEntry[] {
+  const byKey = new Map<string, { project: PaseoProject; workspaces: PaseoWorkspace[] }>();
+  for (const workspace of list) {
+    const found = byKey.get(workspace.project.key);
+    if (found) found.workspaces.push(workspace);
+    else byKey.set(workspace.project.key, { project: workspace.project, workspaces: [workspace] });
+  }
+  const covered = new Set<string>();
+  for (const { project, workspaces } of byKey.values()) {
+    if (project.hostRoot !== "") covered.add(project.hostRoot);
+    for (const w of workspaces) if (w.hostPath !== "") covered.add(w.hostPath);
+  }
+  for (const folder of folders) {
+    if (folder === "" || covered.has(folder)) continue;
+    covered.add(folder);
+    const project = readProject(null, folder, text(folder));
+    byKey.set(project.key, { project, workspaces: [] });
+  }
+  return [...byKey.values()].map(({ project, workspaces }) => ({
+    ...project,
+    workspaces: workspaces
+      .map((w, at) => ({ w, at }))
+      .sort((a, b) => activityOf(b.w) - activityOf(a.w) || a.at - b.at)
+      .map(({ w }) => w),
+  }));
+}
+
+/** The picker's first step in order: the projects of recent sessions' workspaces first (most recent
+ *  first), then the rest in the daemon's order. */
+export function orderProjects(projects: readonly ProjectEntry[], recent: readonly string[]): ProjectEntry[] {
+  const rank = (p: ProjectEntry) => {
+    let best = Infinity;
+    for (const w of p.workspaces) {
+      const at = recent.indexOf(w.id);
+      if (at >= 0 && at < best) best = at;
+    }
+    return best;
   };
-  return list
-    .map((w, at) => ({ w, at }))
-    .sort((a, b) => rank(a.w) - rank(b.w) || a.at - b.at)
-    .map(({ w }) => w);
+  return projects
+    .map((p, at) => ({ p, at, rank: rank(p) }))
+    .sort((a, b) => a.rank - b.rank || a.at - b.at)
+    .map(({ p }) => p);
+}
+
+/** The `new:<path>` folders a `Workspace` option offers, each as sent. */
+export function offeredFolders(session: Pick<Session, "configOptions">): string[] {
+  const option = workspaceOption(session);
+  if (option === null) return [];
+  const out: string[] = [];
+  for (const entry of entriesOf(option)) {
+    if (entry.value.startsWith("new:") && entry.value.length > 4 && !out.includes(entry.value.slice(4))) out.push(entry.value.slice(4));
+  }
+  return out;
 }
 
 /** What the start asks the picker. */
@@ -281,12 +410,14 @@ export interface WorkspaceQuestion {
   onChange(listener: (params: unknown) => void): () => void;
   /** The workspace IDs of this harness's recent sessions, most recent first. */
   readonly recent: readonly string[];
-  /** Sets the session's `Workspace` to `workspace`; a rejection's message goes in the footer row. */
-  choose(workspace: PaseoWorkspace): Promise<void>;
+  /** The folders the `Workspace` option offers for a new workspace (`new:<path>`, as sent). */
+  readonly folders: readonly string[];
+  /** Sets the session's `Workspace` to the choice; a rejection's message goes in the footer row. */
+  choose(choice: WorkspaceChoice): Promise<void>;
 }
 
-/** Resolves with the chosen workspace, or null for Esc. */
-export type WorkspacePickerAsk = (question: WorkspaceQuestion) => Promise<PaseoWorkspace | null>;
+/** Resolves with the choice, or null for Esc. */
+export type WorkspacePickerAsk = (question: WorkspaceQuestion) => Promise<WorkspaceChoice | null>;
 
 /** The message below the command line after Esc. */
 export function noWorkspaceMessage(target: string): string {

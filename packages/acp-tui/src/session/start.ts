@@ -62,7 +62,8 @@ import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
-import { daemonOf, needsWorkspacePicker, newWorkspaceValue, paseoName, noWorkspaceMessage, rememberChosenWorkspace, forgetChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
+import { needsProviderPicker, noProviderMessage, PROVIDER_OPTION_ID, type ConfigChoiceAsk } from "./provider-choice.ts";
+import { choiceValue, daemonOf, needsWorkspacePicker, offeredFolders, paseoName, noWorkspaceMessage, rememberChosenWorkspace, forgetChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentWorkspaceIds, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -142,6 +143,9 @@ export interface StartLaunchOptions {
   /** Asks the workspace picker (src/overlay/WorkspacePicker.tsx) for a new session on a remote Paseo
    *  target whose `Workspace` option has no value; without it the session starts with none. */
   readonly workspacePicker?: WorkspacePickerAsk;
+  /** Asks the `provider` option's picker (src/overlay/Overlay.tsx) for a new session through a
+   *  Paseo bridge whose `provider` option has no value; without it the session starts with none. */
+  readonly providerPicker?: ConfigChoiceAsk;
 }
 
 export interface StartedSession {
@@ -612,6 +616,9 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const card = daemon?.state === "unreachable" && !daemonReached.has(paseo!) ? options.paseoCard : undefined;
   let noticedMatches = false;
 
+  /** The entry as messages name it: its name, or the command's for an ad hoc harness. */
+  const entryName = launch.agentName === AD_HOC_AGENT ? commandDisplayName(launch.command) : launch.agentName;
+
   /** The session request on `using`, and what follows it. */
   const request = async (using: ConnectedController): Promise<StartedSession | null> => {
     if (target === null) {
@@ -627,6 +634,15 @@ export async function startOn(controller: ConnectedController, options: StartLau
         const chosen = await pickWorkspace(using, options.workspacePicker, paseo?.daemon?.target ?? launch.agentName);
         if (cancelled()) return null;
         if (chosen === null) throw new SessionOpenFailure(noWorkspaceMessage(paseo?.daemon?.target ?? launch.agentName));
+      }
+      // The provider, after the workspace (read again: the workspace's set answers with every option).
+      if (options.providerPicker && needsProviderPicker(using.getSession())) {
+        const chosen = await options.providerPicker({
+          configId: PROVIDER_OPTION_ID,
+          choose: async (value) => void (await using.setConfigOption(PROVIDER_OPTION_ID, value)),
+        });
+        if (cancelled()) return null;
+        if (chosen === null) throw new SessionOpenFailure(noProviderMessage(entryName));
       }
       return { controller: using, recorder, mode: "new" };
     }
@@ -669,18 +685,19 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const pickWorkspace = (using: ConnectedController, ask: WorkspacePickerAsk, target: string) =>
     ask({
       target,
-      name: paseoName(paseo?.daemon?.target ?? null, paseo?.daemon?.remote === true, launch.agentName === AD_HOC_AGENT ? commandDisplayName(launch.command) : launch.agentName),
+      name: paseoName(paseo?.daemon?.target ?? null, paseo?.daemon?.remote === true, entryName),
       list: async () => readWorkspaceList(await using.extMethod(WORKSPACES_LIST_METHOD, {})),
       onChange: (listener) => using.onExtNotification((method, params) => {
         if (method === WORKSPACES_CHANGED_METHOD) listener(params);
       }),
       recent: recentWorkspaceIds(index.listAll(), launch.agentName, daemonOf(paseo)),
-      // A new workspace in the chosen workspace's folder, as the bridge's `--workspace` makes one.
-      choose: async (workspace) => {
+      folders: offeredFolders(using.getSession()),
+      // A new workspace in the project's root (`new:<root>`), or an existing workspace joined (its ID).
+      choose: async (choice) => {
         const sessionId = using.getSession().id;
-        if (sessionId) rememberChosenWorkspace(sessionId, workspace);
+        if (sessionId) rememberChosenWorkspace(sessionId, choice);
         try {
-          await using.setConfigOption(WORKSPACE_OPTION_ID, newWorkspaceValue(workspace));
+          await using.setConfigOption(WORKSPACE_OPTION_ID, choiceValue(choice));
         } catch (error) {
           // Refused: the choice must not stand in for the session's workspace.
           if (sessionId) forgetChosenWorkspace(sessionId);

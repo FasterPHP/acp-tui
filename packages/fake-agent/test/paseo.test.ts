@@ -354,7 +354,7 @@ describe("paseo scenario: workspaces and import", () => {
       const meta = parsePaseoAgentMeta((await initialize(cx)).agentCapabilities._meta);
       expect(meta?.daemon?.remote).toBe(true);
       const listed = await cx.request<{ workspaces: { id: string; name: string; path: string }[] }>("_paseo/workspaces/list", {});
-      expect(listed.workspaces.map((entry) => [entry.name, entry.path])).toEqual([["app", "/srv/app"], ["lib", "/srv/lib"]]);
+      expect(listed.workspaces.map((entry) => [entry.name, entry.path])).toEqual([["app", "/srv/app"], ["lib", "/srv/lib"], ["app-wt", "/srv/app-wt"]]);
       const session = await newSession(cx);
       const option = session.configOptions?.find((entry) => entry.id === "workspace");
       expect(option?.name).toBe("Workspace");
@@ -363,6 +363,42 @@ describe("paseo scenario: workspaces and import", () => {
       expect(set.configOptions.find((entry) => entry.id === "workspace")?.currentValue).toBe("ws-app");
       const rejected = (await rejectionOf(cx.request("session/set_config_option", { sessionId: session.sessionId, configId: "workspace", value: "nope" }))) as RequestError;
       expect(rejected.code).toBe(-32602);
+    });
+  });
+
+  test("--paseo-remote lists projects: kind, status, activityAt and project on each workspace; a new workspace in every project root, tools included", async () => {
+    await run(["--paseo-remote"], async (cx) => {
+      await initialize(cx);
+      const before = Date.now();
+      const listed = await cx.request<{ workspaces: { id: string; title?: string; kind: string; status: string | null; activityAt: string | null; project: { id: string; name: string; root: string } }[] }>("_paseo/workspaces/list", {});
+      const wt = listed.workspaces.find((entry) => entry.id === "ws-app-wt")!;
+      expect(wt).toMatchObject({ title: "Fix the login", kind: "worktree", status: "running", project: { id: "proj-app", name: "app", root: "/srv/app" } });
+      const minutes = (before - Date.parse(wt.activityAt!)) / 60_000;
+      expect(minutes).toBeGreaterThan(4);
+      expect(minutes).toBeLessThan(6);
+      expect(listed.workspaces.map((entry) => entry.project.name)).toEqual(["app", "lib", "app"]);
+      const session = await newSession(cx);
+      const option = session.configOptions?.find((entry) => entry.id === "workspace") as { options: { value: string }[] } | undefined;
+      expect(option?.options.map((entry) => entry.value).filter((value) => value.startsWith("new:"))).toEqual(["new:/srv/app", "new:/srv/lib", "new:/srv/app-wt", "new:/srv/tools"]);
+      for (const value of ["new:/srv/tools", "new:/srv/app", "ws-app-wt"]) {
+        const set = await cx.request<{ configOptions: { id: string; currentValue: string }[] }>("session/set_config_option", { sessionId: session.sessionId, configId: "workspace", value });
+        expect(set.configOptions.find((entry) => entry.id === "workspace")?.currentValue).toBe(value);
+      }
+    });
+  });
+
+  test("--paseo-no-projects: workspaces as an older bridge lists them, and no project without workspaces", async () => {
+    await run(["--paseo-remote", "--paseo-no-projects"], async (cx) => {
+      await initialize(cx);
+      const listed = await cx.request<{ workspaces: Record<string, unknown>[] }>("_paseo/workspaces/list", {});
+      expect(listed.workspaces.map((entry) => Object.keys(entry).sort())).toEqual([
+        ["id", "name", "path"],
+        ["id", "name", "path"],
+        ["id", "name", "path", "title"],
+      ]);
+      const session = await newSession(cx);
+      const option = session.configOptions?.find((entry) => entry.id === "workspace") as { options: { value: string }[] } | undefined;
+      expect(option?.options.map((entry) => entry.value).filter((value) => value.startsWith("new:"))).toEqual(["new:/srv/app", "new:/srv/lib", "new:/srv/app-wt"]);
     });
   });
 
@@ -379,7 +415,7 @@ describe("paseo scenario: workspaces and import", () => {
       expect(option?.currentValue).toBe("new");
       expect(option?.options[0].name).toBe(`New workspace in ${tmpdir()}`);
       const listed = await cx.request<{ workspaces: unknown[] }>("_paseo/workspaces/list", {});
-      expect(listed.workspaces).toHaveLength(2);
+      expect(listed.workspaces).toHaveLength(3);
     });
   });
 
@@ -389,7 +425,7 @@ describe("paseo scenario: workspaces and import", () => {
       await cx.request("_paseo/workspaces/list", {});
       await harness.waitFor(() => harness.events.includes("workspaces_changed"), "the change");
     }).then((h) => {
-      expect(h.notifications[0]?.params).toEqual({ kind: "upsert", workspace: { id: "ws-docs", name: "docs", path: "/srv/docs" } });
+      expect(h.notifications[0]?.params).toMatchObject({ kind: "upsert", workspace: { id: "ws-docs", name: "docs", path: "/srv/docs", kind: "directory", status: null, project: { id: "proj-docs", name: "docs", root: "/srv/docs" } } });
     });
   });
 

@@ -31,6 +31,7 @@
 //   session that is not the agent in use's, and a session of an agent no
 //   longer configured, are refused with a message before anything runs.
 import { paseoName, type CurrentPaseo, type WorkspacePickerAsk } from "./workspace.ts";
+import type { ConfigChoiceAsk } from "./provider-choice.ts";
 import type { Draft } from "./drafts.ts";
 import type { SwitchDrafts } from "./draft-keeper.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
@@ -171,6 +172,9 @@ export interface SessionSwitcherOptions {
   readonly paseoCard?: PaseoCardAsk;
   /** Asks the workspace picker (src/overlay/WorkspacePicker.tsx) for a new session on a remote Paseo target. */
   readonly workspacePicker?: WorkspacePickerAsk;
+  /** Asks the `provider` option's picker (src/overlay/Overlay.tsx) for a new session through a Paseo
+   *  bridge whose `provider` option has no value. */
+  readonly providerPicker?: ConfigChoiceAsk;
   /** The configuration's additional directories now (a change applies to the next session
    *  started); default reads the configuration files for the session directory. */
   readonly configDirectories?: (directory: string) => readonly string[];
@@ -350,6 +354,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     ...(options.notify ? { notify: (text: string) => options.notify?.(text) } : {}),
     ...(options.paseoCard ? { paseoCard: options.paseoCard } : {}),
     ...(options.workspacePicker ? { workspacePicker: options.workspacePicker } : {}),
+    ...(options.providerPicker ? { providerPicker: options.providerPicker } : {}),
   };
   // The harnesses the user chose `run <name> directly` for on the "Paseo is not running" card: for
   // the rest of the run their new sessions run the entry's own command too, from the session list's
