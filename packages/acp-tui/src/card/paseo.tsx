@@ -8,6 +8,7 @@
 // still down. Docked in the card's place at start-up (src/card/ChromeCard.tsx); over the session
 // list when a "New session with <entry>" row asked it (`PaseoCardOverList`). `try again` is selected
 // when the card opens: a stray Enter only sends the session request again, which starts nothing.
+// A digit selects an option and Enter answers with the selection, as on the permission card.
 // `c` copies the start command, and so does Ctrl+C (acp-tui's copy key) while the card is open.
 // The same card asks the confirmation of "Move this session to Paseo" (design D10, step 1: `move`
 // and `cancel`, `cancel` selected), docked in the card's place while the session is idle.
@@ -235,9 +236,10 @@ function CardBody(props: CardBodyProps): JSX.Element {
     back: () => choose(count() - 1),
   };
   for (let n = 1; n <= 9; n++) {
+    // A digit selects (as on the permission card); Enter answers with the selection.
     handlers[`choose${n}` as keyof typeof handlers] = () => {
-      if (n > count() || guarded()) return true;
-      return choose(n - 1);
+      if (n <= count() && !guarded()) setCursor(n - 1);
+      return true;
     };
   }
   onMount(() => {

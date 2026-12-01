@@ -401,7 +401,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   const overlay = () => <>{overlays.map((o) => o())}</>;
 
   const actions: AppActions = {
-    prompt: (text, links) => controller()?.prompt(text, links) ?? null,
+    // Nothing is sent while a switch or a move is under way: it would reach the session being left.
+    prompt: (text, links) => (switcher.switching() ? { accepted: false, reason: "switching" } : (controller()?.prompt(text, links) ?? null)),
     cancel: () => {
       cards.cancel();
       controller()?.cancel();

@@ -222,7 +222,7 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     expect(methods(w)).toEqual(["initialize", "session/new"]);
   }, 40000);
 
-  test("A digit answers from the conversation too, as a permission card's does", async () => {
+  test("A digit selects from the conversation too, moving focus to the card, as a permission card's does; Enter then answers", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
     w.configure({ auggie: ["--scenario", "auggie-1"] });
@@ -235,7 +235,27 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     s.sendKeys("Tab");
     await Bun.sleep(200);
     s.sendKeys({ text: "2" });
+    // Selected, not answered: the hint border offers Enter, and the card has focus again.
+    await s.waitFor(() => (card(s).at(-1) ?? "").includes("enter choose"), 5000);
+    await s.waitFor(() => !s.screenText().join("\n").includes("tab question"), 5000);
+    expect(card(s).length).toBeGreaterThan(0);
+    s.sendKeys("Enter");
     await s.waitFor(() => card(s).length === 0, 5000);
+  }, 40000);
+
+  test("A digit only selects: 1 then nothing until Enter, which allows", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1"] });
+    const s = start(w, repo);
+    await s.waitFor(() => cardText(s).includes("2 not now"), 20000);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await s.waitFor(() => (card(s).at(-1) ?? "").includes("enter choose"), 5000);
+    await Bun.sleep(400);
+    expect(methods(w)).not.toContain("argv/allow-indexing");
+    s.sendKeys("Enter");
+    await s.waitFor(() => methods(w).includes("argv/allow-indexing"), 10000);
   }, 40000);
 
   test("An arrow then Enter on 1 allows: the harness restarts with --allow-indexing", async () => {
@@ -300,7 +320,7 @@ describe.skipIf(WINDOWS)("Allowing Auggie to index", () => {
     await s.waitFor(() => cardText(s).includes("2 not now"), 10000);
     // The card is back after the turn and, with the prompt box empty, has focus again.
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => methods(w).includes("session/load"), 10000);
     await s.waitFor(READY, 10000);
     expect(methods(w).filter((m) => !m.endsWith("/response"))).toEqual(["initialize", "session/new", "session/prompt", "argv/allow-indexing", "initialize", "session/load"]);
@@ -320,7 +340,7 @@ describe.skipIf(WINDOWS)("Allowing Auggie to index", () => {
     const s = start(w, repo);
     await s.waitFor(() => cardText(s).includes("2 not now"), 20000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => methods(w).filter((m) => m === "session/new").length === 2, 10000);
     await s.waitFor(READY, 10000);
     expect(methods(w)).toEqual(["initialize", "session/new", "argv/allow-indexing", "initialize", "session/new"]);
@@ -338,7 +358,7 @@ describe.skipIf(WINDOWS)("Allowing Auggie to index", () => {
     const first = start(w, repo);
     await first.waitFor(() => cardText(first).includes("2 not now"), 20000);
     await afterGuard();
-    first.sendKeys({ text: "1" });
+    first.sendKeys({ text: "1" }, "Enter");
     await first.waitFor(() => methods(w).filter((m) => m === "session/new").length === 2, 10000);
     await first.waitFor(READY, 10000);
     // The harness writes its rule as it starts the new session; under load that can land after the
@@ -367,7 +387,7 @@ describe.skipIf(WINDOWS)("Declining Auggie's indexing", () => {
     const s = start(w, repo, ["auggie"], { cols: 100, rows: 30 });
     await s.waitFor(() => cardText(s).includes("2 not now"), 20000);
     await afterGuard();
-    s.sendKeys({ text: "2" });
+    s.sendKeys({ text: "2" }, "Enter");
     await s.waitFor(() => card(s).length === 0, 5000);
     // Another session in the directory, on the same harness process.
     s.sendKeys("Ctrl+P");
@@ -393,7 +413,7 @@ describe.skipIf(WINDOWS)("Declining Auggie's indexing", () => {
     const s = start(w, repo, ["auggie"], { cols: 200, rows: 30 });
     await s.waitFor(() => cardText(s).includes("2 not now"), 20000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => (promptBox(s)[0] ?? "").includes("indexingDenyDirs"), 10000);
     expect(promptBox(s)[0]).toContain(`Auggie has a rule never to index ${repo}; remove it in auggie or from indexingDenyDirs`);
     await Bun.sleep(500);

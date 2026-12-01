@@ -124,7 +124,12 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect(existsSync(argsFile)).toBe(false);
     const [direct] = launched(w);
     await afterGuard();
+    // A digit only selects: `1` moves the selection to `move`, and nothing starts until Enter.
     s.sendKeys({ text: "1" });
+    await Bun.sleep(500);
+    expect(existsSync(argsFile)).toBe(false);
+    expect(flat(s)).toContain("and on your phone");
+    s.sendKeys("Enter");
     await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
     await s.waitFor((p) => screen(p).includes("moved to Paseo: this session also shows"), 10000);
     expect(flat(s)).toContain("moved to Paseo: this session also shows in Paseo Desktop and on your phone");
@@ -175,7 +180,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const s = await openAndAsk(w, repo);
     const [direct] = launched(w);
     await afterGuard();
-    s.sendKeys({ text: "2" });
+    s.sendKeys({ text: "2" }, "Enter");
     await s.waitFor((p) => !flat(p).includes("and on your phone"), 5000);
     await s.waitFor(READY, 5000);
     expect(alive(direct!)).toBe(true);
@@ -202,7 +207,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const s = await openAndAsk(w, repo);
     const [direct] = launched(w);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => flat(p).includes("paseo-acp-bridge cannot import sessions (it lists no import extension); the session was not moved"), 20000);
     expect(alive(direct!)).toBe(true);
     const bridge = w.received("bridge").map((r) => r.method);
@@ -225,17 +230,17 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const s = await openAndAsk(w, repo);
     const [direct] = launched(w);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => flat(p).includes("Paseo is not running"), 20000);
     expect(flat(s)).toContain("The harness 'fake' uses Paseo at 127.0.0.1:6767.");
     expect(flat(s)).not.toContain("run fake directly");
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => flat(p).includes("Paseo is still not running"), 10000);
     expect(alive(direct!)).toBe(true);
     expect(w.received("bridge").map((r) => r.method)).not.toContain("_paseo/import");
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
     expect(alive(direct!)).toBe(false);
     expect(w.received("bridge").find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: "s-42", cwd: repo });
@@ -251,7 +256,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const s = await openAndAsk(w, repo);
     const [direct] = launched(w);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => flat(p).includes("the session was not moved to Paseo; it runs directly again"), 20000);
     // The error line wraps inside the path: compared without white space.
     const bare = (text: string) => text.replace(/\s+/g, "");
@@ -301,7 +306,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     directSession(w, repo);
     const s = await openAndAsk(w, repo);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => bare(flat(p)).includes(bare("reopen it with acp-tui --resume paseo-imported-1")), 20000);
     const failure = "cannot open session paseo-imported-1 with harness 'fake': the harness answered Paseo could not open session paseo-imported-1: the provider exited while loading it (-32603)";
     expect(bare(flat(s))).toContain(bare(`the session was moved to Paseo as paseo-imported-1, but it could not be opened: ${failure}; reopen it with acp-tui --resume paseo-imported-1`));
@@ -339,7 +344,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     directSession(w, repo);
     const s = await askWithDraft(w, repo, "half a thought");
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
     await s.waitFor((p) => promptText(p).join("") === "half a thought", 10000);
     expect(existsSync(draftFile(w, "s-42"))).toBe(false);
@@ -350,6 +355,56 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect((JSON.parse(readFileSync(draftFile(w, "paseo-imported-1"), "utf8")) as { text: string }).text).toBe("half a thought");
   }, 90000);
 
+  /** Moves with a draft in the box, `answer` given to the confirmation card; the move goes ahead,
+   *  nothing is sent to either harness, and the draft is in the Paseo session's prompt box. */
+  async function moveWithDraft(answer: (s: PtySession) => Promise<void>): Promise<void> {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    const s = await askWithDraft(w, repo, "half a thought");
+    await afterGuard();
+    await answer(s);
+    await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
+    await s.waitFor((p) => flat(p).includes("moved to Paseo: this session also shows"), 10000);
+    await s.waitFor((p) => promptText(p).join("") === "half a thought", 10000);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    // Read once both processes have ended, so a prompt on its way is counted.
+    expect(w.received("bridge").filter((r) => r.method === "session/prompt")).toEqual([]);
+    expect(w.received("fake").filter((r) => r.method === "session/prompt")).toEqual([]);
+    expect(screen(s)).not.toContain("Paseo fake: half a thought");
+    expect((JSON.parse(readFileSync(draftFile(w, "paseo-imported-1"), "utf8")) as { text: string }).text).toBe("half a thought");
+  }
+
+  test("Confirmed with Enter while a draft waits: Up selects move, Enter answers, and the draft is not sent", async () => {
+    await moveWithDraft(async (s) => {
+      s.sendKeys("Up");
+      s.sendKeys("Enter");
+    });
+  }, 90000);
+
+  test("Confirmed with a digit and Enter: 1 selects move and Enter answers; the draft is not sent", async () => {
+    await moveWithDraft(async (s) => {
+      s.sendKeys({ text: "1" });
+      s.sendKeys("Enter");
+    });
+  }, 90000);
+
+  test("A second Enter after the one that answered: the card is gone, the Enter lands in the prompt box and sends nothing", async () => {
+    await moveWithDraft(async (s) => {
+      s.sendKeys({ text: "1" }, "Enter");
+      await s.waitFor((p) => !flat(p).includes("and on your phone"), 5000);
+      s.sendKeys("Enter");
+    });
+  }, 90000);
+
+  test("The digit and two Enters in one write: the move goes ahead and the draft is not sent to the session being left", async () => {
+    await moveWithDraft(async (s) => {
+      s.write("1\r\r");
+    });
+  }, 90000);
+
   test("A draft stays where it was when the import fails: the reopened direct session's prompt box holds it", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
@@ -357,7 +412,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     directSession(w, repo);
     const s = await askWithDraft(w, repo, "half a thought");
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => flat(p).includes("the session was not moved to Paseo; it runs directly again"), 20000);
     await s.waitFor((p) => promptText(p).join("") === "half a thought", 10000);
     expect(w.received("fake").filter((r) => r.method === "session/load")).toHaveLength(2);

@@ -184,7 +184,8 @@ export function IndexingCard(props: IndexingCardProps): JSX.Element {
   const guarded = () => Date.now() - appearedAt < OPTION_GUARD_MS;
   // Nothing is selected when the card opens: it appears just after the session starts, while the
   // user may already be typing, so a stray Enter must never allow Auggie to upload the code. Enter
-  // does nothing until an arrow key has chosen an option; a digit answers at once.
+  // does nothing until an arrow key or a digit has selected an option (a digit selects, as on the
+  // permission card; Enter answers).
   const [cursor, setCursor] = createSignal<number | null>(null);
   const focused = () => store.ui.focus === "card";
 
@@ -238,21 +239,24 @@ export function IndexingCard(props: IndexingCardProps): JSX.Element {
   };
   for (let n = 1; n <= 9; n++) {
     handlers[`choose${n}` as keyof typeof handlers] = () => {
-      if (n > INDEXING_OPTIONS.length || guarded()) return true;
-      return choose(n - 1);
+      if (n <= INDEXING_OPTIONS.length && !guarded()) setCursor(n - 1);
+      return true;
     };
   }
   onMount(() => {
     if (!box) return;
     onCleanup(registerContext(keymap, keyMap, "elicitation", handlers, { target: box }));
   });
-  // The digits also answer from the conversation, as a permission card's do; in the prompt box
-  // they are typed into the draft.
+  // The digits also select from the conversation, moving focus to the card, as a permission card's
+  // do; in the prompt box they are typed into the draft.
   const digits: ContextHandlers<"elicitation"> = {};
   for (let n = 1; n <= INDEXING_OPTIONS.length; n++) {
     digits[`choose${n}` as keyof typeof digits] = () => {
       if (store.ui.focus !== "conversation") return false;
-      return guarded() ? true : choose(n - 1);
+      if (guarded()) return true;
+      setCursor(n - 1);
+      store.setFocus("card");
+      return true;
     };
   }
   onCleanup(registerContext(keymap, keyMap, "elicitation", digits, { priority: CONTEXT_PRIORITY }));

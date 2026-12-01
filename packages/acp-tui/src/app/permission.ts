@@ -237,7 +237,7 @@ export function previewIsStop(layout: CardLayout | null): boolean {
   return layout?.preview != null && layout.preview.total > layout.preview.height;
 }
 
-const OPTION_GAP = "   ";
+export const OPTION_GAP = "   ";
 
 /** `text` with the emoji of a class in `named` drawn as their names (`:warning:`). */
 export function namedText(text: string, named: readonly EmojiClass[]): string {

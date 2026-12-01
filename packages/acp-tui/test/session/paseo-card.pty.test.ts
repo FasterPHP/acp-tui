@@ -104,6 +104,34 @@ describe.skipIf(process.platform === "win32")("Paseo not running card", () => {
     }, 40000);
   }
 
+  for (const size of [{ cols: 50, rows: 24 }, { cols: 40, rows: 24 }]) {
+    test(`Options wider than the card at ${size.cols}x${size.rows}: stacked one per row inside the frame, every row ending with it, and the digits still answer`, async () => {
+      const w = listWorld();
+      withFallback(w);
+      const s = start(w, ["claude"], size);
+      // The hint border may be cut at this width: the card is shown once its last option is.
+      await s.waitFor((p) => card(p).some((r) => r.includes("3 cancel")), 20000);
+      const rows = card(s);
+      expect(rows[0]).toStartWith("╭─ ◊ Decision");
+      expect(rows.at(-1)).toStartWith("╰");
+      expect(rows.at(-1)).toEndWith("╯");
+      for (const row of rows.slice(1, -1)) {
+        expect(row).toStartWith("│");
+        expect(row).toEndWith("│");
+      }
+      for (const row of rows) expect(row.length).toBe(size.cols);
+      // One option per row, in order, then a blank row before the hint border.
+      const at = (text: string) => rows.findIndex((r) => r.includes(text));
+      expect(at("1 try again")).toBeGreaterThan(0);
+      expect(at("2 run claude directly")).toBe(at("1 try again") + 1);
+      expect(at("3 cancel")).toBe(at("1 try again") + 2);
+      expect(rows[at("3 cancel") + 1]!.replace(/[│\s]/g, "")).toBe("");
+      await afterGuard();
+      s.sendKeys({ text: "2" }, "Enter");
+      await s.waitFor(() => w.received("claude").some((r) => r.method === "session/new"), 20000);
+    }, 40000);
+  }
+
   for (const size of [WIDE, NARROW]) {
     test(`Pure Paseo entry at ${size.cols}x${size.rows}: only try again and cancel`, async () => {
       const w = listWorld();
@@ -184,10 +212,10 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     const s = start(w, ["pure"]);
     await s.waitFor(shown, 20000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(READY, 10000);
     expect(card(s)).toEqual([]);
     s.sendKeys({ text: "hello" }, "Enter");
@@ -208,10 +236,10 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     expect(cardBody(s)).toContain("1 try again 2 cancel");
     expect(w.received("pure").map((r) => r.method)).toEqual(["initialize"]);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(READY, 10000);
     expect(w.received("pure").filter((r) => r.method === "session/load")).toHaveLength(2);
     expect(card(s)).toEqual([]);
@@ -233,13 +261,13 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     const s = start(w, ["pure"]);
     await s.waitFor(shown, 20000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
     expect(cardBody(s)).toContain("1 try again 2 cancel");
     expect(sessionRequests(w, "pure")).toBe(1);
     // And again: each try sends one more session request.
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => sessionRequests(w, "pure") === 2, 10000);
     await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
   }, 40000);
@@ -262,10 +290,10 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     const s = start(w, ["pure"], { cols: 120, rows: 30 });
     await s.waitFor(shown, 20000);
     await afterGuard();
-    s.sendKeys({ text: "1" });
+    s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor(() => cardBody(s).startsWith("Paseo is still not running"), 10000);
     await afterGuard();
-    s.sendKeys({ text: "2" });
+    s.sendKeys({ text: "2" }, "Enter");
     expect(await s.wait(10000)).toBe(1);
     expect(mainText(s)).toContain("acp-tui: Paseo is not running (127.0.0.1:6767); start it with: `paseo daemon start`");
   }, 40000);
@@ -276,7 +304,7 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     const s = start(w, ["claude"]);
     await s.waitFor(shown, 20000);
     await afterGuard();
-    s.sendKeys({ text: "2" });
+    s.sendKeys({ text: "2" }, "Enter");
     await s.waitFor((p) => screen(p).includes("running claude directly: this session is not in Paseo"), 20000);
     await s.waitFor(READY, 10000);
     expect(sessionRequests(w, "claude")).toBe(1);
@@ -350,7 +378,7 @@ describe.skipIf(process.platform === "win32")("Paseo not running card over the s
     await chooseNew(s, "claude");
     expect(cardBody(s)).toContain("2 run claude directly");
     await afterGuard();
-    s.sendKeys({ text: "2" });
+    s.sendKeys({ text: "2" }, "Enter");
     await s.waitFor((p) => screen(p).includes("running claude directly: this session is not in Paseo"), 20000);
     await s.waitFor(READY, 10000);
     expect(listRows(s)).toEqual([]);
@@ -391,7 +419,7 @@ describe.skipIf(process.platform === "win32")("Paseo not running card over the s
     const s = start(w, ["claude"]);
     await s.waitFor(shown, 20000);
     await afterGuard();
-    s.sendKeys({ text: "2" });
+    s.sendKeys({ text: "2" }, "Enter");
     await s.waitFor(READY, 20000);
     await openFromPalette(s);
     await s.waitFor(() => listBody(s).some((r) => r.includes("New session with claude")), 5000);

@@ -68,9 +68,13 @@ import { promptInput } from "./prompt-input.ts";
 import { indexAtColumn, columnOffset } from "./mentions.ts";
 import { FLAT_SELECTION_MARK, paintFlatSelection } from "./prompt-selection.ts";
 import { createPromptUndo } from "./prompt-undo.ts";
+import { createPromptHold } from "./prompt-hold.ts";
 
 /** The notice for Enter while a session is being opened (spec tui-sessions "Submit during load"). */
 export const HISTORY_LOADING_NOTICE = "the history is still loading; prompt kept";
+
+/** The notice for Enter while a session is being switched to or moved to Paseo. */
+export const SWITCHING_NOTICE = "a session is being opened; prompt kept";
 
 /** The picker each pill opens (the palette's config pickers, `src/overlay/`). */
 export const PILL_PICKERS: Record<PillCategory, KeyAction<"global">> = { mode: "pickMode", model: "pickModel", thought_level: "pickThoughtLevel" };
@@ -252,8 +256,21 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   // Read at the key, so a key map reloaded from the configuration is named (spec tui-keymap "Key
   // overrides from the configuration").
   const escLabel = () => actionLabel(keyMap, "global", "escape");
+  // Enter is held just after focus comes back from a card and just after a kept draft is put in
+  // the box, so a key meant for a card, or for what was there before, never sends it (./prompt-hold.ts).
+  const enterHold = createPromptHold(() => (input && !input.isDestroyed ? input.plainText : ""));
+  createEffect(
+    on(
+      () => store.ui.focus,
+      (now, before) => {
+        if (before === "card" && now === "prompt") enterHold.hold();
+      },
+      { defer: true },
+    ),
+  );
   const submit = () => {
     if (!input) return true;
+    if (enterHold.held()) return true;
     const text = input.plainText;
     if (text.trim() === "") return true;
     // Exactly one of acp-tui's slash commands (`/exit`, `/model`, ...), which the agent does not
@@ -281,6 +298,9 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     }
     // The text stays in the box (spec tui-sessions "Input while history loads").
     else if (result.reason === "opening") controller.notify(HISTORY_LOADING_NOTICE, "muted");
+    // Enter while another session is being opened, or this one moved to Paseo: nothing is sent to
+    // the session being left, and the draft goes with the box.
+    else if (result.reason === "switching") controller.notify(SWITCHING_NOTICE, "muted");
     // Enter while a turn a different Paseo client started runs: nothing is sent and the draft stays
     // (spec tui-paseo "Prompts and interrupts during a foreign turn").
     else if (result.reason === "foreign_turn") controller.notify(FOREIGN_TURN_NOTICE);
@@ -375,6 +395,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       mentions.replaceAll(before + draft.text, draft.cursor + shift, next);
       setCommandHint(null);
       undo.reset();
+      enterHold.hold();
       if (shift > 0) controller.notify("draft restored after your text", "muted");
     };
     const replaceDraft = (draft: Draft | null): void => {
@@ -382,6 +403,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       mentions.replaceAll(draft?.text ?? "", draft?.cursor ?? 0, draft?.mentions ?? []);
       setCommandHint(null);
       undo.reset();
+      if (draft !== null) enterHold.hold();
     };
     const composer: ComposerHandle = {
       draft: draftNow,
