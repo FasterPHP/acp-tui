@@ -217,6 +217,8 @@ export interface SessionSwitcher {
   records(): readonly SessionRecord[];
   /** Why switching is refused now, or null. */
   refusal(): string | null;
+  /** Whether a switch, a reopen or a move to Paseo is under way. */
+  switching(): boolean;
   /**
    * Opens `entry` (a session, or a new session with an agent). Resolves with null once it is open
    * (or the user exited meanwhile), else with the message for the list's footer row, everything
@@ -582,6 +584,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     },
 
     refusal,
+    switching: () => switching,
 
     choose: (entry) => open(entry),
 

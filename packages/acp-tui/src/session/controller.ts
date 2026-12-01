@@ -41,8 +41,9 @@ import type { Pace } from "../renderer/frame-pace.ts";
 /** Why a prompt was refused: a turn is running, a turn a different Paseo client started is running
  *  (spec tui-paseo "Prompts and interrupts during a foreign turn"), the session is still being
  *  opened by load or resume (spec tui-sessions "Input while history loads"), or there is no
- *  session yet. */
-export type PromptRefusal = "turn_running" | "foreign_turn" | "opening" | "no_session";
+ *  session yet; `switching` comes from the app, not the controller: another session is being opened
+ *  or this one moved to Paseo (src/session/switch.ts). */
+export type PromptRefusal = "turn_running" | "foreign_turn" | "opening" | "no_session" | "switching";
 
 /** A `resource_link` block sent after a prompt's text: a file mention (task 6.7). */
 export type ResourceLinkBlock = ResourceLink & { type: "resource_link" };
