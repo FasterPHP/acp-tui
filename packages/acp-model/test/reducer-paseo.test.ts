@@ -270,7 +270,7 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
   });
 });
 
-describe("permissions answered on a different client are recorded", () => {
+describe("Permissions answered on another client", () => {
   test("Answered on the phone: answered_elsewhere with the option, distinct from withdrawn", () => {
     const { session } = run(paseoSession(), [
       { type: "prompt_sent", text: "go", at: 0 },

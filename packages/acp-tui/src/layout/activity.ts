@@ -12,7 +12,7 @@
 // (day-one-feedback task 7.2), so it lines up with the tool glyphs above it, and at least one space
 // separates the left from the run time. `running <time>` alone is a valid row. (The turn's count that
 // focus-groups put at the right is gone: the gap lines and the turn-end line carry it.) A turn
-// a different Paseo client started reads exactly as an own one (spec tui-paseo "Foreign turns shown").
+// a different Paseo client started reads exactly as an own one (spec tui-paseo "Foreign turns mirrored").
 import type { Session, ToolCallItem } from "acp-model";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
 import { toolTitleText } from "../conversation/tool-title.ts";

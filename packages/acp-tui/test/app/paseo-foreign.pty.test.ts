@@ -1,5 +1,5 @@
-// phase-2c-acp-tui-paseo (spec tui-paseo "Foreign turns shown", "Prompts and interrupts during a
-// foreign turn", "Permissions answered on a different client"; tui-agent-session "Permission
+// phase-2c-acp-tui-paseo (spec tui-paseo "Foreign turns mirrored", "Prompts and interrupts during a
+// foreign turn", "Permissions answered on another client"; tui-agent-session "Permission
 // withdrawal" "Withdrawn with no prompt open"; design D5 to D7, D13): the real CLI against
 // fake-agent's `paseo` scenario under a PTY. `--paseo-on-open <word>` plays a turn a different client
 // started (or a request outside any turn) once the session is open, with no prompt from acp-tui.
@@ -41,7 +41,7 @@ const RUNNING_RIGHT = /running \d+s$/;
 const afterGuard = () => Bun.sleep(400);
 const row = (s: PtySession, text: string) => s.screenText().findIndex((r) => r.includes(text));
 
-describe("Foreign turns shown", () => {
+describe("Foreign turns mirrored", () => {
   test("Prompt from the phone: the user message drawn like any other with no marker, `running <time>` alone, no `running` in the status row", async () => {
     const r = startPaseo(["--paseo-on-open", "foreign-hold"]);
     await r.s.waitFor((p) => RUNNING_RIGHT.test(activity(p)), 15000);
@@ -104,7 +104,7 @@ describe("Prompts and interrupts during a foreign turn", () => {
   }, 40000);
 });
 
-describe("Permissions answered on a different client", () => {
+describe("Permissions answered on another client", () => {
   test("Answered on the phone: the card disappears and the record reads `reject once`, as if answered here; then a prompt of acp-tui's own is sent and answered", async () => {
     const r = startPaseo(["--paseo-on-open", "foreign-elsewhere", "--paseo-delay", "1500"]);
     await r.s.waitFor((p) => cardRows(p).length > 0, 15000);
