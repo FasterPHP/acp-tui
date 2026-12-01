@@ -51,13 +51,16 @@ export function paseoParagraphs(question: PaseoCardQuestion): ClientParagraph[] 
 }
 
 /** The confirmation card's first line (phase-2c design D10). */
-export const MOVE_TITLE = "Move this session to Paseo";
+export const MOVE_TITLE = "Move this session to Paseo?";
 
-/** The confirmation card's paragraphs: the title and what the move does. */
-export function moveParagraphs(question: MoveCardQuestion): ClientParagraph[] {
+/** The confirmation card's one sentence. */
+export const MOVE_BODY = "It carries on here, and also shows in Paseo Desktop and on your phone.";
+
+/** The confirmation card's paragraphs: the question and what the move does. */
+export function moveParagraphs(_question: MoveCardQuestion): ClientParagraph[] {
   return [
     { text: MOVE_TITLE, token: "text" },
-    { text: `acp-tui stops ${clean(question.harness)}, Paseo reopens the session as ${clean(question.provider)}, and it is then shared with Paseo Desktop and the phone.`, token: "text" },
+    { text: MOVE_BODY, token: "text" },
   ];
 }
 

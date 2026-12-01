@@ -120,7 +120,7 @@ export const moveEnded = (reason: string): string => `${reason}; the session was
 /** The bridge lists no `import` extension. */
 export const moveCannotImport = (program: string): string => moveEnded(`${oneLine(program)} cannot import sessions (it lists no import extension)`);
 /** After a move. */
-export const movedNotice = (provider: string): string => `moved to Paseo as ${oneLine(provider)}: the session is shared with Paseo Desktop and the phone`;
+export const movedNotice = (_provider: string): string => "moved to Paseo: this session also shows in Paseo Desktop and on your phone";
 /** After an import that failed, once the direct session is open again. */
 export const NOT_MOVED_NOTICE = "the session was not moved to Paseo; it runs directly again";
 

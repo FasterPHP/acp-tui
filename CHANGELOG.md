@@ -14,7 +14,7 @@ acp-tui runs a harness through Paseo: the session is one Paseo Desktop, the phon
 - A permission answered on another client closes its card and is recorded as `answered on another client: <option>`; a lost race says which answer came first.
 - The connection state (`reconnecting to Paseo`, `disconnected from Paseo`), a reload when Paseo resets a session's history, and the Ctrl+D hint `the turn goes on in Paseo`.
 - For a Paseo on another machine, a workspace picker for a new session, the workspace shown in place of the launch directory (splash and status row), and remote sessions in the session list marked `(remote)` under `Paseo (<host>, <name>)`.
-- `Move this session to Paseo` (palette entry and `/move-to-paseo`) imports a direct session into Paseo and reopens it there, with its draft.
+- `Move this session to Paseo` (palette entry and `/move-to-paseo`) imports a direct session into Paseo and reopens it there, with its draft. A card asks `Move this session to Paseo?` first, and the notice afterwards reads `moved to Paseo: this session also shows in Paseo Desktop and on your phone`.
 
 ### Fixes
 
