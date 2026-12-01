@@ -97,7 +97,7 @@ import { createCursorColour, type CursorColour } from "./cursor-colour.ts";
 import { rendererWrite } from "../renderer/write-out.ts";
 import { bindTerminalColours, createLiveTheme, createThemeRefresh, type ThemeColours } from "../theme/index.ts";
 import { createConfiguredTheme } from "../theme/configured.ts";
-import { createPalette } from "../overlay/Overlay.tsx";
+import { createPalette, createRequiredChoiceHost } from "../overlay/Overlay.tsx";
 import { createCards } from "../card/ChromeCard.tsx";
 import { createIndexingHost } from "../card/indexing.tsx";
 import { createPaseoCardHost, PaseoCardOverList } from "../card/paseo.tsx";
@@ -272,7 +272,10 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
   // The command palette, the slash menu, the config pickers and key help (mvp-chrome-and-keys task
   // group 6; src/overlay/Overlay.tsx).
-  const palette = createPalette();
+  // The `provider` option's picker before the first prompt of a new session through Paseo (spec
+  // tui-paseo "Provider chosen before the first prompt"), asked by the start through the palette.
+  const requiredChoice = createRequiredChoiceHost({ logger: options.logger });
+  const palette = createPalette({ required: requiredChoice });
   // The docked cards (mvp-chrome-and-keys tasks 5.1 and 5.6): the permission card with its preview
   // and Ctrl+O grow, and the elicitation card, whose handler the session controller gives the ACP
   // client, which also advertises the capability (src/card/ChromeCard.tsx).
@@ -338,6 +341,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     indexing,
     paseoCard: paseoCard.ask,
     workspacePicker: workspacePicker.ask,
+    providerPicker: requiredChoice.ask,
     pace,
     // On Windows a harness run through npm's `.cmd` shim retitles the tab (windows-support D5).
     onHarnessInitialized: () => {

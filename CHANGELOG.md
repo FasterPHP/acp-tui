@@ -10,10 +10,11 @@ acp-tui runs a harness through Paseo: the session is one Paseo Desktop, the phon
 - Sessions keep their transport: the index records whether a session went through Paseo or ran directly, and it reopens that way. `-r` and `-c` list the sessions of the entry's provider.
 - When Paseo is not running, a card (`Paseo is not running`) offers `try again`, `run <name> directly` and `cancel`, and `c` or Ctrl+C copies the command that starts it. acp-tui never starts Paseo. Its own cards (this one, the move confirmation and Auggie's indexing question) are headed `Decision from acp-tui`, with a blank row between the options and the hints; the agent's own question card keeps `Question`.
 - The splash and the `agent` module show Paseo's harness and model (`Harness: Claude via Paseo`).
+- A bridge started with no provider asks for one in the `Provider` picker before a new session's first prompt.
 - A turn a different client started is mirrored as it happens and reads exactly as one of your own: its prompt, `running <time>` on the activity line and an ordinary end line. A prompt you send while it runs is refused (`a turn is already running; wait for it to end`) with your draft kept, and the double Esc stops it.
 - A permission answered on a different client closes its card and is recorded as if you had chosen that option (`reject once`); if your answer loses the race, the record shows the answer that won with `your answer was too late`.
 - The connection state (`reconnecting to Paseo`, `disconnected from Paseo`), a reload when Paseo resets a session's history, and the Ctrl+D hint `the turn goes on in Paseo`.
-- For a Paseo on another machine, a workspace picker for a new session, the workspace shown in place of the launch directory (splash and status row), and remote sessions in the session list marked `(remote)` under `Paseo (<host>, <name>)`.
+- For a Paseo on another machine, a picker for a new session's project and then its workspace (a new one in the project's root, or an existing one to join), the workspace shown in place of the launch directory (splash and status row), and remote sessions in the session list marked `(remote)` under `Paseo (<host>, <name>)`.
 - `Move this session to Paseo` (palette entry and `/move-to-paseo`) imports a direct session into Paseo and reopens it there, with its draft. A card asks `Move this session to Paseo?` first, and the notice afterwards reads `moved to Paseo: this session also shows in Paseo Desktop and on your phone`.
 
 ### Fixes

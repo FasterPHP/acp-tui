@@ -1,7 +1,7 @@
 // The harness named behind a Paseo bridge follows the bridge's `Provider` config option (spec tui-paseo
 // "Harness and model through Paseo"): the real CLI against fake-agent's `paseo` scenario with
-// `--paseo-provider-option`, under a PTY. A provider chosen after `session/new` (no `runtime` was ever
-// sent) and a switch away from the `runtime`'s provider both rename the splash's first identity row
+// `--paseo-provider-option`, under a PTY. A provider chosen in the picker the start opens (no `runtime`
+// was ever sent) and a switch away from the `runtime`'s provider both rename the splash's first identity row
 // and the `agent` module.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
@@ -42,16 +42,17 @@ async function chooseProvider(s: PtySession, downs: number, check: (picker: stri
 }
 
 describe("Harness label from the Provider option", () => {
-  test("no runtime: `Harness: Paseo` until fake2 is chosen, then `Harness: Fake two via Paseo · Model: Fake2 fast`", async () => {
+  test("no runtime: `Harness: Paseo` while the start asks for the provider, then `Harness: Fake two via Paseo · Model: Fake2 fast`", async () => {
     const s = startPaseo(["--paseo-no-runtime"]);
-    await s.waitFor(READY, 15000);
+    // The provider picker opens before the first prompt (tui-paseo "Provider chosen before the first
+    // prompt"); the splash under it names no provider yet.
+    await s.waitFor((p) => /╭─ Provider/.test(screen(p)) && /Fake two/.test(screen(p)), 15000);
     await s.waitFor((p) => identityRow(p).startsWith("Harness: Paseo"), 5000);
     expect(identityRow(s)).not.toContain("via Paseo");
-    // Rows: No provider chosen (current), Fake, Fake two.
-    await chooseProvider(s, 2, (picker) => {
-      // The current entry has no description and is longer than the others: drawn whole.
-      expect(picker).toContain("● No provider chosen");
-    });
+    // Rows: Fake, Fake two (the empty value is not offered).
+    expect(screen(s)).not.toContain("No provider chosen");
+    s.sendKeys("Down", "Enter");
+    await s.waitFor((p) => !/╭─ Provider/.test(screen(p)) && READY.test(screen(p)), 5000);
     await s.waitFor((p) => identityRow(p) === "Harness: Fake two via Paseo · Model: Fake2 fast", 5000);
   }, 40000);
 

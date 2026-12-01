@@ -22,6 +22,13 @@
 // provider), and `--paseo-late-workspace` drops the `Workspace` option from the update sent when the first prompt creates
 // the agent and brings it back after the turn as the ID of the workspace the daemon made.
 //
+// Projects (`--paseo-remote`): `_paseo/workspaces/list` gives each workspace its `kind`, `status`, `activityAt` (minutes
+// before now) and `project` (`{ id, name, root }`), as the bridge does since projects: project `app` at `/srv/app` has
+// the workspace `app` and the worktree `app-wt` at `/srv/app-wt` (title `Fix the login`), and project `lib` at `/srv/lib`
+// has no workspace, so only the `Workspace` option's `new:/srv/lib` entry names it. The option offers `new:<path>` for
+// every workspace path and project root, and accepts each. `--paseo-no-projects` mirrors a bridge older than projects:
+// none of the four fields, no `lib`, and `new:<path>` only for the workspaces' paths.
+//
 // The same scripts play after a session opens with `--paseo-on-open <word>` (once per process), so a test needs no prompt
 // to get a foreign turn while acp-tui is idle. A foreign turn is recorded in the session's history, so `session/load` replays it.
 import { RequestError, type ContentBlock, type PermissionOption, type PromptResponse, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
@@ -70,6 +77,9 @@ export interface PaseoOptions {
   /** `--paseo-late-workspace`: the `Workspace` option left out of the update sent when the first prompt creates the
    *  agent, and brought back after the turn as a new workspace's ID (the real bridge's order). */
   readonly lateWorkspace?: boolean;
+  /** `--paseo-no-projects`: workspaces without `kind`, `status`, `activityAt` and `project` (a bridge older than
+   *  projects), and no project without workspaces. */
+  readonly noProjects?: boolean;
 }
 
 export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
@@ -86,14 +96,34 @@ export const DEFAULT_PASEO_OPTIONS: PaseoOptions = {
   cutMs: 5000,
 };
 
+/** A workspace as the fake daemon has it: `activityMinutes` before now is its `activityAt`. */
+export interface PaseoFakeWorkspace {
+  readonly id: string;
+  readonly name: string;
+  readonly title?: string;
+  readonly path: string;
+  readonly kind: string;
+  readonly status: string | null;
+  readonly activityMinutes: number | null;
+  readonly project: { readonly id: string; readonly name: string; readonly root: string };
+}
+
+/** The projects. */
+export const PASEO_PROJECTS = {
+  app: { id: "proj-app", name: "app", root: "/srv/app" },
+  /** No workspace: offered only through the `Workspace` option. */
+  lib: { id: "proj-lib", name: "lib", root: "/srv/lib" },
+  docs: { id: "proj-docs", name: "docs", root: "/srv/docs" },
+} as const;
+
 /** The workspaces `_paseo/workspaces/list` answers with (and the `Workspace` option offers). */
-export const PASEO_WORKSPACES = [
-  { id: "ws-app", name: "app", path: "/srv/app" },
-  { id: "ws-lib", name: "lib", path: "/srv/lib" },
-] as const;
+export const PASEO_WORKSPACES: readonly PaseoFakeWorkspace[] = [
+  { id: "ws-app", name: "app", path: "/srv/app", kind: "directory", status: "done", activityMinutes: 120, project: PASEO_PROJECTS.app },
+  { id: "ws-app-wt", name: "app-wt", title: "Fix the login", path: "/srv/app-wt", kind: "worktree", status: "running", activityMinutes: 5, project: PASEO_PROJECTS.app },
+];
 
 /** Added by `--paseo-workspaces-changed`. */
-export const PASEO_ADDED_WORKSPACE = { id: "ws-docs", name: "docs", path: "/srv/docs" } as const;
+export const PASEO_ADDED_WORKSPACE: PaseoFakeWorkspace = { id: "ws-docs", name: "docs", path: "/srv/docs", kind: "directory", status: null, activityMinutes: 0, project: PASEO_PROJECTS.docs };
 
 export const PASEO_SERVER_ID = "fake-paseo-server";
 
@@ -189,10 +219,14 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
   /** Sessions whose first prompt has created the agent (`--paseo-provider-option`, `--paseo-late-workspace`). */
   const created = new Set<string>();
   /** Workspaces the daemon made for new sessions (`--paseo-late-workspace`). */
-  const madeWorkspaces: { id: string; name: string; path: string }[] = [];
+  const madeWorkspaces: PaseoFakeWorkspace[] = [];
   /** The provider new sessions get: none with `--paseo-no-runtime`. */
   const defaultProvider = options.noRuntime ? "" : runtime.provider;
-  const workspaceNamed = options.workspace === undefined ? undefined : PASEO_WORKSPACES.find((entry) => entry.name === options.workspace);
+  // A workspace by its name, or the project with no workspaces (`lib`) by its name.
+  const workspaceNamed =
+    options.workspace === undefined
+      ? undefined
+      : (PASEO_WORKSPACES.find((entry) => entry.name === options.workspace) ?? (options.workspace === PASEO_PROJECTS.lib.name ? { id: "", name: PASEO_PROJECTS.lib.name, path: PASEO_PROJECTS.lib.root } : undefined));
   if (options.workspace !== undefined && workspaceNamed === undefined) {
     throw new Error(`--paseo-workspace '${options.workspace}' is not one of: ${PASEO_WORKSPACES.map((entry) => entry.name).join(", ")}`);
   }
@@ -231,7 +265,15 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
 
   // -- Workspaces -------------------------------------------------------------------------------
 
-  const workspaceEntries = () => [...PASEO_WORKSPACES, ...(workspacesChangedSent ? [PASEO_ADDED_WORKSPACE] : []), ...madeWorkspaces];
+  const workspaceEntries = (): PaseoFakeWorkspace[] => [...PASEO_WORKSPACES, ...(workspacesChangedSent ? [PASEO_ADDED_WORKSPACE] : []), ...madeWorkspaces];
+
+  /** A workspace as `_paseo/workspaces/list` and `_paseo/workspaces_changed` send it. */
+  function wireWorkspace(entry: PaseoFakeWorkspace): Record<string, unknown> {
+    const base = { id: entry.id, name: entry.name, ...(entry.title ? { title: entry.title } : {}), path: entry.path };
+    if (options.noProjects) return base;
+    const activityAt = entry.activityMinutes === null ? null : new Date(Date.now() - entry.activityMinutes * 60_000).toISOString();
+    return { ...base, kind: entry.kind, status: entry.status, activityAt, project: { ...entry.project } };
+  }
 
   /** The `Workspace` option as the bridge builds it (`bridge-workspaces` "Workspace config option"). */
   function workspaceOption(sessionId: string, cwd: string, opened: boolean): SessionConfigOption {
@@ -260,7 +302,9 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     }
     const folders = workspaceNamed
       ? [workspaceNamed.path]
-      : [...new Set(workspaceEntries().map((entry) => entry.path))];
+      : options.noProjects
+        ? [...new Set(workspaceEntries().map((entry) => entry.path))]
+        : [...new Set([...workspaceEntries().flatMap((entry) => [entry.path, entry.project.root]), PASEO_PROJECTS.lib.root])];
     return {
       id: "workspace",
       name: "Workspace",
@@ -477,7 +521,8 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       const cwd = h.session(sessionId)?.cwd ?? process.cwd();
       const chosen = workspaceOf.get(sessionId) ?? "";
       const path = chosen.startsWith("new:") ? chosen.slice(4) : (workspaceEntries().find((entry) => entry.id === chosen)?.path ?? cwd);
-      const made = { id: `ws-made-${madeWorkspaces.length + 1}`, name: prompt.trim().split(/\r?\n/)[0] || "untitled", path };
+      const project = workspaceEntries().find((entry) => entry.project.root === path)?.project ?? (path === PASEO_PROJECTS.lib.root ? PASEO_PROJECTS.lib : { id: `proj-${path}`, name: basename(path), root: path });
+      const made: PaseoFakeWorkspace = { id: `ws-made-${madeWorkspaces.length + 1}`, name: prompt.trim().split(/\r?\n/)[0] || "untitled", path, kind: "directory", status: "running", activityMinutes: 0, project };
       madeWorkspaces.push(made);
       workspaceOf.set(sessionId, made.id);
       h.send(sessionId, { sessionUpdate: "config_option_update", configOptions: configOptions(sessionId, cwd, true) } as SessionUpdate).catch((error: unknown) => {
@@ -632,10 +677,10 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
         if (options.workspacesChanged && !workspacesChangedSent) {
           setTimeout(() => {
             workspacesChangedSent = true;
-            h.notify("_paseo/workspaces_changed", { kind: "upsert", workspace: PASEO_ADDED_WORKSPACE }).catch(() => {});
+            h.notify("_paseo/workspaces_changed", { kind: "upsert", workspace: wireWorkspace(PASEO_ADDED_WORKSPACE) }).catch(() => {});
           }, options.delayMs);
         }
-        return { workspaces: workspaceEntries().map((entry) => ({ ...entry })) };
+        return { workspaces: workspaceEntries().map(wireWorkspace) };
       }
       if (method === "_paseo/import" && has("import")) {
         h.log(method, params);

@@ -70,6 +70,26 @@ export interface RecordedWorkspace {
   readonly name: string | null;
 }
 
+/** The Paseo project a session's workspace belongs to (all optional, at least an ID or a root): from
+ *  the workspace picker's choice, kept while the session's workspace is not yet named. */
+export interface RecordedProject {
+  readonly id?: string;
+  readonly root?: string;
+  readonly name?: string;
+}
+
+/** A recorded project cleaned for the index, or null when it holds neither an ID nor a root. */
+export function cleanProject(value: unknown): RecordedProject | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const field = (v: unknown, max = ID_FIELD_MAX) => (typeof v === "string" ? oneLine(v).slice(0, max) : "");
+  const id = field(raw["id"]);
+  const root = field(raw["root"], 4096);
+  const name = field(raw["name"]);
+  if (id === "" && root === "") return null;
+  return { ...(id ? { id } : {}), ...(root ? { root } : {}), ...(name ? { name } : {}) };
+}
+
 /** The Paseo daemon a session ran on, from `initialize`'s `_meta.paseo` (both optional). */
 export interface RecordedDaemon {
   readonly target?: string;
@@ -136,6 +156,8 @@ export interface SessionRecord {
   readonly movedTo?: string;
   /** A Paseo session's workspace (absent: none reported, or a direct session). */
   readonly workspace?: RecordedWorkspace;
+  /** A Paseo session's project (absent: not chosen in the picker, or an older entry). */
+  readonly project?: RecordedProject;
   /** The Paseo daemon the session ran on (absent: a direct session, or an older entry). */
   readonly daemon?: RecordedDaemon;
   readonly createdAt: string;
@@ -162,6 +184,8 @@ export interface RecordInput extends SessionKey {
   readonly movedTo?: string;
   /** A Paseo session's workspace. */
   readonly workspace?: RecordedWorkspace;
+  /** A Paseo session's project. */
+  readonly project?: RecordedProject;
   /** The Paseo daemon the session ran on. */
   readonly daemon?: RecordedDaemon;
   /** Creation and last-activity time, as epoch milliseconds; default now. */
@@ -267,6 +291,7 @@ function readRecord(value: unknown): SessionRecord | null {
   const transport = cleanTransport(r["transport"]);
   const movedTo = cleanId(r["movedTo"]);
   const workspace = cleanWorkspace(r["workspace"]);
+  const project = cleanProject(r["project"]);
   const daemon = cleanDaemon(r["daemon"]);
   return {
     sessionId: oneLine(r["sessionId"]),
@@ -279,6 +304,7 @@ function readRecord(value: unknown): SessionRecord | null {
     ...(transport ? { transport } : {}),
     ...(movedTo ? { movedTo } : {}),
     ...(workspace ? { workspace } : {}),
+    ...(project ? { project } : {}),
     ...(daemon ? { daemon } : {}),
     createdAt: r["createdAt"],
     updatedAt: r["updatedAt"],
@@ -336,10 +362,11 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
         ...line.record,
         // An older acp-tui recording the session again leaves the harness out: the known one stays.
         ...(line.record.harness ?? previous.harness ? { harness: (line.record.harness ?? previous.harness)! } : {}),
-        // So do the transport, a move and the workspace.
+        // So do the transport, a move, the workspace and its project.
         ...(line.record.transport ?? previous.transport ? { transport: (line.record.transport ?? previous.transport)! } : {}),
         ...(line.record.movedTo ?? previous.movedTo ? { movedTo: (line.record.movedTo ?? previous.movedTo)! } : {}),
         ...(line.record.workspace ?? previous.workspace ? { workspace: (line.record.workspace ?? previous.workspace)! } : {}),
+        ...(line.record.project ?? previous.project ? { project: (line.record.project ?? previous.project)! } : {}),
         ...(line.record.daemon ?? previous.daemon ? { daemon: (line.record.daemon ?? previous.daemon)! } : {}),
         createdAt: Date.parse(previous.createdAt) < Date.parse(line.record.createdAt) ? previous.createdAt : line.record.createdAt,
         title: line.record.title ?? previous.title,
@@ -483,6 +510,7 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
       const transport = cleanTransport(input.transport);
       const movedTo = cleanId(input.movedTo);
       const workspace = cleanWorkspace(input.workspace);
+      const project = cleanProject(input.project);
       const daemon = cleanDaemon(input.daemon);
       const record: SessionRecord = {
         sessionId: oneLine(input.sessionId),
@@ -495,6 +523,7 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
         ...(transport ? { transport } : {}),
         ...(movedTo ? { movedTo } : {}),
         ...(workspace ? { workspace } : {}),
+        ...(project ? { project } : {}),
         ...(daemon ? { daemon } : {}),
         createdAt: at,
         updatedAt: at,

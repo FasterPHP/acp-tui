@@ -352,6 +352,9 @@ export function parseArgs(
       case "--paseo-late-workspace":
         setPaseo(arg, { lateWorkspace: true });
         break;
+      case "--paseo-no-projects":
+        setPaseo(arg, { noProjects: true });
+        break;
       case "--paseo-import-fail":
       case "--paseo-import-fail=session_open":
         setPaseo(arg, { importFail: "session_open" });
