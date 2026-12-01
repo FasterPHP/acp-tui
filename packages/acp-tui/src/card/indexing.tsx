@@ -1,7 +1,7 @@
 // The indexing question (auggie-1x-support design D16; specs tui-agent-session "Auggie's indexing
 // line becomes a question", "Allowing Auggie to index", "Declining Auggie's indexing" and "Other
 // indexing lines from Auggie", tui-layout "Indexing question card"). acp-tui's own question, drawn as
-// the elicitation card is (its fill, frame and marker, the header word `Question`), with
+// the elicitation card is (its fill, frame and marker; the header `Decision from acp-tui`), with
 // `from acp-tui` after the header word so it is never taken for the agent's.
 //
 // The host lasts for the run: the client handler of every harness with the `auggie-1` profile gives it
@@ -31,8 +31,9 @@ import { clean, elicitationRows, type CardPage, type ClientParagraph } from "./e
 /** The card's options, in order: `1 allow indexing` and `2 not now`. */
 export const INDEXING_OPTIONS = ["allow indexing", "not now"] as const;
 
-/** The muted words after the header word `Question`. */
+/** The muted words after the header word `Decision`. */
 export const FROM_ACP_TUI = "from acp-tui";
+
 
 /** Where Auggie keeps its indexing rules. */
 const SETTINGS = "~/.augment/settings.json";

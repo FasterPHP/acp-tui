@@ -1,7 +1,7 @@
 // The "Paseo is not running" card (phase-2c design D3; spec tui-paseo "Paseo not running card", "The
 // start command can be copied" and "Answers to the Paseo not running card"). acp-tui's own question,
 // drawn as the indexing card is (src/card/indexing.tsx): the elicitation card's fill, frame and
-// marker, the header word `Question` and `from acp-tui` after it, so agent text can never pass for it.
+// marker, the header `Decision from acp-tui` after it, so agent text can never pass for it.
 //
 // The start (src/session/start.ts) asks it through the host before any session request when a Paseo
 // bridge's `initialize` reports the daemon unreachable, and again after a `try again` that finds it

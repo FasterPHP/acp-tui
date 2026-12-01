@@ -112,7 +112,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const argsFile = stubBridge(w);
     directSession(w, repo);
     const s = await openAndAsk(w, repo);
-    expect(flat(s)).toContain("Question from acp-tui");
+    expect(flat(s)).toContain("Decision from acp-tui");
     expect(flat(s)).toContain("Move this session to Paseo");
     expect(flat(s)).toContain(CARD_TEXT);
     expect(flat(s)).toContain("1 move");
