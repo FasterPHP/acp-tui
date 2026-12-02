@@ -244,12 +244,13 @@ function harnessLines(more: "in the file too" | "in the file"): string[] {
  * with no harness name and no command, and the user's configuration has no `agent_servers` entry
  * (or there is no file). `fileExists` chooses the way to enable one: with no file, `bun run
  * install-cli --harness <name>` writes a new one; with a file, its entry is uncommented there (the
- * install never changes an existing file). The follow-up `harness-setup` change replaces this with
- * an interactive first-launch prompt.
+ * install never changes an existing file), with `acp-tui setup` first (harness-setup, design D9). On
+ * a terminal the first-launch prompt asks instead (src/setup/first-launch.ts); this is what is
+ * printed where it does not.
  */
 export function noHarnessEnabled(configPath: string, fileExists: boolean): string {
   const how = fileExists
-    ? ["To enable one, uncomment its entry under agent_servers in:", `  ${withTilde(configPath)}`]
+    ? ["To enable one, run:", "  acp-tui setup", "or uncomment its entry under agent_servers in:", `  ${withTilde(configPath)}`]
     : ["To enable one, run this in the acp-tui checkout:", "  bun run install-cli --harness <name>"];
   return ["no harness is enabled yet.", "", ...how, "", ...harnessLines("in the file too"), "", "To run an ACP agent that has no entry, put the command that", "starts it in ACP mode after --, for example:", "  acp-tui -- my-agent --acp"].join("\n");
 }
@@ -274,7 +275,9 @@ export function noDefaultChosen(names: readonly string[], configPath: string): s
   return [
     `no default harness is set and ${names.length} harnesses are configured.`,
     "",
-    "To choose the one acp-tui starts, set default_agent_server in:",
+    "To choose the one acp-tui starts, run:",
+    "  acp-tui setup",
+    "or set default_agent_server in:",
     `  ${withTilde(configPath)}`,
     "",
     `Harnesses: ${names.join(", ")}`,

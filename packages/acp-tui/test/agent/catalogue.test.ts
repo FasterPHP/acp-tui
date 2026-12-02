@@ -128,7 +128,7 @@ describe("Named agents (tui-sessions)", () => {
     expect(r.started).toBe(false);
     const file = shortenHome(join(home, "acp-tui", "config.jsonc"), userHome());
     expect(r.stderr).toStartWith("acp-tui: no harness is enabled yet.\n\n");
-    expect(r.stderr).toContain(`To enable one, uncomment its entry under agent_servers in:\n  ${file}\n\nHarnesses: claude, codex, opencode, auggie\n`);
+    expect(r.stderr).toContain(`To enable one, run:\n  acp-tui setup\nor uncomment its entry under agent_servers in:\n  ${file}\n\nHarnesses: claude, codex, opencode, auggie\n`);
     expect(r.stderr).not.toContain("install-cli");
   });
 
@@ -227,7 +227,7 @@ describe("Named agents (tui-sessions)", () => {
     expect(several.code).toBe(1);
     expect(several.started).toBe(false);
     expect(several.stderr).toBe(
-      `acp-tui: no default harness is set and 2 harnesses are configured.\n\nTo choose the one acp-tui starts, set default_agent_server in:\n  ${shortenHome(join(home, "acp-tui", "config.jsonc"), userHome())}\n\nHarnesses: other, fake\n\nOr name one for this run:\n  acp-tui other\n`,
+      `acp-tui: no default harness is set and 2 harnesses are configured.\n\nTo choose the one acp-tui starts, run:\n  acp-tui setup\nor set default_agent_server in:\n  ${shortenHome(join(home, "acp-tui", "config.jsonc"), userHome())}\n\nHarnesses: other, fake\n\nOr name one for this run:\n  acp-tui other\n`,
     );
     expect((await run(["fake"], home)).launch?.agentName).toBe("fake");
   });
