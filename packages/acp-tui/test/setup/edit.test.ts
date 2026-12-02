@@ -8,7 +8,7 @@ import { AGENT_EXAMPLES, selectableExampleNames } from "../../src/agent/examples
 import { agentLine } from "../../src/config/default-file.ts";
 import { harnessChoice, type HarnessChoice } from "../../src/config/harness-choice.ts";
 import { parseConfigText } from "../../src/config/load.ts";
-import { describeChange, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
+import { checkSetup, describeChange, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"] as const;
@@ -288,5 +288,43 @@ describe("Setup changes only what it must", () => {
         for (const name of names.filter((n) => n !== "auggie" && n !== "agy")) expect(how(version, name)).toBe("uncommented");
       }
     });
+  });
+});
+
+describe("Setup checks its result", () => {
+  test("Check fails", () => {
+    const before = fixture("0.6.0");
+    // The test hook breaks the edit: the uncommented line is put back in its comment.
+    const fault = (text: string) => text.replace(`    ${line("claude")}`, `    // ${line("claude")}`);
+    const result = planSetup(before, choose(["claude"]), "linux", { fault }) as SetupRefusal;
+    expect(result.ok).toBe(false);
+    if (result.ok || result.reason !== "check") throw new Error("expected a failed check");
+    expect(result.failures).toContain("agent_servers lacks claude");
+    expect(result.manual).toEqual({ entries: [line("claude")], defaultLine: '"default_agent_server": "claude",' });
+  });
+
+  test("a result that does not parse fails", () => {
+    const result = planSetup(fixture("0.6.0"), choose(["claude"]), "linux", { fault: (t) => `${t}}` });
+    expect(result).toMatchObject({ ok: false, reason: "check", failures: ["the result does not parse"] });
+  });
+
+  test("an entry that is not its example, a changed entry and a changed setting each fail", () => {
+    const before = '{\n  "agent_servers": { "fake": { "command": "fake", "args": [] } },\n  "mouse": "off"\n}\n';
+    const good = plan(before, { enabled: ["opencode"], defaultName: "fake" }).text;
+    expect(checkSetup(before, good, { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual([]);
+    expect(checkSetup(before, good.replace('"args": ["acp"]', '"args": ["other"]'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["the opencode entry is not its example"]);
+    expect(checkSetup(before, good.replace('"command": "fake"', '"command": "faker"'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["the fake entry changed"]);
+    expect(checkSetup(before, good.replace('"mouse": "off"', '"mouse": "full"'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["mouse changed"]);
+    expect(checkSetup(before, good.replace('"default_agent_server": "fake"', '"default_agent_server": "opencode"'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(['the default is "opencode", not "fake"']);
+    expect(checkSetup(before, good.replace('"fake": {', '"x": { "command": "x", "args": [] }, "fake": {'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["agent_servers gained x"]);
+  });
+
+  test("a new problem fails; problems the file already had do not", () => {
+    const before = '{\n  "agent_servers": {},\n  "nonsense": 1\n}\n';
+    const after = plan(before, choose(["opencode"])).text;
+    expect(checkSetup(before, after, { added: ["opencode"], defaultName: "opencode" }, { platform: "linux" })).toEqual([]);
+    const broken = after.replace('"nonsense": 1', '"nonsense": 1,\n  "wheel_lines": "many"');
+    const failures = checkSetup(before, broken, { added: ["opencode"], defaultName: "opencode" }, { platform: "linux" });
+    expect(failures.some((f) => f.startsWith("a new problem: wheel_lines"))).toBe(true);
   });
 });

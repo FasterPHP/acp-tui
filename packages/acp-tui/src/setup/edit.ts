@@ -21,11 +21,15 @@
 //
 // Nothing here loads OpenTUI or Solid: install-cli and the setup subcommand run without the renderer.
 import { createScanner, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser";
-import { AGENT_EXAMPLES } from "../agent/examples.ts";
+import { AGENT_EXAMPLES, exampleServerEntry } from "../agent/examples.ts";
 import { agentLine, EXAMPLE } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
-import { lineStarts, position, properties } from "../config/load.ts";
-import type { Platform } from "../platform/paths.ts";
+import { harnessStateProblems } from "../config-command.ts";
+import { sameValue } from "../config/effective.ts";
+import { lineStarts, parseConfigText, position, properties, type ParsedSource } from "../config/load.ts";
+import type { ConfigProblem } from "../config/problems.ts";
+import { readConfiguration } from "../config/read.ts";
+import type { Env, Platform } from "../platform/paths.ts";
 
 /** What setup changed, for its report (design D9); `line` is the line in the new text. */
 export type SetupChange =
@@ -56,6 +60,9 @@ export interface ManualLines {
 }
 
 export interface PlanOptions {
+  /** Where the check reads HOME and XDG_CONFIG_HOME (for `~` in directories, and the file's
+   *  name in problems); default `process.env`. */
+  readonly env?: Env;
   /** Test only: changes the edited text before it is checked, so a test can see a failing check. */
   readonly fault?: (text: string) => string;
 }
@@ -374,5 +381,81 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     .map((p) => ({ ...p.change, line: newLines.at(shifted.get(p.edit)! + p.at) + 1 }) as SetupChange)
     .sort((a, b) => (a.kind === b.kind ? a.line - b.line : a.kind === "enabled" ? -1 : 1));
   const edited = options.fault ? options.fault(bom + out) : bom + out;
+  const added = wanted;
+  const failures = checkSetup(text, edited, { added, defaultName }, { platform, ...(options.env ? { env: options.env } : {}) });
+  if (failures.length > 0) {
+    const manual = manualLines(added, defaultName);
+    return { ok: false, reason: "check", failures, manual, message: `could not be changed safely (${failures.join("; ")})` };
+  }
   return { ok: true, text: edited, changes };
+}
+
+/** What a check compares problems by: not their place, which an inserted line moves. */
+const problemKey = (p: ConfigProblem): string => `${p.severity} ${p.path} ${p.message.replace(/ ?\(line \d+, column \d+\)/g, "")}`;
+
+/** Every name in `agent_servers`, valid or not. */
+const entryNames = (parsed: ParsedSource): string[] => [...Object.keys((parsed.sections.agent_servers ?? {}) as object), ...Object.keys(parsed.invalidAgents)];
+
+/** The problems `config --check` reports about the user's file for `text`: the loader's, its
+ *  notices and the harness state (the theme, key and glyph checks do not depend on what setup
+ *  changes). */
+function checkedProblems(text: string, platform: Platform, env: Env): ConfigProblem[] {
+  const read = readConfiguration({ env, platform, sessionDirectory: null, read: () => ({ text, unsafe: null, error: null }) });
+  return [...read.problems, ...read.notices, ...harnessStateProblems(read)];
+}
+
+/**
+ * The result check (design D7): `after` parses, its `agent_servers` holds exactly the entries of
+ * `before` (unchanged) and `added` (each equal to its example), the default is `defaultName` (or
+ * as before when null), every other setting reads as before, and `config --check` reports no
+ * problem it did not report before. Returns what fails, or nothing.
+ */
+export function checkSetup(
+  before: string,
+  after: string,
+  expected: { readonly added: readonly string[]; readonly defaultName: string | null },
+  options: { readonly platform?: Platform; readonly env?: Env } = {},
+): string[] {
+  const platform = options.platform ?? process.platform;
+  const env = options.env ?? process.env;
+  const parse = (text: string) => parseConfigText(text, "config.jsonc", { platform, knownAgents: [] });
+  const old = parse(before);
+  const now = parse(after);
+  if (now.status !== "ok") return ["the result does not parse"];
+  const failures: string[] = [];
+
+  const oldNames = entryNames(old);
+  const newNames = entryNames(now);
+  const wantNames = [...oldNames, ...expected.added];
+  const missing = wantNames.filter((n) => !newNames.includes(n));
+  const extra = newNames.filter((n) => !wantNames.includes(n));
+  if (missing.length > 0) failures.push(`agent_servers lacks ${missing.join(", ")}`);
+  if (extra.length > 0) failures.push(`agent_servers gained ${extra.join(", ")}`);
+  const oldServers = (old.sections.agent_servers ?? {}) as Record<string, unknown>;
+  const newServers = (now.sections.agent_servers ?? {}) as Record<string, unknown>;
+  for (const name of Object.keys(oldServers)) {
+    if (name in newServers && !sameValue(oldServers[name], newServers[name])) failures.push(`the ${name} entry changed`);
+  }
+  for (const name of expected.added) {
+    const example = AGENT_EXAMPLES.find((e) => e.name === name);
+    if (example === undefined || !(name in newServers)) continue;
+    if (!sameValue(newServers[name], exampleServerEntry(example.entry))) failures.push(`the ${name} entry is not its example`);
+  }
+
+  const wantDefault = expected.defaultName ?? old.sections.default_agent_server;
+  if (now.sections.default_agent_server !== wantDefault) failures.push(`the default is ${JSON.stringify(now.sections.default_agent_server ?? null)}, not ${JSON.stringify(wantDefault ?? null)}`);
+
+  const sections = new Set([...Object.keys(old.sections), ...Object.keys(now.sections)]);
+  sections.delete("agent_servers");
+  sections.delete("default_agent_server");
+  for (const section of sections) {
+    const key = section as keyof ParsedSource["sections"];
+    if (!sameValue(old.sections[key], now.sections[key])) failures.push(`${section} changed`);
+  }
+  if (!sameValue([...old.rejected].sort(), [...now.rejected].sort())) failures.push("a different set of settings is rejected");
+
+  const oldProblems = new Set(checkedProblems(before, platform, env).map(problemKey));
+  const newProblems = checkedProblems(after, platform, env).filter((p) => !oldProblems.has(problemKey(p)));
+  for (const p of newProblems) failures.push(`a new problem: ${p.path === "" ? "" : `${p.path} `}${p.message}`);
+  return failures;
 }
