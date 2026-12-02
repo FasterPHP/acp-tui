@@ -108,6 +108,32 @@ export class AgentNameError extends Error {
   }
 }
 
+/** Thrown by `findDefaultAgent` when no harness is configured (no file, or a file without
+ *  entries): the no-harness message (`noHarnessEnabled`), after the reason when the file was refused
+ *  or has a problem. `main` catches it by type for the first-launch prompt (harness-setup, design
+ *  D4); `catalogue` is the catalogue it was thrown for. */
+export class NoHarnessError extends AgentNameError {
+  readonly catalogue: AgentCatalogue;
+  constructor(message: string, catalogue: AgentCatalogue) {
+    super(message);
+    this.catalogue = catalogue;
+    this.name = "NoHarnessError";
+  }
+}
+
+/** Thrown by `findDefaultAgent` when several harnesses are configured and none is the default (and
+ *  none is `auggie`): the several-entries message (`noDefaultChosen`). `names` are the entries. */
+export class NoDefaultError extends AgentNameError {
+  readonly catalogue: AgentCatalogue;
+  readonly names: readonly string[];
+  constructor(message: string, catalogue: AgentCatalogue, names: readonly string[]) {
+    super(message);
+    this.catalogue = catalogue;
+    this.names = names;
+    this.name = "NoDefaultError";
+  }
+}
+
 /** The user's configuration file: `$XDG_CONFIG_HOME/acp-tui/config.jsonc`, or
  *  `~/.config/acp-tui/config.jsonc` when XDG_CONFIG_HOME is unset or not absolute
  *  (`%APPDATA%\acp-tui\config.jsonc` on Windows). */
@@ -229,17 +255,19 @@ export function defaultAgentName(catalogue: AgentCatalogue): string | null {
 
 /** The default harness's entry; throws `AgentNameError` with the message of configured-harnesses
  *  design D3 when `default_agent_server` names no entry at all, with the no-harness explanation
+ *  (`NoHarnessError`)
  *  when nothing is configured (install-harness-choice design D7, its reason first when the file
- *  was refused or has a problem), with which to set when several are and none is the default, and
+ *  was refused or has a problem), with which to set when several are and none is the default
+ *  (`NoDefaultError`), and
  *  as `findAgent` does for an invalid entry. */
 export function findDefaultAgent(catalogue: AgentCatalogue): AgentEntry {
   const name = defaultAgentName(catalogue);
   if (name === null) {
     const names = [...catalogue.agents.keys(), ...catalogue.invalid.keys()];
-    if (names.length > 1) throw new AgentNameError(noDefaultChosen(names, catalogue.path));
+    if (names.length > 1) throw new NoDefaultError(noDefaultChosen(names, catalogue.path), catalogue, names);
     const why = whyNone(catalogue);
     const message = noHarnessEnabled(catalogue.path, catalogue.fileExists ?? true);
-    throw new AgentNameError(why === "" ? message : `${why}\n${message}`);
+    throw new NoHarnessError(why === "" ? message : `${why}\n${message}`, catalogue);
   }
   if (!catalogue.agents.has(name) && !catalogue.invalid.has(name) && !catalogue.refused && !catalogue.fileProblem) {
     throw new AgentNameError(defaultNotConfigured(name, catalogue.path));
