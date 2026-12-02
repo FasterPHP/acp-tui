@@ -17,6 +17,7 @@
 
 ### Other changes
 
+- The Cursor example runs `cursor-agent acp` instead of `agent acp`: installers such as mise and npm provide only `cursor-agent`. A file with the old commented example keeps that line, and `acp-tui setup` adds the new entry.
 - When the Codex adapter `codex-acp` is not installed, the error now ends with its install line, `npm install -g @agentclientprotocol/codex-acp`.
 
 ## 0.6.0

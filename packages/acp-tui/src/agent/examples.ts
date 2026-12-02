@@ -44,7 +44,7 @@ export interface AgentExample {
 }
 
 /** The programs that show an example harness is installed, which are not always its command (the
- *  Claude entry runs `bunx`, which comes with Bun; Cursor's runs the generic name `agent`). */
+ *  Claude entry runs `bunx`, which comes with Bun). */
 export interface HarnessDetectionRule {
   readonly programs: readonly string[];
   /** The program an adapter in `programs` adapts (`codex` for `codex-acp`): found alone, it means
@@ -134,8 +134,8 @@ export const AGENT_EXAMPLES: readonly AgentExample[] = [
   },
   {
     name: "cursor",
-    about: "Cursor's CLI, whose command is named agent. Source: cursor.com/docs/cli/acp.",
-    entry: { command: "agent", args: ["acp"] },
+    about: "Cursor's CLI. Source: cursor.com/docs/cli/acp.",
+    entry: { command: "cursor-agent", args: ["acp"] },
     label: "Cursor CLI",
     detect: { programs: ["cursor-agent"] },
   },

@@ -225,7 +225,7 @@ The names in the table are examples until you uncomment them: `acp-tui agy` (or 
 | `agy` | Google's Antigravity CLI (`curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then `agy acp --login`) | `agy acp` | antigravity.google/docs/cli/acp |
 | `qwen` | Qwen Code | `qwen --acp` | qwenlm.github.io/qwen-code-docs (Zed integration) |
 | `copilot` | GitHub Copilot CLI | `copilot --acp` | github.blog changelog, 28 January 2026 |
-| `cursor` | Cursor's CLI, whose command is `agent` | `agent acp` | cursor.com/docs/cli/acp |
+| `cursor` | Cursor's CLI | `cursor-agent acp` | cursor.com/docs/cli/acp |
 | `goose` | Goose | `goose acp` | goose-docs.ai/docs/guides/acp-clients |
 
 **Two generations, one entry.** `npm install -g @augmentcode/auggie` installs Auggie 1.x, a rewrite, and the same `auggie` command was 0.x before it. acp-tui reads which one started from its answer to `initialize` and adapts, so the one `auggie` entry serves both; there is nothing to configure. What differs, in plain words:

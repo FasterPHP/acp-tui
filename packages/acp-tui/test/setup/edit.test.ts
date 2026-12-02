@@ -280,12 +280,15 @@ describe("Setup changes only what it must", () => {
 
     test("which way each harness is enabled, by release", () => {
       const how = (version: string, name: string) => plan(fixture(version), choose([name])).changes.find((c) => c.kind === "enabled")?.how ?? "already";
-      for (const name of names) expect(how("0.6.0", name)).toBe("uncommented");
-      for (const name of names) expect(how("0.5.0", name)).toBe("uncommented");
+      // Cursor's example ran `agent` up to 0.6.0 and runs `cursor-agent` now, so its old commented
+      // line is no longer the example: setup leaves it as it is and adds the entry.
+      for (const version of VERSIONS) expect(how(version, "cursor")).toBe("added");
+      for (const name of names.filter((n) => n !== "cursor")) expect(how("0.6.0", name)).toBe("uncommented");
+      for (const name of names.filter((n) => n !== "cursor")) expect(how("0.5.0", name)).toBe("uncommented");
       for (const version of ["0.2.0", "0.3.0", "0.4.0"]) {
         expect(how(version, "auggie")).toBe("already");
         expect(how(version, "agy")).toBe("added");
-        for (const name of names.filter((n) => n !== "auggie" && n !== "agy")) expect(how(version, name)).toBe("uncommented");
+        for (const name of names.filter((n) => n !== "auggie" && n !== "agy" && n !== "cursor")) expect(how(version, name)).toBe("uncommented");
       }
     });
   });
