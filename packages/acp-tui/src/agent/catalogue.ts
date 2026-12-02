@@ -49,6 +49,28 @@ export interface AgentEntry {
   /** The entry's own `additional_directories`, absolute real paths (the loader resolved them):
    *  added to every session of this harness, before a project file's (configured-harnesses D8). */
   readonly harnessDirectories?: readonly string[];
+  /** The entry's `paseo_provider`: the harness runs through the Paseo bridge (src/agent/transport.ts). */
+  readonly paseoProvider?: string;
+  /** The entry's `fallback`: with `direct`, its own command runs when the bridge cannot. */
+  readonly fallback?: "direct";
+}
+
+/** The `paseo` section: the bridge's command and the arguments added for every Paseo harness. */
+export interface PaseoBridgeSettings {
+  readonly command: readonly string[];
+  readonly args: readonly string[];
+}
+
+/** `paseo.command` and `paseo.args` when the user's file leaves them out. */
+export const DEFAULT_PASEO_BRIDGE: PaseoBridgeSettings = { command: ["paseo-acp-bridge"], args: [] };
+
+/** The `paseo` section as the loader passed it (already validated), with the defaults filled in. */
+export function paseoBridgeSettings(section: unknown): PaseoBridgeSettings {
+  const value = typeof section === "object" && section !== null ? (section as Record<string, unknown>) : {};
+  const strings = (list: unknown): string[] | null => (Array.isArray(list) && list.every((x) => typeof x === "string") ? (list as string[]) : null);
+  const command = strings(value["command"]);
+  const args = strings(value["args"]);
+  return { command: command && command.length > 0 && command[0] !== "" ? command : DEFAULT_PASEO_BRIDGE.command, args: args ?? DEFAULT_PASEO_BRIDGE.args };
 }
 
 export interface AgentCatalogue {
@@ -73,6 +95,8 @@ export interface AgentCatalogue {
   /** The file's first error when it kept `agent_servers` from being read (a syntax error, a
    *  rejected section), formatted with its place, else null. */
   readonly fileProblem?: string | null;
+  /** The user's `paseo` section (a project file cannot set it), defaults filled in; absent: the defaults. */
+  readonly paseo?: PaseoBridgeSettings;
 }
 
 /** Thrown for `-a <name>` when no launchable agent has that name; the message names it and
@@ -114,6 +138,8 @@ export function catalogueFromSource(source: ParsedSource, options: { refused?: s
       ...hintsFor(entry.command, entry.args),
       ...(entry.additional_directory_args !== undefined ? { additionalDirectoryArgs: entry.additional_directory_args } : {}),
       ...(entry.additional_directories !== undefined && entry.additional_directories.length > 0 ? { harnessDirectories: entry.additional_directories } : {}),
+      ...(entry.paseo_provider !== undefined ? { paseoProvider: entry.paseo_provider } : {}),
+      ...(entry.fallback !== undefined ? { fallback: entry.fallback } : {}),
     });
   }
   const invalid = new Map(Object.entries(source.invalidAgents));
@@ -131,6 +157,7 @@ export function catalogueFromSource(source: ParsedSource, options: { refused?: s
     problems: source.problems.map(formatProblem),
     refused: options.refused ?? null,
     fileProblem: blocking ? formatProblem(blocking) : null,
+    paseo: paseoBridgeSettings(source.sections.paseo),
   };
 }
 

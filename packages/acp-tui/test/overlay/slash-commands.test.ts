@@ -24,8 +24,8 @@ const state = (over: Partial<Parameters<typeof slashItems>[1]> = {}) => ({ confi
 const names = (items: readonly { readonly title: string }[]) => items.map((i) => i.title);
 
 describe("the slash table", () => {
-  test("lists /model, /mode, /effort, /sessions, /find, /export, /add-dir, /help and /exit (in this order, for matching typed text), each running a catalogue action", () => {
-    expect(SLASH_COMMANDS.map((c) => c.name)).toEqual(["model", "mode", "effort", "sessions", "find", "export", "add-dir", "help", "exit"]);
+  test("lists /model, /mode, /effort, /sessions, /find, /export, /add-dir, /move-to-paseo, /help and /exit (in this order, for matching typed text), each running a catalogue action", () => {
+    expect(SLASH_COMMANDS.map((c) => c.name)).toEqual(["model", "mode", "effort", "sessions", "find", "export", "add-dir", "move-to-paseo", "help", "exit"]);
     const catalogue = new Set(fullCatalogue().map((e) => e.name));
     for (const command of SLASH_COMMANDS) expect(catalogue.has(command.command)).toBe(true);
   });
@@ -34,7 +34,7 @@ describe("the slash table", () => {
 describe("acp-tui commands in the slash menu (task 10.1)", () => {
   test("Auggie without built-ins: a model and a mode but no effort option leaves out /effort", () => {
     const items = slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode")], agentCommands: ["review"] }));
-    expect(names(items)).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/sessions"]);
+    expect(names(items)).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
     for (const item of items) {
       expect(item.group).toBe(ACP_TUI_GROUP);
       expect(item.action.kind).toBe("command");
@@ -45,11 +45,11 @@ describe("acp-tui commands in the slash menu (task 10.1)", () => {
   });
 
   test("an entry is listed only while its action is available: no option, no picker; an unregistered command is left out", () => {
-    expect(names(slashItems(fullCatalogue(), state()))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/sessions"]);
+    expect(names(slashItems(fullCatalogue(), state()))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/sessions"]);
     const noSessions = fullCatalogue().filter((e) => e.name !== "global.sessions");
     expect(names(slashItems(noSessions, state()))).not.toContain("/sessions");
     const all = slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode"), select("effort", "thought_level")] }));
-    expect(names(all)).toEqual(["/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/sessions"]);
+    expect(names(all)).toEqual(["/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
   });
 
   test("The agent's name wins: an advertised command of the same name leaves acp-tui's out", () => {
@@ -169,8 +169,8 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     expect(names(items)).toEqual(["/Bootstrap", "/compact", "/review"]);
   });
 
-  test("acp-tui's group is alphabetical: /add-dir, /exit, /export, /find, /help, /mode, /model, /sessions", () => {
-    expect(names(slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode")] })))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/sessions"]);
+  test("acp-tui's group is alphabetical: /add-dir, /exit, /export, /find, /help, /mode, /model, /move-to-paseo, /sessions", () => {
+    expect(names(slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode")] })))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
   });
 
   test("Name before description: /appl lists /openspec-apply-change before /diagnose-crash, whose description mentions an application", () => {

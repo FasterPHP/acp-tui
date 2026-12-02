@@ -22,6 +22,7 @@ import type {
   ToolKind,
   UsageUpdate,
 } from "@agentclientprotocol/sdk";
+import type { PaseoAgentMeta, PaseoConnectionState, PaseoSessionMeta, PaseoTurnEndState } from "./paseo.ts";
 
 // -- Items -------------------------------------------------------------------------------------
 
@@ -30,7 +31,7 @@ export type ItemStatus = "live" | "final";
 
 /**
  * Where an item came from: `self` for this client's own turn, `other` for activity observed
- * while idle (another client's turn on the same session, design 5.3), `replay` for history
+ * while idle (a different client's turn on the same session, design 5.3), `replay` for history
  * ingested by `session/load` (every item created between `session_opening` and `session_opened`,
  * plus the resume marker added at `session_opened` and the client's own notices, `client_notice`,
  * which are not activity either).
@@ -103,7 +104,11 @@ export type PermissionOutcome =
   | { readonly type: "answered"; readonly optionId: string; readonly optionKind: PermissionOptionKind }
   | { readonly type: "cancelled" }
   /** The agent withdrew the request (`$/cancel_request`) before it was answered. */
-  | { readonly type: "withdrawn" };
+  | { readonly type: "withdrawn" }
+  /** Another client answered it: `_paseo/permission_resolved` named the request while it was open
+   *  here and the `$/cancel_request` that followed closed it. `optionId` is the option the
+   *  notification gave (one of the record's `options`, kept verbatim), null when it gave none. */
+  | { readonly type: "answered_elsewhere"; readonly optionId: string | null };
 
 export interface PermissionRecordItem extends ItemBase {
   readonly kind: "permission_record";
@@ -111,6 +116,15 @@ export interface PermissionRecordItem extends ItemBase {
   readonly title: string;
   readonly options: readonly PermissionOption[];
   readonly outcome: PermissionOutcome;
+  /** Paseo's permission ID from the request's `_meta.paseo.permissionId`, kept verbatim, so a
+   *  `_paseo/permission_resolved` without a tool call ID still finds the record; absent otherwise. */
+  readonly paseoPermissionId?: string;
+  /** Noted from `_paseo/permission_resolved` while the request is still open here: the
+   *  `$/cancel_request` that follows closes the record as `answered_elsewhere` with this option. */
+  readonly resolvedElsewhere?: { readonly optionId: string | null };
+  /** This client answered, but a different client's answer won (a lost race): the winning option ID
+   *  (null when Paseo reported none). The record's own `outcome` keeps this client's answer. */
+  readonly correction?: { readonly optionId: string | null };
 }
 
 /** Turn-end marker (stop reason, duration, context used at that point), or an error/notice
@@ -128,6 +142,11 @@ export type MarkerItem =
       readonly interrupted: boolean;
       readonly durationMs: number;
       readonly usage: UsageUpdate | null;
+      /** Set on the end of a turn a different client started (`_paseo/turn` with origin `other`): its
+       *  end state. `stopReason` is `cancelled` for a cancelled turn, else `end_turn`, so the line
+       *  reads as an own turn's; a failed foreign turn ends with an error marker instead, as an own
+       *  failed prompt does. Absent on the end of this client's own prompt. */
+      readonly foreign?: { readonly state: PaseoTurnEndState; readonly error: string | null; readonly recovered: boolean };
     }
   | {
       readonly id: string;
@@ -166,7 +185,12 @@ export type SessionOpenMode = "load" | "resume";
 /** Internal, per-turn bookkeeping. Not part of the public rendering surface, but part of the
  *  immutable Session value so the reducer stays pure (no module-level mutable state). */
 interface TurnRuntime {
+  /** When the turn started: this client's prompt, or a foreign turn's `_paseo/turn` `started`
+   *  (or the load that announced it), or the first request opened outside any turn. */
   readonly startedAt: number;
+  /** True while a prompt of this client is unanswered (from `prompt_sent` to its response). False
+   *  for the bookkeeping of a foreign turn or of a request opened outside any turn. */
+  readonly promptOpen: boolean;
   /** Tool call ids of every open permission request, in the order received. */
   readonly openPermissionToolCallIds: readonly string[];
   /** The oldest open permission request (the head of `openPermissionToolCallIds`), the one a
@@ -207,6 +231,30 @@ export interface LegacyModelState {
 }
 
 export type TextItemKind = "user_message" | "agent_message" | "thought";
+
+/** A turn a different client started, known from `_paseo/turn` (origin `other`). */
+export interface ForeignTurn {
+  /** Paseo's turn ID; null when the notification carried none. */
+  readonly turnId: string | null;
+  /** When it started here: the `at` of its `started` notification (for a turn announced by a load,
+   *  the load's). */
+  readonly startedAt: number;
+  /** True when it was announced by a load, resume or recovery (`recovered`) rather than live. */
+  readonly recovered: boolean;
+}
+
+/** What the session knows of Paseo, for a harness whose `initialize` carried `_meta.paseo`. */
+export interface PaseoState {
+  /** `initialize`'s `agentCapabilities._meta.paseo`; `agent.extensions` gates everything else. */
+  readonly agent: PaseoAgentMeta;
+  /** `_meta.paseo` of the response that created or opened the session; null when it had none. */
+  readonly session: PaseoSessionMeta | null;
+  /** The latest `_paseo/connection` (extension `connection`); null before the first. */
+  readonly connection: { readonly state: PaseoConnectionState; readonly target: string | null } | null;
+  /** The latest `_paseo/timeline_reset` (extension `timeline_reset`); null before the first. The
+   *  caller reloads (or shows `message` for `unreadable`); the model only records it. */
+  readonly reset: { readonly reason: string; readonly message: string | null; readonly at: number } | null;
+}
 
 export interface Session {
   readonly id: SessionId | null;
@@ -260,6 +308,13 @@ export interface Session {
    *  item rather than reattaching to an earlier one. Reset when the turn ends. */
   readonly activeRun: { readonly kind: TextItemKind; readonly itemId: string } | null;
   readonly turn: TurnRuntime | null;
+  /** The turn a different client started that is known to be running (extension `turn`); null when
+   *  none is. While set the state is `running` (or `requires_action` with a request open), and
+   *  `turn.startedAt` is its start. */
+  readonly foreignTurn: ForeignTurn | null;
+  /** Paseo's metadata and link state; null for a harness that sent no `_meta.paseo` at
+   *  `initialize`, which then gets no Paseo behaviour at all. */
+  readonly paseo: PaseoState | null;
 }
 
 export function createSession(): Session {
@@ -289,6 +344,8 @@ export function createSession(): Session {
     liveTextItemId: null,
     activeRun: null,
     turn: null,
+    foreignTurn: null,
+    paseo: null,
   };
 }
 
@@ -308,6 +365,9 @@ export type ModelEvent =
       readonly additionalDirectories?: readonly string[];
       /** `agentInfo` from the `initialize` response, if any. */
       readonly agentInfo?: Implementation | null;
+      /** `agentCapabilities._meta` from the `initialize` response, if any: its `paseo` field (when an
+       *  object) sets `session.paseo` and switches on the extensions it lists. */
+      readonly agentCapabilitiesMeta?: unknown;
       readonly at: number;
     }
   /** Sent before `session/load` or `session/resume` is requested, so replayed updates find the
@@ -321,6 +381,8 @@ export type ModelEvent =
       readonly additionalDirectories?: readonly string[];
       /** `agentInfo` from the `initialize` response, if any. */
       readonly agentInfo?: Implementation | null;
+      /** As on `session_created`. */
+      readonly agentCapabilitiesMeta?: unknown;
       readonly at: number;
     }
   /** Sent when the load or resume response arrives, behind every replayed update: records the
@@ -337,7 +399,7 @@ export type ModelEvent =
   | { readonly type: "session_update"; readonly update: SessionUpdate; readonly at: number }
   /** A notice from the client itself, not the agent (mvp-sessions: the session directory marker,
    *  sent after a load or resume): appended at the end as a final `notice` marker with origin
-   *  `replay`, so it never reads as activity from another client; the state is unchanged. */
+   *  `replay`, so it never reads as activity from a different client; the state is unchanged. */
   | { readonly type: "client_notice"; readonly text: string; readonly at: number }
   /** An error from the client itself (a failed `/add-dir`): appended like `client_notice`, as a
    *  final `error` marker with origin `replay`; the state is unchanged. */
@@ -377,7 +439,14 @@ export type ModelEvent =
    *  update notification, so this is how the current legacy model changes): sets the current
    *  model of the legacy model state and nothing else. */
   | { readonly type: "legacy_model_selected"; readonly modelId: string; readonly at: number }
-  | { readonly type: "agent_exited"; readonly exitCode: number | null; readonly at: number };
+  | { readonly type: "agent_exited"; readonly exitCode: number | null; readonly at: number }
+  /** A `_paseo/*` extension notification as received, in wire order with the session's other
+   *  messages (`method` with its underscore, `params` raw). Read only when `session.paseo` lists the
+   *  method's extension and, where the params name a session, for this session; anything else
+   *  leaves the session unchanged (the same reference). `_paseo/turn` drives the foreign turn,
+   *  `_paseo/permission_resolved` the permission records, `_paseo/connection` and
+   *  `_paseo/timeline_reset` are recorded on `session.paseo`. */
+  | { readonly type: "paseo_notification"; readonly method: string; readonly params: unknown; readonly at: number };
 
 /** Debug information for an ignored `sessionUpdate` variant (task 3.4: "expose a hook ... so the
  *  caller can debug-log it"). Passed to the optional `onDebug` callback in `reduce`. */

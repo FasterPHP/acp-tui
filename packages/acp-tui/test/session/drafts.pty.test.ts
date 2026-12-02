@@ -3,6 +3,7 @@
 // a session is reopened", "Draft files are not trusted", "Restoring into a prompt box with text",
 // "Drafts across a session switch"; tui-screen "Unsent draft in the exit text", "Draft printed as
 // typed"). Every run has its own XDG_CONFIG_HOME and XDG_STATE_HOME (./list-world.ts).
+import { HOLD_MS } from "../../src/app/prompt-hold.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -232,6 +233,8 @@ describe("restoring a draft (tasks 8.1)", () => {
     await chooseSession(s, "Two");
     await s.waitFor(promptIs(s, ["look at @src/app.ts"]), 10000);
     await s.waitFor(READY, 10000);
+    // Past the prompt box's hold on Enter after a draft is put in it (src/app/prompt-hold.ts).
+    await Bun.sleep(HOLD_MS + 100);
     s.sendKeys("Enter");
     await s.waitFor(() => d.w.received("fake").some((e) => e.method === "session/prompt"), 10000);
     const prompt = d.w.received("fake").find((e) => e.method === "session/prompt");
@@ -246,6 +249,8 @@ describe("restoring a draft (tasks 8.1)", () => {
     await s.waitFor(promptIs(s, ["send me"]), 15000);
     await s.waitFor(READY, 10000);
     expect(d.has("s-0")).toBe(true);
+    // Past the prompt box's hold on Enter after a draft is put in it (src/app/prompt-hold.ts).
+    await Bun.sleep(HOLD_MS + 100);
     s.sendKeys("Enter");
     await s.waitFor(() => d.w.received("fake").some((e) => e.method === "session/prompt"), 10000);
     await s.waitFor(() => !d.has("s-0"), 5000);

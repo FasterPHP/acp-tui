@@ -55,8 +55,7 @@ import { commandResult, resultProjectionLines, toolContent } from "../conversati
 import { glyphsVersion } from "../conversation/live-glyphs.ts";
 import { unifiedDiff } from "../conversation/diff.ts";
 import { toolTitleText } from "../conversation/tool-title.ts";
-import { WITHDRAWN_LABEL } from "../conversation/format.ts";
-import { answeredLabel, questionLines } from "../conversation/permission-label.ts";
+import { CORRECTION_SEPARATOR, correctionLabel, outcomeLabel as recordOutcome, questionLines } from "../conversation/permission-label.ts";
 import type { MessageProjection } from "../conversation/markdown/project.ts";
 import { markdownProjection, type MarkdownBlockKind } from "./markdown-text.ts";
 
@@ -198,17 +197,11 @@ export function toolTitle(item: ToolCallItem): string {
   return toolTitleText(item) || oneLine(item.toolKind ?? item.toolName ?? "") || "tool";
 }
 
-const OUTCOME_LABELS: Readonly<Record<string, string>> = {
-  allow_once: "allow once",
-  allow_always: "allow always",
-  reject_once: "reject once",
-  reject_always: "reject always",
-};
-
-/** A permission record's outcome as a label (`allow once`, `pending`, `cancelled`). */
+/** A permission record's outcome as a label (`allow once`, `pending`, `cancelled`); after a lost
+ *  race the answer that won and the note (`reject once · your answer was too late`). */
 export function outcomeLabel(item: PermissionRecordItem): string {
-  const outcome = item.outcome;
-  return outcome.type === "answered" ? (answeredLabel(item) ?? OUTCOME_LABELS[outcome.optionKind] ?? oneLine(outcome.optionKind)) : outcome.type === "withdrawn" ? WITHDRAWN_LABEL : outcome.type;
+  const correction = correctionLabel(item);
+  return correction === null ? recordOutcome(item) : `${recordOutcome(item)}${CORRECTION_SEPARATOR}${correction}`;
 }
 
 /**

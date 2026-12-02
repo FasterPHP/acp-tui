@@ -35,7 +35,7 @@
 import { writeCrashReport } from "../crash-report.ts";
 import { render } from "@opentui/solid";
 import { sanitise } from "acp-model";
-import { createSignal } from "solid-js";
+import { createSignal, Show } from "solid-js";
 import type { CliRenderer, HostClipboardService } from "@opentui/core";
 import { captureConsole } from "../agent/console-capture.ts";
 import { AgentStartupError } from "../agent/connection.ts";
@@ -90,15 +90,19 @@ import { readConfigDirectories } from "../agent/resolve.ts";
 import { openSessionIndex } from "../session/session-index.ts";
 import { SessionOpenFailure } from "../session/start.ts";
 import { createSessionStore, type SessionStore } from "../session/store.ts";
-import { createSessionSwitcher } from "../session/switch.ts";
+import { watchTimelineReset } from "../session/paseo-reload.ts";
+import { createSessionSwitcher, MOVE_REFUSED_CARD } from "../session/switch.ts";
 import { createSessionList } from "../overlay/SessionList.tsx";
 import { createCursorColour, type CursorColour } from "./cursor-colour.ts";
 import { rendererWrite } from "../renderer/write-out.ts";
 import { bindTerminalColours, createLiveTheme, createThemeRefresh, type ThemeColours } from "../theme/index.ts";
 import { createConfiguredTheme } from "../theme/configured.ts";
-import { createPalette } from "../overlay/Overlay.tsx";
+import { createPalette, createRequiredChoiceHost } from "../overlay/Overlay.tsx";
 import { createCards } from "../card/ChromeCard.tsx";
 import { createIndexingHost } from "../card/indexing.tsx";
+import { createPaseoCardHost, PaseoCardOverList } from "../card/paseo.tsx";
+import { createWorkspacePickerHost } from "../overlay/WorkspacePicker.tsx";
+import { SESSION_LIST_OVERLAY } from "../session/store.ts";
 import { chainIntercepts, createScrollbar } from "../conversation/scrollbar.ts";
 import { registerGrammars } from "../conversation/grammars.ts";
 import { createSelection } from "../selection/select.tsx";
@@ -268,7 +272,10 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
   // The command palette, the slash menu, the config pickers and key help (mvp-chrome-and-keys task
   // group 6; src/overlay/Overlay.tsx).
-  const palette = createPalette();
+  // The `provider` option's picker before the first prompt of a new session through Paseo (spec
+  // tui-paseo "Provider chosen before the first prompt"), asked by the start through the palette.
+  const requiredChoice = createRequiredChoiceHost({ logger: options.logger });
+  const palette = createPalette({ required: requiredChoice });
   // The docked cards (mvp-chrome-and-keys tasks 5.1 and 5.6): the permission card with its preview
   // and Ctrl+O grow, and the elicitation card, whose handler the session controller gives the ACP
   // client, which also advertises the capability (src/card/ChromeCard.tsx).
@@ -280,7 +287,10 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     fresh: () => switcher.fresh(),
     logger: options.logger,
   });
-  const cards = createCards({ clipboard: clipboardMode }, indexing);
+  const paseoCard = createPaseoCardHost({ clipboard: clipboardMode, logger: options.logger });
+  // The workspace picker for a new session on a remote Paseo target (src/overlay/WorkspacePicker.tsx).
+  const workspacePicker = createWorkspacePickerHost({ logger: options.logger });
+  const cards = createCards({ clipboard: clipboardMode }, indexing, paseoCard);
   // Selection and copy: the selection's mouse hook behind the policy check, and its component in
   // the App's overlay slot (src/selection/).
   const selection = createSelection({ clipboard: clipboardMode });
@@ -329,6 +339,9 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     cancelled: () => lifecycleRef?.shuttingDown ?? false,
     elicitation: cards.elicitation,
     indexing,
+    paseoCard: paseoCard.ask,
+    workspacePicker: workspacePicker.ask,
+    providerPicker: requiredChoice.ask,
     pace,
     // On Windows a harness run through npm's `.cmd` shim retitles the tab (windows-support D5).
     onHarnessInitialized: () => {
@@ -340,6 +353,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     // the tab `claude` as its process starts): the title is set again at those moments too.
     onHarnessActivity: (activity) => terminalSignals.harnessActivity(activity),
   });
+  // A reset of Paseo's timeline reloads the session in use (tui-paseo "Reload on a timeline reset").
+  watchTimelineReset({ store, switcher, notify: notice, logger: options.logger });
   const controller = () => switcher.current()?.controller ?? null;
   /** The notice while the harness is starting: `auggie is still starting`. */
   const stillStarting = (): string => `${splashLaunch(switcher.current()?.launch ?? launch).harness} is still starting`;
@@ -351,6 +366,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     listPage: switcher.listPage,
     records: switcher.records,
     generation: switcher.generation,
+    paseo: switcher.paseo,
     choose: switcher.choose,
     current: switcher.current,
     starting: switcher.starting,
@@ -379,11 +395,18 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     }
     if (changed.includes("markdown") || changed.includes("tool_output") || changed.includes("cards")) setRenderSettings(renderSettings(next));
   };
-  const overlays = [sessionList.overlay, palette.overlay, selection.overlay, find.overlay, links.overlay, hover.overlay];
+  // Over the session list, the "Paseo is not running" card a "New session with <entry>" row asked.
+  const paseoOverList = () => (
+    <Show when={store.ui.overlay === SESSION_LIST_OVERLAY}>
+      <PaseoCardOverList host={paseoCard} />
+    </Show>
+  );
+  const overlays = [sessionList.overlay, paseoOverList, workspacePicker.overlay, palette.overlay, selection.overlay, find.overlay, links.overlay, hover.overlay];
   const overlay = () => <>{overlays.map((o) => o())}</>;
 
   const actions: AppActions = {
-    prompt: (text, links) => controller()?.prompt(text, links) ?? null,
+    // Nothing is sent while a switch or a move is under way: it would reach the session being left.
+    prompt: (text, links) => (switcher.switching() ? { accepted: false, reason: "switching" } : (controller()?.prompt(text, links) ?? null)),
     cancel: () => {
       cards.cancel();
       controller()?.cancel();
@@ -412,6 +435,14 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       await using.setModel(modelId);
     },
     addDirectory: (path, confirm) => switcher.addDirectory(path, confirm),
+    // "Move this session to Paseo" (phase-2c design D10): never while one of the cards waits for an answer.
+    moveToPaseo: async () => {
+      if (cards.elicitation.current() !== null || indexing.current() !== null || paseoCard.current() !== null) {
+        notice(MOVE_REFUSED_CARD);
+        return;
+      }
+      await switcher.moveToPaseo(paseoCard.confirmMove);
+    },
   };
   const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts };
 

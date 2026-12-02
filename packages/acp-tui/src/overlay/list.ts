@@ -402,7 +402,9 @@ function itemRow(item: ListItem, inner: number, selected: boolean, marks: boolea
     const sel = selected ? { selected: true } : {};
     const out: OverlaySegment[] = [];
     if (marks) out.push({ text: item.current ? `${CURRENT_MARK} ` : "  ", token: "accent", ...sel });
-    const title = truncateEnd(item.title, valueAt);
+    // A row with no value (a select's "nothing chosen" entry) has nothing in the value column, so
+    // its title takes the whole row; with a value, the title is cut at the column.
+    const title = truncateEnd(item.title, item.value ? valueAt : Math.max(1, inner - (marks ? 2 : 0)));
     out.push({ text: title, token: "text", ...sel });
     const room = inner - (marks ? 2 : 0) - valueAt - 2;
     if (item.value && room >= 4) {

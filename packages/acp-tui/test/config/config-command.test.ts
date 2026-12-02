@@ -99,6 +99,8 @@ describe("Commented default configuration (tasks 9.2 and 12.7)", async () => {
       if (section === "additional_directories") expect(text).not.toMatch(/^ {2}"additional_directories": /m);
       // Not set by default (install-harness-choice D7): a commented example line.
       else if (section === "default_agent_server") expect(text).toMatch(/^ {2}\/\/ "default_agent_server": "claude",$/m);
+      // Shown commented out: only a harness with paseo_provider uses it (phase-2c, tui-config).
+      else if (section === "paseo") expect(text).toMatch(/^ {2}\/\/ "paseo": \{ "command": /m);
       else expect(text).toMatch(new RegExp(`^  "${section}": `, "m"));
       const list = valueListOf(SECTIONS[section]);
       if (list) expect(comments).toContain(`${list.heading}:`);
@@ -200,7 +202,7 @@ describe("Commented default configuration (tasks 9.2 and 12.7)", async () => {
     const parsed = parseConfigText(text, "/x/config.jsonc", { knownAgents: ["auggie", "claude"] });
     // The one problem: the auggie suggestion's placeholder directory, which is left out with a warning.
     expect(parsed.problems.map((p) => [p.path, p.severity, p.message])).toEqual([["agent_servers.auggie.additional_directories.0", "warning", "is not a directory and is left out"]]);
-    expect(Object.keys(parsed.sections.agent_servers as object)).toEqual(AGENT_EXAMPLES.map((e) => e.name));
+    expect(Object.keys(parsed.sections.agent_servers as object)).toEqual([...AGENT_EXAMPLES.map((e) => e.name), "claude-paseo"]);
     expect((parsed.sections.keys as { global: unknown }).global).toEqual({ "ctrl+d": null, "ctrl+q": "detach" });
     expect((parsed.sections.theme as { tokens: unknown }).tokens).toEqual({ accent: 4, warning: { color: 3, bold: true } });
   });

@@ -28,7 +28,8 @@ import { commandDisplayName, shortHarnessName } from "../agent/harness-name.ts";
 import { recordedProfile, type HarnessProfileId } from "../agent/harness-profiles.ts";
 import type { Platform } from "../platform/paths.ts";
 import { shortenHome, truncateMiddle } from "../layout/segments.ts";
-import { AD_HOC_AGENT, oneLine, type RecordedHarness, type SessionRecord } from "../session/session-index.ts";
+import { isLocalTarget, paseoName, type CurrentPaseo } from "../session/workspace.ts";
+import { AD_HOC_AGENT, oneLine, type RecordedDaemon, type RecordedHarness, type SessionRecord, type SessionTransport } from "../session/session-index.ts";
 import type { ListItem } from "./list.ts";
 
 /** The agent in use: its name, or `ad hoc` with its command. */
@@ -61,12 +62,38 @@ export interface SessionEntry {
   readonly current: boolean;
   /** The harness the index records as having recorded it (absent: an older entry, or one only the harness lists). */
   readonly harness?: RecordedHarness;
+  /** How the session is reopened: the index's transport (`direct` for a record without one); absent
+   *  for a session only the harness in use lists, which opens as that harness runs. */
+  readonly transport?: SessionTransport;
+  /** A Paseo session's workspace name (the harness's list, else the index), else the name (or root)
+ *  of the project the index records while its new workspace has none; absent without either. */
+  readonly workspace?: string;
+  /** The Paseo daemon the index records it ran on. */
+  readonly daemon?: RecordedDaemon;
+}
+
+/** A listed session's workspace name from its `_meta.paseo.workspace`, sanitised, or null. */
+export function listedWorkspaceName(info: SessionInfo): string | null {
+  const meta = (info as { _meta?: unknown })._meta;
+  const paseo = typeof meta === "object" && meta !== null ? (meta as Record<string, unknown>)["paseo"] : undefined;
+  const workspace = typeof paseo === "object" && paseo !== null ? (paseo as Record<string, unknown>)["workspace"] : undefined;
+  const name = typeof workspace === "object" && workspace !== null ? (workspace as Record<string, unknown>)["name"] : undefined;
+  return typeof name === "string" ? oneLine(name) || null : null;
 }
 
 export type SessionListEntry = NewSessionEntry | SessionEntry;
 
 /** The directory of the session in use, or every directory (`toggleScope`, Tab). */
 export type SessionScope = "directory" | "all";
+
+/** What a record names its session's place by: the workspace's name, else (a new workspace the
+ *  daemon has not named yet) the project's name, else its root; null without either. */
+export function recordedPlace(record: Pick<SessionRecord, "workspace" | "project">): string | null {
+  return record.workspace?.name || record.project?.name || record.project?.root || null;
+}
+
+/** After a remote session's workspace or host path in the directory column. */
+export const REMOTE_MARK = " (remote)";
 
 /** A directory is cut in the middle to this many columns in a row. */
 export const DIRECTORY_COLUMNS = 28;
@@ -91,6 +118,7 @@ export function isCurrentAgent(record: Pick<SessionRecord, "agent" | "command">,
  * sessions (an agent that ignores the `cwd` filter hands over no other directory's). With `only`
  * (a harness named on the command line), only that harness's sessions: the index's records of other
  * harnesses are left out (`listed` is the current harness's, which is `only` when it is given).
+ * A session the index records as moved to Paseo (`movedTo`) is left out, listed or recorded.
  */
 export function mergeSessions(
   listed: readonly SessionInfo[],
@@ -98,19 +126,29 @@ export function mergeSessions(
   current: CurrentAgent,
   directory: string | null = null,
   only: string | null = null,
+  /** The harness in use as a Paseo bridge: a remote one's rows ignore the directory scope. */
+  currentPaseo: CurrentPaseo | null = null,
 ): SessionEntry[] {
+  // A remote harness's sessions have host directories, which no local directory matches: shown in
+  // every scope (Marcus, 30 November 2026).
+  const currentRemote = currentPaseo?.remote === true;
   const rows = new Map<string, SessionEntry>();
   const key = (agent: string, command: readonly string[] | null, sessionId: string) =>
     JSON.stringify([agent, agent === AD_HOC_AGENT ? (command ?? []) : null, sessionId]);
+  // A direct session moved to Paseo is never offered (spec tui-paseo "Moves recorded and undone on
+  // failure"): its Paseo session is, and a direct run of the old one would fork it.
+  const moved = new Set(records.filter((r) => r.movedTo !== undefined).map((r) => key(r.agent, r.command ?? null, r.sessionId)));
   for (const info of listed) {
     if (typeof info.sessionId !== "string" || typeof info.cwd !== "string") continue;
     const cwd = oneLine(info.cwd);
-    if (directory !== null && cwd !== directory) continue;
+    if (directory !== null && cwd !== directory && !currentRemote) continue;
     const sessionId = oneLine(info.sessionId);
     if (sessionId === "") continue;
     const k = key(current.name, current.command, sessionId);
-    if (rows.has(k)) continue;
+    if (rows.has(k) || moved.has(k)) continue;
+    const workspace = listedWorkspaceName(info);
     rows.set(k, {
+      ...(workspace !== null ? { workspace } : {}),
       kind: "session",
       sessionId,
       agent: current.name,
@@ -122,10 +160,12 @@ export function mergeSessions(
     });
   }
   for (const record of records) {
-    if (directory !== null && record.directory !== directory) continue;
     if (only !== null && record.agent !== only) continue;
     const mine = isCurrentAgent(record, current);
+    const remote = mine ? currentRemote : record.daemon?.target ? !isLocalTarget(record.daemon.target) : false;
+    if (directory !== null && record.directory !== directory && !remote) continue;
     const k = key(record.agent, record.command ?? null, record.sessionId);
+    if (moved.has(k)) continue;
     const listedRow = rows.get(k);
     if (listedRow) {
       // The index's title wins (it records the titles the agent reports live, and a harness may
@@ -135,6 +175,9 @@ export function mergeSessions(
         ...listedRow,
         title: record.title ?? listedRow.title,
         ...(record.harness ? { harness: record.harness } : {}),
+        ...(record.transport ? { transport: record.transport } : {}),
+        ...(listedRow.workspace ?? recordedPlace(record) ? { workspace: (listedRow.workspace ?? recordedPlace(record))! } : {}),
+        ...(record.daemon ? { daemon: record.daemon } : {}),
         updatedAt: instant(record.updatedAt) > instant(listedRow.updatedAt) ? record.updatedAt : listedRow.updatedAt,
       });
       continue;
@@ -149,6 +192,9 @@ export function mergeSessions(
       updatedAt: record.updatedAt,
       current: mine,
       ...(record.harness ? { harness: record.harness } : {}),
+      transport: record.transport ?? "direct",
+      ...(recordedPlace(record) ? { workspace: recordedPlace(record)! } : {}),
+      ...(record.daemon ? { daemon: record.daemon } : {}),
     });
   }
   // Newest first; a stable order for equal times.
@@ -219,7 +265,16 @@ export function detailDropOrder(scope: SessionScope): readonly number[] {
  *  as details, one per column (empty when unknown, so the columns stay in place). */
 export function sessionListItem(
   entry: SessionListEntry,
-  context: { readonly now: number; readonly home: string | null; readonly platform?: Platform; readonly generation?: HarnessProfileId | null },
+  context: {
+    readonly now: number;
+    readonly home: string | null;
+    readonly platform?: Platform;
+    readonly generation?: HarnessProfileId | null;
+    /** The harness in use as a Paseo bridge: its rows name it `Paseo (<host>, <entry>)` in the
+     *  harness column, and on a remote target show their workspace (spec tui-paseo "Workspace shown
+     *  for remote sessions"). */
+    readonly paseo?: CurrentPaseo | null;
+  },
 ): ListItem {
   if (entry.kind === "new") {
     const agent = agentName(entry.agent);
@@ -228,16 +283,30 @@ export function sessionListItem(
   // An ad hoc row names its harness by a short name from the recorded command, not `ad hoc`.
   const agent = entry.agent === AD_HOC_AGENT && entry.command && entry.command.length > 0 ? oneLine(shortHarnessName(entry.command, context.platform)) : agentName(entry.agent);
   const directory = shortenHome(entry.directory, context.home);
+  const paseo = rowPaseo(entry, context.paseo ?? null);
+  // A remote session's directory column: its workspace's name, else its host path, marked
+  // `(remote)` (the details are drawn in `muted`).
+  const where = paseo?.remote === true ? `${truncateMiddle(entry.workspace ?? oneLine(entry.directory), DIRECTORY_COLUMNS - REMOTE_MARK.length)}${REMOTE_MARK}` : truncateMiddle(directory, DIRECTORY_COLUMNS);
   return {
     id: `session:${JSON.stringify([entry.agent, entry.command, entry.sessionId])}`,
     group: null,
     title: entry.title ?? entry.sessionId,
-    details: [agent, activityTime(entry.updatedAt, context.now), truncateMiddle(directory, DIRECTORY_COLUMNS)],
+    details: [paseo?.name ?? agent, activityTime(entry.updatedAt, context.now), where],
     // Drawn muted, and still chosen (to show why it cannot be opened), once the harness is known.
     ...(otherGeneration(entry, context.generation ?? null) ? { dim: true } : {}),
     // The filter matches the title, the agent or the directory (spec tui-sessions "Filter").
-    search: [agent, entry.directory, directory].join(" "),
+    search: [agent, paseo?.name ?? "", entry.directory, directory, entry.workspace ?? ""].join(" "),
   };
+}
+
+/** The Paseo a row's session ran on: the bridge in use for its own rows, else the daemon the index
+ *  records (a loopback or home target is local); null for a direct session. */
+export function rowPaseo(entry: SessionEntry, current: CurrentPaseo | null): CurrentPaseo | null {
+  if (entry.current && current !== null) return current;
+  const target = entry.daemon?.target;
+  if (!target) return null;
+  const remote = !isLocalTarget(target);
+  return { name: paseoName(target, remote, entry.agent), remote };
 }
 
 /** Whether a session was recorded by another generation of the harness than the one in use

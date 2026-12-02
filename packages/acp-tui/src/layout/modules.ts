@@ -103,10 +103,11 @@ export function formatElapsed(ms: number): string {
 }
 
 /** What `turn-state` shows while a two-press state is armed; the key comes from the key map. */
-export function armedText(armed: ArmedState): string {
+export function armedText(armed: ArmedState, viaPaseo = false): string {
   switch (armed.kind) {
     case "detach":
-      return `${armed.key} again to detach and stop the turn`;
+      // Through Paseo's extensions the agent keeps running when acp-tui detaches (tui-paseo "Detach hint through Paseo").
+      return viaPaseo ? `${armed.key} again to detach; the turn goes on in Paseo` : `${armed.key} again to detach and stop the turn`;
     case "interrupt":
       return `${armed.key} again to interrupt`;
   }
@@ -206,6 +207,12 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
     fields: ["cwd", "path", "basename"],
     defaults: defaults("{cwd}", 30, "muted", { maxWidth: 40 }),
     render: (view, s) => {
+      // A remote Paseo session: the workspace, as the splash shows it, never the launch directory
+      // (spec tui-paseo "Workspace shown for remote sessions"); `basename` is the workspace's name.
+      if (view.workspace && view.workspace.length > 0) {
+        const where = truncateMiddle(view.workspaceText ?? view.workspace.join(" · "), s.maxWidth ?? 40);
+        return fromTemplate(s, { cwd: where, path: where, basename: truncateMiddle(view.workspace[0]!, s.maxWidth ?? 40) });
+      }
       const path = view.cwd === null ? null : truncateMiddle(shortenHome(view.cwd, view.home, view.platform), s.maxWidth ?? 40);
       const base = view.cwd === null ? null : baseName(view.cwd, view.platform);
       return fromTemplate(s, { cwd: path, path, basename: base === null ? null : truncateMiddle(base, s.maxWidth ?? 40) });
@@ -231,8 +238,13 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
     fields: ["state"],
     defaults: defaults("{state}", 90, "muted"),
     render: (view, s) =>
-      fromTemplate(s, { state: { text: view.connection, token: view.connection === "disconnected" ? "danger" : undefined } }),
-    neverDrop: (view) => view.connection === "disconnected",
+      fromTemplate(s, {
+        state: {
+          text: view.connection,
+          token: view.connection === "disconnected" || view.connection === "disconnected from Paseo" ? "danger" : view.connection === "reconnecting to Paseo" ? "warning" : undefined,
+        },
+      }),
+    neverDrop: (view) => view.connection === "disconnected" || view.connection === "disconnected from Paseo",
   },
   "turn-state": {
     // `state` is what the row needs to say: the armed two-press state, else `idle` or
@@ -243,10 +255,13 @@ export const MODULES: Record<ModuleId, ModuleDef> = {
     fields: ["state", "elapsed"],
     defaults: defaults("{state}", 100, "status.fg"),
     render: (view, s) => {
+      // While the harness starts or the session opens the connection says `starting` or `opening`
+      // at the right; `idle` beside it would contradict it (the start-up cards leave the two side by side).
+      if ((view.connection === "starting" || view.connection === "opening") && !view.opening && view.ui.armed === null) return null;
       const elapsed = view.turnStartedAt === null ? null : formatElapsed(view.now - view.turnStartedAt);
       const armed = view.ui.armed;
       const state = armed
-        ? { text: armedText(armed), token: "warning" as const }
+        ? { text: armedText(armed, view.paseoLink !== null), token: "warning" as const }
         : view.opening
           ? { text: view.opening === "load" ? `loading ${view.loaded ?? 0}` : "opening", token: "tool.running" as const }
           : { text: view.turnState, token: TURN_TOKENS[view.turnState] };

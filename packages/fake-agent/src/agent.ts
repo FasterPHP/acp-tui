@@ -31,7 +31,7 @@ import { existsSync } from "node:fs";
 import type { AuthRequiredMode } from "./cli.ts";
 import type { ScenarioLogger } from "./logger.ts";
 import { redactPromptParams } from "./redact.ts";
-import { createScenarioContext, type Scenario } from "./scenario.ts";
+import { createScenarioContext, type Scenario, type ScenarioHost } from "./scenario.ts";
 import { IndexingPolicy, type IndexingOptions } from "./indexing.ts";
 import { SessionStore, type StoredSession } from "./sessions.ts";
 
@@ -156,9 +156,9 @@ export function createFakeAgent(
   };
   const { store } = sessions;
   const harness = scenario.harness;
-  const canLoad = sessions.load || (harness?.sessions === true && harness.resumeOnly !== true);
-  const canResume = sessions.resume || harness?.sessions === true;
-  const canList = sessions.list || harness?.sessions === true;
+  const canLoad = sessions.load || (harness?.sessions === true && harness.resumeOnly !== true) || harness?.sessionMethods === true;
+  const canResume = sessions.resume || harness?.sessions === true || harness?.sessionMethods === true;
+  const canList = sessions.list || harness?.sessions === true || harness?.sessionMethods === true;
   const indexing = harness?.indexing ? new IndexingPolicy(options.indexing) : undefined;
   /** A harness's sessions that are open in this process (new, loaded or resumed, and not closed). */
   const live = new Set<string>();
@@ -227,6 +227,8 @@ export function createFakeAgent(
 
   /** What an unknown session answers: `claude-agent-acp`'s Resource not found, or a harness's `-32603` with the reason in `data.details`. */
   function sessionNotFound(sessionId: string): RequestError {
+    const custom = scenario.sessionNotFound?.(sessionId);
+    if (custom) return custom;
     return harness?.sessions
       ? new RequestError(-32603, "Internal error", { details: `Session ${sessionId} not found` })
       : new RequestError(RESOURCE_NOT_FOUND, "Resource not found", { sessionId });
@@ -256,14 +258,15 @@ export function createFakeAgent(
   }
 
   /** What `session/new` returns besides the ID (config options, modes), for a session being opened. */
-  function openedResponse(request: LoadSessionRequest | ResumeSessionRequest): LoadSessionResponse {
+  function openedResponse(request: LoadSessionRequest | ResumeSessionRequest, how: "load" | "resume"): LoadSessionResponse {
     const { sessionId, cwd } = request;
-    const overrides = scenario.newSession?.({ cwd, mcpServers: request.mcpServers ?? [] }, sessionId) ?? {};
+    const overrides = scenario.newSession?.({ cwd, mcpServers: request.mcpServers ?? [] }, sessionId, how) ?? {};
     return {
       ...(overrides.configOptions === undefined ? {} : { configOptions: overrides.configOptions }),
       ...(overrides.modes === undefined ? {} : { modes: overrides.modes }),
       // `models` is the older unstable state, which the SDK's types no longer carry.
       ...("models" in overrides ? { models: (overrides as { models?: unknown }).models } : {}),
+      ...("_meta" in overrides ? { _meta: overrides._meta } : {}),
     } as LoadSessionResponse;
   }
 
@@ -290,8 +293,58 @@ export function createFakeAgent(
     return count;
   }
 
+  /** Tells the scenario a session is open, once the response that opened it has gone out. */
+  function announceOpened(sessionId: string, how: "new" | "load" | "resume"): void {
+    if (!scenario.opened) return;
+    setTimeout(() => {
+      try {
+        scenario.opened?.(sessionId, how);
+      } catch (error) {
+        logger.record("session/opened/error", { sessionId, message: String(error) });
+      }
+    }, 0);
+  }
+
   function turnCount(session: StoredSession): number {
     return session.generated?.turnCount ?? session.turns.length;
+  }
+
+  if (scenario.attach) {
+    const host: ScenarioHost = {
+      delayScale,
+      send: (sessionId, update) => sendUpdate(sessionId, update),
+      notify: (method, params) => conn.extNotification(method, params),
+      async requestPermission(sessionId, request, permissionOptions) {
+        try {
+          const response = permissionOptions?.signal
+            ? await createScenarioContext(conn, sessionId, delayScale, new AbortController().signal, items).requestPermission(request, permissionOptions)
+            : await conn.requestPermission({ sessionId, ...request });
+          logger.record("session/request_permission/response", response);
+          return response;
+        } catch (error) {
+          const code = (error as { code?: unknown }).code;
+          logger.record("session/request_permission/error", {
+            code: typeof code === "number" ? code : null,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          throw error;
+        }
+      },
+      log: (method, params) => logger.record(method, params),
+      session: (sessionId) => store.get(sessionId),
+      addSession(session) {
+        store.add(session);
+        store.save();
+      },
+      recordTurn(sessionId, updates) {
+        const stored = store.get(sessionId);
+        if (!stored || updates.length === 0) return;
+        stored.turns.push([...updates]);
+        stored.updatedAt = new Date().toISOString();
+        store.save();
+      },
+    };
+    scenario.attach(host);
   }
 
   return {
@@ -332,6 +385,7 @@ export function createFakeAgent(
 
     async newSession(request: NewSessionRequest): Promise<NewSessionResponse> {
       logger.record("session/new", request);
+      scenario.guard?.("session/new");
       if (authRequired !== undefined && authRequired !== "prompt") {
         throw new RequestError(AUTH_REQUIRED, authRequired === "bare" ? "Authentication required" : AUGGIE_LOGIN_MESSAGE);
       }
@@ -388,6 +442,7 @@ export function createFakeAgent(
           }),
         );
       }
+      announceOpened(sessionId, "new");
       return { sessionId, ...overrides };
     },
 
@@ -396,6 +451,7 @@ export function createFakeAgent(
       if (!canLoad) {
         throw RequestError.methodNotFound("session/load");
       }
+      scenario.guard?.("session/load", request.sessionId);
       const session = openable(request.sessionId);
       await holdSession(session.sessionId);
       const updates = await replay(session);
@@ -405,7 +461,8 @@ export function createFakeAgent(
       if (indexing) {
         startedSends.set(session.sessionId, announceIndexing(session.sessionId, request.cwd));
       }
-      return openedResponse(request);
+      announceOpened(session.sessionId, "load");
+      return openedResponse(request, "load");
     },
 
     async resumeSession(request: ResumeSessionRequest): Promise<ResumeSessionResponse> {
@@ -413,12 +470,14 @@ export function createFakeAgent(
       if (!canResume) {
         throw RequestError.methodNotFound("session/resume");
       }
+      scenario.guard?.("session/resume");
       const session = openable(request.sessionId);
       await holdSession(session.sessionId);
       live.add(session.sessionId);
       scenario.sessionLoaded?.(session.sessionId, turnCount(session));
       logger.record("session/resume/response", { sessionId: session.sessionId });
-      return openedResponse(request);
+      announceOpened(session.sessionId, "resume");
+      return openedResponse(request, "resume");
     },
 
     async listSessions(request: ListSessionsRequest): Promise<ListSessionsResponse> {
@@ -426,13 +485,15 @@ export function createFakeAgent(
       if (!canList) {
         throw RequestError.methodNotFound("session/list");
       }
+      scenario.guard?.("session/list");
       if (sessions.listDelayMs !== undefined && sessions.listDelayMs > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, sessions.listDelayMs));
       }
       if (sessions.listGate !== undefined) {
         while (!existsSync(sessions.listGate)) await new Promise<void>((resolve) => setTimeout(resolve, 20));
       }
-      return store.list(request.cwd, request.cursor, sessions.pageSize);
+      const filter = scenario.listFilter;
+      return store.list(request.cwd, request.cursor, sessions.pageSize, filter ? (session) => filter.call(scenario, request, session) : undefined);
     },
 
     async setSessionConfigOption(
@@ -465,6 +526,10 @@ export function createFakeAgent(
      */
     async extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
       if (method !== "session/set_model") {
+        const handled = await scenario.extMethod?.(method, params);
+        if (handled !== undefined) {
+          return handled;
+        }
         throw methodNotFound(method);
       }
       logger.record("session/set_model", params);
@@ -592,6 +657,7 @@ export function createFakeAgent(
     async cancel(request: CancelNotification): Promise<void> {
       logger.record("session/cancel", request);
       turns.get(request.sessionId)?.controller.abort();
+      scenario.cancelled?.(request.sessionId);
     },
 
     async authenticate() {

@@ -66,6 +66,7 @@ export const PALETTE_COMMANDS: { readonly [C in KeyContext]?: readonly string[] 
     "keyHelp",
     "configProblems",
     "addDirectory",
+    "moveToPaseo",
     "detach",
   ],
   conversation: [
@@ -213,6 +214,9 @@ export function unavailable(name: string, facts: PaletteFacts): boolean {
   switch (name) {
     case "global.interrupt":
       return facts.idle;
+    // A session is moved only between turns.
+    case "global.moveToPaseo":
+      return !facts.idle;
     case "selection.clear":
       return !facts.selection;
     case "selection.copy":
@@ -424,6 +428,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "find", command: "global.find", context: "global" },
   { name: "export", command: "conversation.export", context: "conversation" },
   { name: "add-dir", command: "global.addDirectory", context: "global" },
+  { name: "move-to-paseo", command: "global.moveToPaseo", context: "global" },
   { name: "help", command: "global.keyHelp", context: "global" },
   { name: "exit", command: "global.detach", context: "global" },
 ];

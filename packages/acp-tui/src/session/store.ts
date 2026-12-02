@@ -17,6 +17,7 @@ import { createSession, type Item, type Session } from "acp-model";
 import type { ModelListSettings } from "../layout/provider-groups.ts";
 import { deriveSessionView, FOLLOWING, type ArmedState, type Focus, type ScrollPosition, type SessionView } from "../layout/view.ts";
 import { userHome } from "../platform/paths.ts";
+import { LIVE_CHROME_GLYPHS } from "../conversation/live-glyphs.ts";
 import type { MousePolicy } from "../renderer/options.ts";
 import type { TokenName } from "../theme/index.ts";
 import { createConversationViewModel, type ConversationViewModel } from "../conversation/view-model.ts";
@@ -24,6 +25,8 @@ import { createConversationViewModel, type ConversationViewModel } from "../conv
 /** What the store needs from a session source; `SessionController` satisfies it. */
 /** The `ui.overlay` name of the session list (the palette's is `palette`). */
 export const SESSION_LIST_OVERLAY = "sessions";
+/** The `ui.overlay` name of the workspace picker (src/overlay/WorkspacePicker.tsx). */
+export const WORKSPACE_PICKER_OVERLAY = "workspaces";
 
 export interface SessionSource {
   getSession(): Session;
@@ -55,6 +58,8 @@ export interface SessionState {
   readonly items: Readonly<Record<string, Item>>;
   /** Id of the open permission record (`permission:<toolCallId>`), or null. */
   readonly openPermissionId: string | null;
+  /** The turn a different Paseo client started, while it runs (`_paseo/turn`); null otherwise. */
+  readonly foreignTurn: Session["foreignTurn"];
 }
 
 export interface Notice {
@@ -217,6 +222,7 @@ function metadataOf(session: Session) {
     plan: session.plan,
     turn: session.turn,
     openPermissionId: openPermissionId(session),
+    foreignTurn: session.foreignTurn,
   };
 }
 
@@ -235,7 +241,9 @@ function sameViewInputs(a: Session, b: Session): boolean {
     a.configOptions === b.configOptions &&
     a.modes === b.modes &&
     a.models === b.models &&
-    a.usage === b.usage
+    a.usage === b.usage &&
+    // Paseo's link state and runtime (the `connection` module, the detach hint).
+    a.paseo === b.paseo
   );
 }
 
@@ -328,6 +336,7 @@ export function createSessionStore(options: SessionStoreOptions = {}): SessionSt
         models: options.models?.(),
         density: ui.density,
         densitySetting: ui.densitySetting,
+        workspaceSeparator: LIVE_CHROME_GLYPHS.splash.separator,
         ui: {
           focus: ui.focus,
           promptEmpty: ui.promptEmpty,

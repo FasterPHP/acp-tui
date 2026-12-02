@@ -18,12 +18,15 @@ import type {
   SessionConfigSelectOption,
   SessionModeState,
   SessionUpdate,
+  StopReason,
   ToolCallContent,
   ToolCallLocation,
   ToolCallStatus,
   ToolKind,
 } from "@agentclientprotocol/sdk";
 import { contentBlockText } from "./content.ts";
+import { parsePaseoAgentMeta, parsePaseoNotification, parsePaseoSessionMeta } from "./paseo.ts";
+import type { PaseoNotification } from "./paseo.ts";
 import { sanitise } from "./sanitiser.ts";
 import type {
   AgentCommand,
@@ -34,6 +37,8 @@ import type {
   MarkerItem,
   ModelDebugInfo,
   ModelEvent,
+  PaseoState,
+  PermissionOutcome,
   PermissionRecordItem,
   Session,
   TextItemKind,
@@ -43,9 +48,11 @@ import type {
 
 // -- Small helpers -----------------------------------------------------------------------------
 
+/** `self` only while a prompt of this client is unanswered: a foreign turn's items, and anything
+ *  that arrives around a request opened outside any turn, are `other`. */
 function originFor(session: Session): ItemOrigin {
   if (session.replaying) return "replay";
-  return session.turn === null ? "other" : "self";
+  return session.turn?.promptOpen === true ? "self" : "other";
 }
 
 function appendItem(session: Session, item: Item): Session {
@@ -525,14 +532,32 @@ function handlePermissionOpened(
     title,
     options: request.options.map(sanitiseOption),
     outcome: { type: "pending" },
+    ...paseoPermissionIdOf(request),
   };
   next = appendItem(next, item);
 
-  const turn = next.turn ?? emptyTurn(at);
+  const turn = next.turn ?? emptyTurn(at, false);
   const ids = turn.openPermissionToolCallIds.includes(toolCallId)
     ? turn.openPermissionToolCallIds
     : [...turn.openPermissionToolCallIds, toolCallId];
-  return withOpenRequests(next, { ...turn, openPermissionToolCallIds: ids, openPermissionToolCallId: ids[0] ?? null });
+  return settle(next, { ...turn, openPermissionToolCallIds: ids, openPermissionToolCallId: ids[0] ?? null });
+}
+
+/** `_meta.paseo.permissionId` of a request, kept verbatim, as a record field. */
+function paseoPermissionIdOf(request: RequestPermissionRequest): { paseoPermissionId?: string } {
+  const paseo = (request._meta as { paseo?: { permissionId?: unknown } } | null | undefined)?.paseo;
+  const permissionId = isRecord(paseo) ? paseo.permissionId : undefined;
+  return typeof permissionId === "string" && permissionId !== "" ? { paseoPermissionId: permissionId } : {};
+}
+
+/** The record's outcome on a close: a withdrawal after `_paseo/permission_resolved` named the
+ *  request is an answer elsewhere, and this client's own answer after such a note lost the race. */
+function closingOutcome(item: PermissionRecordItem, outcome: PermissionOutcome): Partial<PermissionRecordItem> {
+  const noted = item.resolvedElsewhere;
+  if (noted === undefined) return { outcome };
+  if (outcome.type === "withdrawn") return { outcome: { type: "answered_elsewhere", optionId: noted.optionId } };
+  if (outcome.type === "answered" && noted.optionId !== outcome.optionId) return { outcome, correction: { optionId: noted.optionId } };
+  return { outcome };
 }
 
 function closePermission(
@@ -542,42 +567,51 @@ function closePermission(
 ): Session {
   const next = updateItem(session, `permission:${toolCallId}`, (item) => {
     if (item.kind !== "permission_record") return item;
-    return { ...item, status: "final", outcome };
+    return { ...item, status: "final", ...closingOutcome(item, outcome) };
   });
 
   const turn = next.turn;
   if (!turn || !turn.openPermissionToolCallIds.includes(toolCallId)) return next;
   const ids = turn.openPermissionToolCallIds.filter((id) => id !== toolCallId);
-  return withOpenRequests(next, { ...turn, openPermissionToolCallIds: ids, openPermissionToolCallId: ids[0] ?? null });
+  return settle(next, { ...turn, openPermissionToolCallIds: ids, openPermissionToolCallId: ids[0] ?? null });
 }
 
 // -- Elicitation requests (they add no item; only the turn state follows them) --------------------
 
 function openElicitation(session: Session, elicitationId: string, at: number): Session {
-  const turn = session.turn ?? emptyTurn(at);
+  const turn = session.turn ?? emptyTurn(at, false);
   if (turn.openElicitationIds.includes(elicitationId)) return session;
-  return withOpenRequests(session, { ...turn, openElicitationIds: [...turn.openElicitationIds, elicitationId] });
+  return settle(session, { ...turn, openElicitationIds: [...turn.openElicitationIds, elicitationId] });
 }
 
 function closeElicitation(session: Session, elicitationId: string): Session {
   const turn = session.turn;
   if (!turn || !turn.openElicitationIds.includes(elicitationId)) return session;
-  return withOpenRequests(session, {
+  return settle(session, {
     ...turn,
     openElicitationIds: turn.openElicitationIds.filter((id) => id !== elicitationId),
   });
 }
 
-/** Stores the turn and derives the state from it: `requires_action` while any permission or
- *  elicitation request is open, `running` once none is. */
-function withOpenRequests(session: Session, turn: NonNullable<Session["turn"]>): Session {
-  const open = turn.openPermissionToolCallIds.length > 0 || turn.openElicitationIds.length > 0;
-  return { ...session, state: open ? "requires_action" : "running", turn };
+/** Stores the turn and derives the state (spec "Turn state follows ACP v2 semantics"):
+ *  `requires_action` while any permission or elicitation request is open; otherwise `running` only
+ *  while a prompt of this client is unanswered or a foreign turn is known to be running; otherwise
+ *  `idle`, and the bookkeeping of a request opened outside any turn is dropped. */
+function settle(session: Session, turn: Session["turn"]): Session {
+  if (turn !== null && (turn.openPermissionToolCallIds.length > 0 || turn.openElicitationIds.length > 0)) {
+    return { ...session, state: "requires_action", turn };
+  }
+  if (turn?.promptOpen === true) return { ...session, state: "running", turn };
+  if (session.foreignTurn !== null) {
+    return { ...session, state: "running", turn: turn ?? emptyTurn(session.foreignTurn.startedAt, false) };
+  }
+  return { ...session, state: "idle", turn: null };
 }
 
-function emptyTurn(startedAt: number): NonNullable<Session["turn"]> {
+function emptyTurn(startedAt: number, promptOpen: boolean): NonNullable<Session["turn"]> {
   return {
     startedAt,
+    promptOpen,
     openPermissionToolCallIds: [],
     openPermissionToolCallId: null,
     openElicitationIds: [],
@@ -630,7 +664,9 @@ function endTurn(
     next = { ...appendItem(next, item), nextMarkerSeq: next.nextMarkerSeq + 1 };
   }
 
-  return { ...next, state: "idle", turn: null };
+  // The prompt's open requests end with it; a foreign turn still known to be running keeps the
+  // session running (with its own bookkeeping from its start).
+  return settle(next, null);
 }
 
 function appendNoticeOrError(session: Session, markerKind: "error" | "notice", text: string): Session {
@@ -643,6 +679,134 @@ function appendNoticeOrError(session: Session, markerKind: "error" | "notice", t
     text: sanitise(text),
   };
   return { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
+}
+
+// -- Paseo extensions (design D1, D5, D7 of phase-2c) -------------------------------------------
+
+/** `session.paseo` from `initialize`'s `agentCapabilities._meta` and the session response's
+ *  `_meta`; null when `initialize` carried no `_meta.paseo`. */
+function paseoStateFrom(agentCapabilitiesMeta: unknown, responseMeta: unknown): PaseoState | null {
+  const agent = parsePaseoAgentMeta(agentCapabilitiesMeta);
+  if (agent === null) return null;
+  return { agent, session: parsePaseoSessionMeta(responseMeta, agent.extensions), connection: null, reset: null };
+}
+
+/** `next` with the latest `_paseo/connection` of `previous` kept (a load or resume opens a session
+ *  on the same link). */
+function withConnection(next: PaseoState | null, previous: PaseoState | null): PaseoState | null {
+  if (next === null || previous === null || previous.connection === null) return next;
+  return { ...next, connection: previous.connection };
+}
+
+/** The response that opened the session replaces the session metadata it carries; one without
+ *  `_meta.paseo` keeps what is known (nothing after `session_opening`, which starts afresh). */
+function withOpenedPaseoMeta(session: Session, responseMeta: unknown): Session {
+  if (session.paseo === null) return session;
+  const meta = parsePaseoSessionMeta(responseMeta, session.paseo.agent.extensions);
+  if (meta === null) return session;
+  return { ...session, paseo: { ...session.paseo, session: meta } };
+}
+
+function foreignStopReason(state: "completed" | "cancelled" | "failed"): StopReason {
+  return state === "cancelled" ? "cancelled" : "end_turn";
+}
+
+function sameTurn(a: string | null, b: string | null): boolean {
+  return a === null || b === null || a === b;
+}
+
+/** `_paseo/turn`. Origin `self` changes nothing: this client's own turn follows its prompt and
+ *  its response. A foreign `started` makes the session `running` at once (also while a load's
+ *  history arrives, for a turn the load announced); its end, when it is the turn known to be
+ *  running, finalises what is live, commits a reported plan and adds a turn-end marker with its
+ *  state and duration (an error marker for a failed turn, as for an own failed prompt), and the state follows the open requests (`requires_action` while one is
+ *  still open, then `idle`, never `running`). An end for a turn not known to be running is ignored. */
+function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind: "turn" }>, at: number): Session {
+  if (n.origin !== "other") return session;
+  const known = session.foreignTurn;
+  if (n.state === "started") {
+    if (known !== null && sameTurn(known.turnId, n.turnId)) return session;
+    const foreignTurn = { turnId: n.turnId, startedAt: at, recovered: n.recovered };
+    const turn = session.turn === null ? emptyTurn(at, false) : session.turn.promptOpen ? session.turn : { ...session.turn, startedAt: at };
+    // No marker: the turn's user message is drawn like any other, as every Paseo client mirrors it.
+    return settle({ ...session, foreignTurn }, turn);
+  }
+  if (known === null || !sameTurn(known.turnId, n.turnId)) return session;
+  // A failed turn ends as an own failed prompt does: an error marker with the error, no turn-end
+  // line. Otherwise a turn-end marker, read as an own turn's.
+  const marker =
+    n.state === "failed"
+      ? { kind: "marker" as const, markerKind: "error" as const, text: sanitise(n.error ?? "failed") }
+      : {
+          kind: "marker" as const,
+          markerKind: "turn_end" as const,
+          stopReason: foreignStopReason(n.state),
+          interrupted: session.turn?.promptOpen === false ? session.turn.interrupted : false,
+          durationMs: Math.max(0, at - known.startedAt),
+          usage: session.usage,
+          foreign: { state: n.state, error: n.error, recovered: n.recovered },
+        };
+  let next: Session = { ...session, foreignTurn: null };
+  if (next.turn?.promptOpen === true) {
+    // Not expected (the bridge refuses a prompt while a foreign turn runs): the own turn's items
+    // stay live; only the foreign turn's end is recorded.
+    const item: MarkerItem = { id: `marker:${next.nextMarkerSeq}`, status: "final", origin: "other", ...marker };
+    return { ...appendItem(next, item), nextMarkerSeq: next.nextMarkerSeq + 1 };
+  }
+  next = commitPlanIfReported(finaliseLiveItems(next));
+  const item: MarkerItem = { id: `marker:${next.nextMarkerSeq}`, status: "final", origin: originFor(next), ...marker };
+  next = { ...appendItem(next, item), nextMarkerSeq: next.nextMarkerSeq + 1 };
+  const turn = next.turn === null ? null : { ...next.turn, planReportedThisTurn: false, interrupted: false };
+  return settle(next, turn);
+}
+
+/** The permission record a `_paseo/permission_resolved` names: by tool call ID, else by Paseo's
+ *  permission ID from the request's `_meta.paseo`. */
+function resolvedRecord(session: Session, n: Extract<PaseoNotification, { kind: "permission_resolved" }>): PermissionRecordItem | null {
+  if (n.toolCallId !== null) {
+    const item = session.items.get(`permission:${n.toolCallId}`);
+    if (item?.kind === "permission_record") return item;
+  }
+  for (let i = session.order.length - 1; i >= 0; i--) {
+    const item = session.items.get(session.order[i]!);
+    if (item?.kind === "permission_record" && item.paseoPermissionId === n.permissionId) return item;
+  }
+  return null;
+}
+
+/** `_paseo/permission_resolved`: for a request still open here the outcome is noted, and the
+ *  `$/cancel_request` that follows (wire order) closes it as `answered_elsewhere`; for one this
+ *  client already answered with another option, a correction carrying the winning option is added.
+ *  Anything else (no such record, already closed another way) is ignored. */
+function handlePermissionResolved(session: Session, n: Extract<PaseoNotification, { kind: "permission_resolved" }>): Session {
+  const record = resolvedRecord(session, n);
+  if (record === null) return session;
+  const optionId = n.optionId;
+  if (record.outcome.type === "pending") {
+    return updateItem(session, record.id, (item) => (item.kind === "permission_record" ? { ...item, resolvedElsewhere: { optionId } } : item));
+  }
+  if (record.outcome.type === "answered" && record.outcome.optionId !== optionId && record.correction === undefined) {
+    return updateItem(session, record.id, (item) => (item.kind === "permission_record" ? { ...item, correction: { optionId } } : item));
+  }
+  return session;
+}
+
+function handlePaseoNotification(session: Session, method: string, params: unknown, at: number): Session {
+  const paseo = session.paseo;
+  if (paseo === null) return session;
+  const n = parsePaseoNotification(method, params, paseo.agent.extensions);
+  if (n === null) return session;
+  if (n.kind !== "connection" && session.id !== null && n.sessionId !== session.id) return session;
+  switch (n.kind) {
+    case "turn":
+      return handlePaseoTurn(session, n, at);
+    case "permission_resolved":
+      return handlePermissionResolved(session, n);
+    case "connection":
+      return { ...session, paseo: { ...paseo, connection: { state: n.state, target: n.target } } };
+    case "timeline_reset":
+      return { ...session, paseo: { ...paseo, reset: { reason: n.reason, message: n.message, at } } };
+  }
 }
 
 // -- session/update dispatch ---------------------------------------------------------------------
@@ -778,10 +942,12 @@ export function reduce(
         configOptions: (event.response.configOptions ?? []).map(sanitiseConfigOption),
         modes: event.response.modes ? sanitiseModes(event.response.modes) : null,
         models: readLegacyModels(event.response, onDebug) ?? null,
+        paseo: paseoStateFrom(event.agentCapabilitiesMeta, event.response._meta),
       };
 
-    case "session_opening":
-      return {
+    case "session_opening": {
+      // A turn a different client was running is announced again (`recovered`) before the answer.
+      const opened: Session = {
         ...session,
         id: event.sessionId,
         cwd: event.cwd,
@@ -790,10 +956,15 @@ export function reduce(
         connection: "connected",
         opening: event.mode,
         replaying: event.mode === "load",
+        foreignTurn: null,
+        // The link's state belongs to the connection, not the session: it carries over.
+        paseo: withConnection(paseoStateFrom(event.agentCapabilitiesMeta, undefined), session.paseo),
       };
+      return session.foreignTurn === null ? opened : settle(opened, opened.turn);
+    }
 
     case "session_opened":
-      return handleSessionOpened(session, event.response, onDebug);
+      return withOpenedPaseoMeta(handleSessionOpened(session, event.response, onDebug), event.response._meta);
 
     case "additional_directories_replaced":
       return { ...session, additionalDirectories: [...event.additionalDirectories] };
@@ -836,12 +1007,19 @@ export function reduce(
         text: sanitise(event.text),
       };
       const withItem = { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
-      return {
-        ...withItem,
-        state: "running",
-        stopReason: null,
-        turn: emptyTurn(event.at),
+      // A request already open (one outside any turn) stays open into the prompt's turn.
+      const open = session.turn;
+      const turn = {
+        ...emptyTurn(event.at, true),
+        ...(open
+          ? {
+              openPermissionToolCallIds: open.openPermissionToolCallIds,
+              openPermissionToolCallId: open.openPermissionToolCallId,
+              openElicitationIds: open.openElicitationIds,
+            }
+          : {}),
       };
+      return settle({ ...withItem, stopReason: null }, turn);
     }
 
     case "interrupt_requested": {
@@ -897,7 +1075,8 @@ export function reduce(
       return handleLegacyModelSelected(session, event.modelId, onDebug);
 
     case "agent_exited": {
-      const next = session.turn ? endTurn(session, event.at, null) : session;
+      const exited: Session = { ...session, foreignTurn: null };
+      const next = exited.turn ? endTurn(exited, event.at, null) : exited;
       const withNotice = appendNoticeOrError(
         next,
         "notice",
@@ -905,6 +1084,9 @@ export function reduce(
       );
       return { ...withNotice, connection: "disconnected" };
     }
+
+    case "paseo_notification":
+      return handlePaseoNotification(session, event.method, event.params, event.at);
 
     default:
       return session;

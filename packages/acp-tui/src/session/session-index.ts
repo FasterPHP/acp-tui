@@ -61,6 +61,77 @@ export function cleanHarness(value: unknown): RecordedHarness | null {
   return name !== null && version !== null ? { name, version } : null;
 }
 
+/** How a session's harness ran: directly, or through the Paseo bridge (src/agent/transport.ts). */
+export type SessionTransport = "direct" | "paseo";
+
+/** A Paseo session's workspace, from `_meta.paseo.workspace` of its session response. */
+export interface RecordedWorkspace {
+  readonly id: string;
+  readonly name: string | null;
+}
+
+/** The Paseo project a session's workspace belongs to (all optional, at least an ID or a root): from
+ *  the workspace picker's choice, kept while the session's workspace is not yet named. */
+export interface RecordedProject {
+  readonly id?: string;
+  readonly root?: string;
+  readonly name?: string;
+}
+
+/** A recorded project cleaned for the index, or null when it holds neither an ID nor a root. */
+export function cleanProject(value: unknown): RecordedProject | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const field = (v: unknown, max = ID_FIELD_MAX) => (typeof v === "string" ? oneLine(v).slice(0, max) : "");
+  const id = field(raw["id"]);
+  const root = field(raw["root"], 4096);
+  const name = field(raw["name"]);
+  if (id === "" && root === "") return null;
+  return { ...(id ? { id } : {}), ...(root ? { root } : {}), ...(name ? { name } : {}) };
+}
+
+/** The Paseo daemon a session ran on, from `initialize`'s `_meta.paseo` (both optional). */
+export interface RecordedDaemon {
+  readonly target?: string;
+  readonly serverId?: string;
+}
+
+/** The longest stored ID kept (a session ID, a workspace ID). */
+const ID_FIELD_MAX = 200;
+
+/** A recorded workspace cleaned for the index, or null when it has no printable ID. */
+export function cleanWorkspace(value: unknown): RecordedWorkspace | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const id = typeof raw["id"] === "string" ? oneLine(raw["id"]).slice(0, ID_FIELD_MAX) : "";
+  if (id === "") return null;
+  const name = typeof raw["name"] === "string" ? oneLine(raw["name"]).slice(0, ID_FIELD_MAX) || null : null;
+  return { id, name };
+}
+
+/** A recorded daemon cleaned for the index, or null when it holds neither a target nor a server ID. */
+export function cleanDaemon(value: unknown): RecordedDaemon | null {
+  if (typeof value !== "object" || value === null) return null;
+  const raw = value as Record<string, unknown>;
+  const field = (v: unknown) => (typeof v === "string" ? oneLine(v).slice(0, ID_FIELD_MAX) : "");
+  const target = field(raw["target"]);
+  const serverId = field(raw["serverId"]);
+  if (target === "" && serverId === "") return null;
+  return { ...(target ? { target } : {}), ...(serverId ? { serverId } : {}) };
+}
+
+/** A recorded transport, or null when it is not one (a record without one is `direct`). */
+function cleanTransport(value: unknown): SessionTransport | null {
+  return value === "direct" || value === "paseo" ? value : null;
+}
+
+/** A session ID another field points at, cleaned, or null. */
+function cleanId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const id = oneLine(value).slice(0, ID_FIELD_MAX);
+  return id === "" ? null : id;
+}
+
 /** One session as the index knows it. Times are ISO 8601 instants (UTC). */
 export interface SessionRecord {
   readonly sessionId: string;
@@ -79,6 +150,16 @@ export interface SessionRecord {
   /** The harness that recorded the session, from its `agentInfo` (absent for entries written before
    *  the field existed, and when the harness reported none). */
   readonly harness?: RecordedHarness;
+  /** How the session's harness ran; absent means `direct` (entries written before the field existed). */
+  readonly transport?: SessionTransport;
+  /** The ID of the Paseo session this direct session was moved to (absent: not moved). */
+  readonly movedTo?: string;
+  /** A Paseo session's workspace (absent: none reported, or a direct session). */
+  readonly workspace?: RecordedWorkspace;
+  /** A Paseo session's project (absent: not chosen in the picker, or an older entry). */
+  readonly project?: RecordedProject;
+  /** The Paseo daemon the session ran on (absent: a direct session, or an older entry). */
+  readonly daemon?: RecordedDaemon;
   readonly createdAt: string;
   readonly updatedAt: string;
 }
@@ -97,6 +178,16 @@ export interface RecordInput extends SessionKey {
   readonly addedDirectories?: readonly string[];
   /** The harness that is recording the session. */
   readonly harness?: RecordedHarness;
+  /** How the harness runs; absent: written without one (read as `direct`). */
+  readonly transport?: SessionTransport;
+  /** The Paseo session a direct session was moved to. */
+  readonly movedTo?: string;
+  /** A Paseo session's workspace. */
+  readonly workspace?: RecordedWorkspace;
+  /** A Paseo session's project. */
+  readonly project?: RecordedProject;
+  /** The Paseo daemon the session ran on. */
+  readonly daemon?: RecordedDaemon;
   /** Creation and last-activity time, as epoch milliseconds; default now. */
   readonly at?: number;
 }
@@ -196,6 +287,12 @@ function readRecord(value: unknown): SessionRecord | null {
   const addedDirectories = Array.isArray(added) && added.every(isString) ? (added as string[]).map(oneLine).filter((d) => d !== "") : [];
   // Optional, and ignored unless it holds a printable name and version.
   const harness = cleanHarness(r["harness"]);
+  // Optional, ignored when not one of their kind (an older acp-tui ignores them altogether).
+  const transport = cleanTransport(r["transport"]);
+  const movedTo = cleanId(r["movedTo"]);
+  const workspace = cleanWorkspace(r["workspace"]);
+  const project = cleanProject(r["project"]);
+  const daemon = cleanDaemon(r["daemon"]);
   return {
     sessionId: oneLine(r["sessionId"]),
     agent: oneLine(r["agent"]),
@@ -204,6 +301,11 @@ function readRecord(value: unknown): SessionRecord | null {
     title: r["title"] === null ? null : oneLine(r["title"]) || null,
     ...(addedDirectories.length > 0 ? { addedDirectories } : {}),
     ...(harness ? { harness } : {}),
+    ...(transport ? { transport } : {}),
+    ...(movedTo ? { movedTo } : {}),
+    ...(workspace ? { workspace } : {}),
+    ...(project ? { project } : {}),
+    ...(daemon ? { daemon } : {}),
     createdAt: r["createdAt"],
     updatedAt: r["updatedAt"],
   };
@@ -260,6 +362,12 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
         ...line.record,
         // An older acp-tui recording the session again leaves the harness out: the known one stays.
         ...(line.record.harness ?? previous.harness ? { harness: (line.record.harness ?? previous.harness)! } : {}),
+        // So do the transport, a move, the workspace and its project.
+        ...(line.record.transport ?? previous.transport ? { transport: (line.record.transport ?? previous.transport)! } : {}),
+        ...(line.record.movedTo ?? previous.movedTo ? { movedTo: (line.record.movedTo ?? previous.movedTo)! } : {}),
+        ...(line.record.workspace ?? previous.workspace ? { workspace: (line.record.workspace ?? previous.workspace)! } : {}),
+        ...(line.record.project ?? previous.project ? { project: (line.record.project ?? previous.project)! } : {}),
+        ...(line.record.daemon ?? previous.daemon ? { daemon: (line.record.daemon ?? previous.daemon)! } : {}),
         createdAt: Date.parse(previous.createdAt) < Date.parse(line.record.createdAt) ? previous.createdAt : line.record.createdAt,
         title: line.record.title ?? previous.title,
         updatedAt: Date.parse(previous.updatedAt) > Date.parse(line.record.updatedAt) ? previous.updatedAt : line.record.updatedAt,
@@ -399,6 +507,11 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
       const at = iso(input.at ?? now());
       const title = input.title == null ? null : oneLine(input.title) || null;
       const harness = cleanHarness(input.harness);
+      const transport = cleanTransport(input.transport);
+      const movedTo = cleanId(input.movedTo);
+      const workspace = cleanWorkspace(input.workspace);
+      const project = cleanProject(input.project);
+      const daemon = cleanDaemon(input.daemon);
       const record: SessionRecord = {
         sessionId: oneLine(input.sessionId),
         agent: oneLine(input.agent),
@@ -407,6 +520,11 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
         title,
         ...(input.addedDirectories && input.addedDirectories.length > 0 ? { addedDirectories: input.addedDirectories.map(oneLine).filter((d) => d !== "") } : {}),
         ...(harness ? { harness } : {}),
+        ...(transport ? { transport } : {}),
+        ...(movedTo ? { movedTo } : {}),
+        ...(workspace ? { workspace } : {}),
+        ...(project ? { project } : {}),
+        ...(daemon ? { daemon } : {}),
         createdAt: at,
         updatedAt: at,
       };

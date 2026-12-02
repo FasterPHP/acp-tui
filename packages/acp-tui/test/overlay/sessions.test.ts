@@ -524,3 +524,77 @@ describe("Rows of another harness generation (auggie-1x-support task 9.3)", () =
     expect(other.some((seg) => seg.token === "text" && seg.text.includes("s-1"))).toBe(true);
   });
 });
+
+describe("Moved sessions (spec tui-paseo \"Moves recorded and undone on failure\")", () => {
+  test("a direct session moved to Paseo is never offered, whether the harness lists it or only the index has it; its Paseo session is", () => {
+    const listed: SessionInfo[] = [
+      { sessionId: "s-42", cwd: "/w", title: "Listed by the direct harness", updatedAt: "2026-11-30T10:00:00Z" },
+      { sessionId: "s-7", cwd: "/w", title: "Not moved", updatedAt: "2026-11-30T09:00:00Z" },
+    ];
+    const records = [
+      record("s-42", "fake", "/w", "2026-11-30T11:00:00Z", { transport: "direct", movedTo: "paseo-imported-1" }),
+      record("paseo-imported-1", "fake", "/w", "2026-11-30T11:00:00Z", { transport: "paseo" }),
+      record("s-9", "other", "/w", "2026-11-30T08:00:00Z", { movedTo: "paseo-imported-2" }),
+    ];
+    const rows = mergeSessions(listed, records, FAKE, "/w");
+    expect(rows.map((r) => [r.sessionId, r.transport ?? null])).toEqual([
+      ["paseo-imported-1", "paseo"],
+      ["s-7", null],
+    ]);
+  });
+});
+
+describe("workspace names on a remote Paseo target (phase-2c, tui-paseo \"Workspace shown for remote sessions\")", () => {
+  const row = {
+    kind: "session" as const,
+    sessionId: "r1",
+    agent: "paseo",
+    command: null,
+    directory: "/home/user/repo",
+    title: "Remote work",
+    updatedAt: null,
+    current: true,
+    workspace: "lib",
+  };
+  const REMOTE = { name: "Paseo (build-host, paseo)", remote: true };
+  test("the directory column shows the workspace's name when the harness is remote, and the harness column names the Paseo", () => {
+    const item = sessionListItem(row, { now: 0, home: null, paseo: REMOTE });
+    expect(item.details?.[0]).toBe("Paseo (build-host, paseo)");
+    expect(item.details?.[2]).toBe("lib (remote)");
+    expect(item.search).toContain("lib");
+    // Without a workspace name, the host path.
+    expect(sessionListItem({ ...row, workspace: undefined, directory: "/srv/lib" }, { now: 0, home: null, paseo: REMOTE }).details?.[2]).toBe("/srv/lib (remote)");
+  });
+  test("on a local target, or for another harness's row, the directory stays", () => {
+    expect(sessionListItem(row, { now: 0, home: null }).details?.[2]).toBe("/home/user/repo");
+    expect(sessionListItem(row, { now: 0, home: null, paseo: { name: "Paseo (local, paseo)", remote: false } }).details).toEqual(["Paseo (local, paseo)", expect.any(String), "/home/user/repo"]);
+    expect(sessionListItem({ ...row, current: false }, { now: 0, home: null, paseo: REMOTE }).details?.[2]).toBe("/home/user/repo");
+  });
+  test("another harness's row is named by the daemon the index records", () => {
+    expect(sessionListItem({ ...row, current: false, agent: "claude", daemon: { target: "gpu-box:6767", serverId: "s" } }, { now: 0, home: null }).details?.[0]).toBe("Paseo (gpu-box, claude)");
+    expect(sessionListItem({ ...row, current: false, agent: "claude", daemon: { target: "127.0.0.1:6767" } }, { now: 0, home: null }).details?.[0]).toBe("Paseo (local, claude)");
+  });
+  test("a listed session's workspace name comes from its _meta.paseo, and the index fills in", () => {
+    const listed = [{ sessionId: "r1", cwd: "/srv/lib", title: "Remote work", _meta: { paseo: { workspace: { id: "ws-lib", name: "lib" } } } }];
+    expect(mergeSessions(listed as never, [], { name: "paseo", command: null })[0]!.workspace).toBe("lib");
+    const record = { agent: "paseo", sessionId: "r2", directory: "/r", title: null, createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", workspace: { id: "ws-app", name: "app" } };
+    expect(mergeSessions([], [record as never], { name: "paseo", command: null })[0]!.workspace).toBe("app");
+  });
+});
+
+describe("a remote harness's rows ignore the directory scope (phase-2c)", () => {
+  const rec = (agentName: string, id: string, directory: string, daemon?: object) =>
+    ({ agent: agentName, sessionId: id, directory, title: id, createdAt: "2026-11-01T00:00:00Z", updatedAt: "2026-11-01T00:00:00Z", ...(daemon ? { daemon } : {}) }) as never;
+  test("the current remote harness's listed and recorded rows are shown in the directory scope; a local harness's are not", () => {
+    const listed = [{ sessionId: "host-1", cwd: "/srv/app", title: "on the host" }];
+    const records = [rec("paseo", "rec-1", "/elsewhere")];
+    const current = { name: "paseo", command: null };
+    expect(mergeSessions(listed as never, records, current, "/work/repo", null, { name: "Paseo (build-host, paseo)", remote: true }).map((r) => r.sessionId).sort()).toEqual(["host-1", "rec-1"]);
+    expect(mergeSessions(listed as never, records, current, "/work/repo", null, { name: "Paseo (local, paseo)", remote: false })).toEqual([]);
+    expect(mergeSessions(listed as never, records, current, "/work/repo")).toEqual([]);
+  });
+  test("another harness's records follow the daemon the index records", () => {
+    const records = [rec("claude", "far", "/x", { target: "gpu-box:6767" }), rec("claude", "near", "/x", { target: "127.0.0.1:6767" })];
+    expect(mergeSessions([], records, { name: "paseo", command: null }, "/work/repo").map((r) => r.sessionId)).toEqual(["far"]);
+  });
+});

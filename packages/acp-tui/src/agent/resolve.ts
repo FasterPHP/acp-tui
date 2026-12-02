@@ -35,6 +35,7 @@ import { shellWordFor } from "../platform/shell-quote.ts";
 import { AD_HOC_AGENT, openSessionIndex, type SessionIndex, type SessionRecord } from "../session/session-index.ts";
 import { AgentNameError, findAgent, findDefaultAgent, loadAgentCatalogue, type AgentCatalogue, type AgentEntry } from "./catalogue.ts";
 import { hintsFor } from "./hints.ts";
+import { entryRun, type HarnessRun, type ProgramExists, type Transport } from "./transport.ts";
 
 export { AD_HOC_AGENT };
 
@@ -96,6 +97,18 @@ export interface LaunchDescription {
   /** Arguments for this launch's process only, after `launchArgv`'s (`--allow-indexing` once the
    *  indexing card is answered allow); never recorded, and never copied to a later launch. */
   readonly oneOffArgs?: readonly string[];
+  /** How the harness runs (src/agent/transport.ts): `paseo` when `command` is the bridge; absent means `direct`. */
+  readonly transport?: Transport;
+  /** The entry's `paseo_provider`, whichever transport runs it. */
+  readonly paseoProvider?: string;
+  /** The entry's `fallback`. */
+  readonly fallback?: "direct";
+  /** For an entry with `paseo_provider`: its own command (the direct fallback, `directFallback`). */
+  readonly directRun?: HarnessRun;
+  /** For an entry with `paseo_provider`: the bridge's command. */
+  readonly paseoRun?: HarnessRun;
+  /** Notices about the transport for the session that starts with this launch. */
+  readonly transportNotices?: readonly string[];
 }
 
 /** The install and login hints, timeout, directory template and own directories of a catalogue
@@ -194,6 +207,8 @@ export interface ResolveContext {
   /** Reads the configuration's additional directories for a session directory; default reads the
    *  user's file and the project file (`readConfiguration`). */
   readonly configDirectories?: (directory: string) => ConfigDirectories;
+  /** Whether the Paseo bridge's program is found (src/agent/transport.ts); default the `PATH` lookup. */
+  readonly programExists?: ProgramExists;
 }
 
 /** What the configuration says about additional directories. */
@@ -230,7 +245,7 @@ export class SessionAgentError extends Error {
  *  index records with an `ad hoc` command or an agent that is no longer configured; all before
  *  anything is launched. */
 export function resolveLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session"> & { readonly addDirs?: readonly string[] }, context: ResolveContext = {}): LaunchDescription {
-  const launch = resolveAgentLaunch(options, context);
+  const launch = resolveMovedLaunch(options, context);
   // The directories are derived last: the session directory (the index's, for `--resume <id>`) and
   // the session's recorded directories are known only now.
   const configured = (context.configDirectories ?? readConfigDirectories)(launch.directory);
@@ -243,6 +258,31 @@ export function resolveLaunch(options: Pick<CliOptions, "agentName" | "agentComm
     addDirs,
     ...deriveDirectories({ harness: launch.harnessDirectories ?? [], config: configured.directories, recorded: launch.indexed?.addedDirectories ?? [], addDirs, directory: launch.directory }),
   };
+}
+
+/** The notice of `--resume <old id>` for a session moved to Paseo. */
+export function movedSessionNotice(from: string, to: string): string {
+  return `session ${from} was moved to Paseo: this is its Paseo session ${to}`;
+}
+
+/**
+ * `--resume <id>` of a direct session moved to Paseo (phase-2c design D10; spec tui-paseo "Moves
+ * recorded and undone on failure"): the Paseo session it was moved to is opened instead, through
+ * the bridge, with a notice; the direct one is never reopened (a second direct run would fork it).
+ */
+function resolveMovedLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session">, context: ResolveContext): LaunchDescription {
+  const session = options.session;
+  if (session.kind !== "resume" || options.agentCommand !== null) return resolveAgentLaunch(options, context);
+  const index = (context.index ?? (() => openSessionIndex()))();
+  const moved = index.listAll().find((r) => r.sessionId === session.id && r.movedTo !== undefined && (options.agentName === null || r.agent === options.agentName));
+  if (!moved || moved.movedTo === undefined) return resolveAgentLaunch(options, context);
+  const to = moved.movedTo;
+  const known = index.listAll().some((r) => r.agent === moved.agent && r.sessionId === to);
+  const launch = resolveAgentLaunch(
+    { ...options, session: { kind: "resume", id: to }, agentName: options.agentName ?? (known ? null : moved.agent) },
+    { ...context, index: () => index },
+  );
+  return { ...launch, transportNotices: [...(launch.transportNotices ?? []), movedSessionNotice(session.id, to)] };
 }
 
 function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session">, context: ResolveContext): LaunchDescription {
@@ -258,7 +298,7 @@ function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentComman
     indexMatches: 0,
   };
   // The index's directory for `--resume <id>`, for the agent chosen (the most recent record).
-  const fromIndex = (agent: string, record?: SessionRecord | null) => {
+  const fromIndex = (agent: string, record?: SessionRecord | null): { indexed?: SessionRecord; directory?: string; directorySource?: "index" } => {
     if (session.kind !== "resume") return {};
     const found = record !== undefined ? record : (openIndex().list({ agent }).find((r) => r.sessionId === session.id) ?? null);
     return found ? { indexed: found, directory: found.directory, directorySource: "index" as const } : {};
@@ -273,6 +313,7 @@ function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentComman
     return { agentName: AD_HOC_AGENT, agentSource: "command", command: command!, args, env: {}, ...hintsFor(command!, args), ...(typeof setting === "number" ? { startupTimeoutSeconds: setting } : {}), ...base, ...fromIndex(AD_HOC_AGENT), problems: [] };
   }
   const catalogue = (context.catalogue ?? (() => loadAgentCatalogue()))();
+  const exists = context.programExists ? { exists: context.programExists } : {};
   if (session.kind === "resume" && options.agentName === null) {
     const { record, matches } = openIndex().find(session.id);
     if (record) {
@@ -283,13 +324,12 @@ function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentComman
       } catch (error) {
         throw new SessionAgentError(unconfiguredAgentMessage(session.id, record.agent, error));
       }
+      // The record's transport, whatever the entry says now (spec tui-paseo "Transport recorded with the session").
+      const run = entryRun(entry, catalogue, { recorded: record.transport ?? "direct", sessionId: session.id, ...exists });
       return {
         agentName: entry.name,
         agentSource: "index",
-        command: entry.command,
-        args: entry.args,
-        env: entry.env,
-        ...hintOf(entry),
+        ...run,
         ...base,
         ...fromIndex(entry.name, record),
         indexMatches: matches,
@@ -298,15 +338,14 @@ function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentComman
     }
   }
   const entry = options.agentName !== null ? findAgent(catalogue, options.agentName) : findDefaultAgent(catalogue);
+  const indexed = fromIndex(entry.name);
+  const run = entryRun(entry, catalogue, { ...(indexed.indexed ? { recorded: indexed.indexed.transport ?? "direct", sessionId: indexed.indexed.sessionId } : {}), ...exists });
   return {
     agentName: entry.name,
     agentSource: options.agentName !== null ? "option" : "default",
-    command: entry.command,
-    args: entry.args,
-    env: entry.env,
-    ...hintOf(entry),
+    ...run,
     ...base,
-    ...fromIndex(entry.name),
+    ...indexed,
     problems: catalogue.problems,
   };
 }

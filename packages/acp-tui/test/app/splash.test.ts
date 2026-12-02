@@ -271,3 +271,36 @@ describe("identity row with a harness profile's version", () => {
     expect(row({ agent: "Auggie" })).toStartWith("Harness: Auggie · ");
   });
 });
+
+describe("splash behind a Paseo bridge (tui-paseo \"Harness and model through Paseo\")", () => {
+  const via: SplashInput = { ...INPUT, agent: "Claude", agentVersion: null, viaPaseo: true, model: "claude-opus-5-5" };
+  const identity = (input: SplashInput, width = 100) => splashLayout(input, width, 30).rows.find((r) => r.some((seg) => seg.text === "Harness: "))!;
+
+  test("the first identity row reads Harness: <label> via Paseo, then Model:, labels in muted", () => {
+    const row = identity(via);
+    expect(row.map((seg) => seg.text).join("")).toBe("Harness: Claude via Paseo · Model: claude-opus-5-5");
+    for (const seg of row) if (seg.text === "Harness: " || seg.text === "Model: " || seg.text.trim() === "·") expect(seg.token).toBe("muted");
+    expect(row.find((seg) => seg.text === "Claude via Paseo")?.token).toBe("text");
+  });
+
+  test("no model leaves no stray separator", () => {
+    expect(identity({ ...via, model: null }).map((seg) => seg.text).join("")).toBe("Harness: Claude via Paseo");
+  });
+
+  test("a version is not shown after a Paseo label", () => {
+    expect(identity({ ...via, agentVersion: "1.2.2" }).map((seg) => seg.text).join("")).toContain("Harness: Claude via Paseo");
+    expect(identity({ ...via, agentVersion: "1.2.2" }).map((seg) => seg.text).join("")).not.toContain("1.2.2");
+  });
+});
+
+describe("splash on a remote Paseo session (phase-2c, tui-paseo \"Workspace shown for remote sessions\")", () => {
+  test("the second identity row is the workspace and its host path in place of the directory", () => {
+    const rows = text(splashLayout({ ...INPUT, workspace: ["app", "/srv/app"] }, 100, 30).rows);
+    expect(rows.map((r) => r.trim())).toContain("app · /srv/app");
+    expect(rows.join("\n")).not.toContain("repo-b");
+  });
+  test("without a workspace the directory is shown as before", () => {
+    const rows = text(splashLayout({ ...INPUT, workspace: null }, 100, 30).rows);
+    expect(rows.map((r) => r.trim())).toContain("/work/repo-b");
+  });
+});

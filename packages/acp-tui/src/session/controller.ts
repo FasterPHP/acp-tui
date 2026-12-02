@@ -12,7 +12,7 @@
 // is both steps for a new session, as before. Switching sessions (task 7.4,
 // design decision 7): `reuse` gives a new controller over the same agent
 // process and connection, and the agent's messages are routed to it.
-import { createSession, reduce, type ModelEvent, type Session, type SessionOpenMode } from "acp-model";
+import { createSession, parsePaseoAgentMeta, reduce, type ModelEvent, type PaseoAgentMeta, type Session, type SessionOpenMode } from "acp-model";
 import type { Implementation, ListSessionsResponse, ResourceLink } from "@agentclientprotocol/sdk";
 import { createClientHandler, type ClientHandler, type ClientHandlerOptions, type ElicitationHandler } from "../agent/client-handler.ts";
 import {
@@ -33,13 +33,17 @@ import { launchAgent, type LaunchedAgent } from "../agent/launch.ts";
 import { isAuthRequired, isLoggedOutSignature, isNoApiKey, loggedOutStartMessage, loginCommandFor, LoginRequiredError, loginMessage, noApiKeyMessage } from "../agent/login.ts";
 import { type HarnessProfile, profileFor } from "../agent/harness-profiles.ts";
 import { agentErrorText } from "../agent/errors.ts";
+import { FOREIGN_TURN_NOTICE, paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { indexingIntercept, type IndexingSink } from "../agent/indexing.ts";
 import { createDebugLogger, type DebugLogger } from "../log.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 
-/** Why a prompt was refused: a turn is running, the session is still being opened by load or
- *  resume (spec tui-sessions "Input while history loads"), or there is no session yet. */
-export type PromptRefusal = "turn_running" | "opening" | "no_session";
+/** Why a prompt was refused: a turn is running, a turn a different Paseo client started is running
+ *  (spec tui-paseo "Prompts and interrupts during a foreign turn"), the session is still being
+ *  opened by load or resume (spec tui-sessions "Input while history loads"), or there is no
+ *  session yet; `switching` comes from the app, not the controller: another session is being opened
+ *  or this one moved to Paseo (src/session/switch.ts). */
+export type PromptRefusal = "turn_running" | "foreign_turn" | "opening" | "no_session" | "switching";
 
 /** A `resource_link` block sent after a prompt's text: a file mention (task 6.7). */
 export type ResourceLinkBlock = ResourceLink & { type: "resource_link" };
@@ -102,7 +106,7 @@ export interface SessionController {
    *  `/add-dir`), drawn whole and copied like any item. Nothing is sent to the agent. */
   error(text: string): void;
   /** One page of `session/list` (`cwd` filters by directory); only when `support.list`. */
-  listSessions(params: { readonly cwd?: string; readonly cursor?: string }, signal?: AbortSignal, options?: { readonly startup?: boolean }): Promise<ListSessionsResponse>;
+  listSessions(params: { readonly cwd?: string; readonly cursor?: string; readonly _meta?: Record<string, unknown> }, signal?: AbortSignal, options?: { readonly startup?: boolean }): Promise<ListSessionsResponse>;
   /** Current, immutable session snapshot. */
   getSession(): Session;
   /** Registers a listener called after every state change; returns an unsubscribe function.
@@ -161,6 +165,18 @@ export interface SessionController {
 /** A controller that can also kill its agent at once (a start-up that failed), and hand its
  *  agent process and connection on to another session (mvp-sessions design decision 7). */
 export interface ConnectedController extends SessionController {
+  /** `initialize`'s `agentCapabilities._meta.paseo`, read and sanitised (a Paseo bridge); null for
+   *  any other harness. Absent on controllers made without `initialize` (tests). */
+  readonly paseo?: PaseoAgentMeta | null;
+  /** Pauses the start-up silence timer until the returned function is called (a card of acp-tui's
+   *  own waiting for the user before a session request; agent/startup-watch.ts `hold`). */
+  holdStartup?(): () => void;
+  /** An extension method on the harness's connection (`_paseo/import`, `_paseo/workspaces/list`):
+   *  the agent's answer, or a rejection with its error. */
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** Calls `listener` with every extension notification the harness sends on this connection
+   *  (`_paseo/workspaces_changed`), before the model reads it; returns the unsubscribe. */
+  onExtNotification(listener: (method: string, params: unknown) => void): () => void;
   kill(): void;
   /**
    * A new controller, with no session yet, over this controller's agent process and connection
@@ -203,6 +219,8 @@ export interface StartSessionOptions {
    *  (agent/harness-activity.ts): the moments a harness may have retitled the Windows console, so
    *  the title is set again (renderer/terminal-signals.ts). Never for a replay's updates. */
   onActivity?(activity: HarnessActivity): void;
+  /** Shows acp-tui's own notice in the prompt box's border (`daemon_unreachable` after start-up). */
+  onNotice?(text: string): void;
   /** How long `detach()` waits for the child to exit on its own before killing it (ms). */
   detachGraceMs?: number;
   /** Answers elicitation requests and advertises the capability (the app always gives one). */
@@ -327,6 +345,22 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
     requestPermission: (request, context) => route(request.sessionId)?.client.requestPermission(request, context) ?? Promise.resolve({ outcome: { outcome: "cancelled" } }),
     sessionUpdate: (params) => route(params.sessionId)?.client.sessionUpdate(params) ?? Promise.resolve(),
   };
+  // Paseo's extension notifications reach the active session's model in wire order; the model acts
+  // on one only when the harness advertised its extension and the session ID (if any) is its own.
+  const extListeners = new Set<(method: string, params: unknown) => void>();
+  routed.extNotification = (method, params) => {
+    for (const listener of [...extListeners]) {
+      try {
+        listener(method, params);
+      } catch {
+        // a listener never stops the model reading the notification
+      }
+    }
+    const sessionId = typeof (params as { sessionId?: unknown } | null)?.sessionId === "string" ? (params as { sessionId: string }).sessionId : null;
+    if (sessionId !== null && route(sessionId) === null) return Promise.resolve();
+    active.dispatch({ type: "paseo_notification", method, params, at: now() });
+    return Promise.resolve();
+  };
   // Elicitation goes to the active controller's handler.
   if (options.elicitation) {
     routed.createElicitation = (request) => active.handler.client.createElicitation!(request);
@@ -423,7 +457,11 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
   const agentInfo = init.agentInfo ?? null;
   // A harness whose program has a login command is launched with its `loginHint` (src/agent/hints.ts).
   // A harness with a profile names the profile's login command instead (spec "Login command from the profile").
-  const profile = profileFor(agentInfo);
+  // A Paseo bridge hides the real harness, so no profile applies behind it (tui-paseo "Harness and
+  // model through Paseo"); the model reads `agentCapabilities._meta` the same way.
+  const agentCapabilitiesMeta: unknown = init.agentCapabilities?._meta;
+  const paseo = parsePaseoAgentMeta(agentCapabilitiesMeta);
+  const profile = paseo === null ? profileFor(agentInfo) : null;
   intercept = indexingIntercept(profile, options.indexing);
   const loginOptions = { harness: options.harness, loginHint: loginCommandFor(profile, options.loginHint) };
 
@@ -455,6 +493,21 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
       support,
       agentInfo,
       profile,
+      paseo,
+      holdStartup() {
+        conn.watch?.hold();
+        let released = false;
+        return () => {
+          if (released) return;
+          released = true;
+          conn.watch?.release();
+        };
+      },
+      extMethod: (method, params) => conn.extMethod(method, params),
+      onExtNotification(listener) {
+        extListeners.add(listener);
+        return () => void extListeners.delete(listener);
+      },
       kill,
       detach,
 
@@ -479,7 +532,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           throw error;
         }
         failIfLoggedOut(response.configOptions, "new");
-        dispatch({ type: "session_created", response, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, at: now() });
+        dispatch({ type: "session_created", response, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, agentCapabilitiesMeta, at: now() });
       },
 
       async openSession(sessionId: string, cwd: string, directories: SessionDirectories = {}): Promise<SessionOpenMode> {
@@ -489,7 +542,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         // A session switched away from earlier in this run may be opened again.
         if (core === active) retired.delete(sessionId);
         // Before the request, so the replayed updates find the session identified.
-        dispatch({ type: "session_opening", mode, sessionId, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, at: now() });
+        dispatch({ type: "session_opening", mode, sessionId, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, agentCapabilitiesMeta, at: now() });
         const sent = sentField(directories);
         if (mode === "resume") {
           const response = await resumeSession(conn, agent, options.command, sessionId, cwd, { logger, ...sent });
@@ -542,6 +595,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
       prompt(text: string, links: readonly ResourceLinkBlock[] = []): PromptResult {
         const session = core.session;
         if (session.opening !== null) return { accepted: false, reason: "opening" };
+        // Refused here, before the bridge's own `turn_running` refusal, so nothing is sent.
+        if (session.foreignTurn !== null) return { accepted: false, reason: "foreign_turn" };
         if (session.state !== "idle") {
           return { accepted: false, reason: "turn_running" };
         }
@@ -569,6 +624,18 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
               return;
             }
             logger.log({ event: "prompt_error", sessionId });
+            // The bridge's own refusals (tui-paseo "Errors from the bridge"): a turn a different client
+            // started shows the foreign-turn notice, and a daemon that went away the bridge's
+            // message in the prompt box's border too. Any other kind is an ordinary agent error.
+            const kind = paseoErrorKind(error);
+            if (kind === "turn_running") {
+              dispatch({ type: "prompt_error", message: FOREIGN_TURN_NOTICE, at: now() });
+              return;
+            }
+            if (kind === "daemon_unreachable") {
+              const text = paseoErrorMessage(error);
+              if (text !== null) options.onNotice?.(text);
+            }
             if (isNoApiKey(profile, error)) {
               // Auggie 1.x with no login answers every prompt `No API key found ...` (spec "Auggie 1.x not logged in on a prompt").
               dispatch({ type: "prompt_error", message: noApiKeyMessage(error, loginOptions), at: now() });

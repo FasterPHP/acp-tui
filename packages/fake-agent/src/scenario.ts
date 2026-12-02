@@ -4,6 +4,8 @@
 // deterministic.
 import type {
   AgentSideConnection,
+  ListSessionsRequest,
+  RequestError,
   ContentBlock,
   CreateElicitationRequest,
   CreateElicitationResponse,
@@ -90,6 +92,37 @@ export interface HarnessBehaviour {
   readonly resumeOnly?: boolean;
   /** The indexing line after `session/new` and `session/load`, and the `--allow-indexing` family of options. */
   readonly indexing?: boolean;
+  /**
+   * `session/load`, `session/resume` and `session/list` always answer and are advertised (no `--load`,
+   * `--resume` or `--list`), as a bridge's are; a session is stored at `session/new`, as without a harness.
+   */
+  readonly sessionMethods?: boolean;
+}
+
+/** What the agent offers a scenario that works outside its prompt (the `paseo` scenario's foreign turns and notifications). */
+export interface ScenarioHost {
+  readonly delayScale: number;
+  /** Sends one `session/update` for a session (not recorded in the store). */
+  send(sessionId: string, update: SessionUpdate): Promise<void>;
+  /** Sends a notification with the exact method name (`_paseo/turn`). */
+  notify(method: string, params: Record<string, unknown>): Promise<void>;
+  /**
+   * Sends `session/request_permission` for a session, logging the client's answer as the agent does for a prompt's;
+   * aborting `signal` sends `$/cancel_request` for it and rejects.
+   */
+  requestPermission(
+    sessionId: string,
+    request: Omit<RequestPermissionRequest, "sessionId">,
+    options?: { readonly signal?: AbortSignal },
+  ): Promise<RequestPermissionResponse>;
+  /** Appends an entry to the `--log` file. */
+  log(method: string, params: unknown): void;
+  /** The stored session, if any. */
+  session(sessionId: string): StoredSession | undefined;
+  /** Stores a session (so `session/load` and `session/list` answer for it). */
+  addSession(session: StoredSession): void;
+  /** Appends one turn's updates to a stored session's history (what a later `session/load` replays). */
+  recordTurn(sessionId: string, updates: readonly SessionUpdate[]): void;
 }
 
 /** A scriptable ACP agent scenario (design D12). */
@@ -99,8 +132,25 @@ export interface Scenario {
   readonly harness?: HarnessBehaviour;
   /** Overrides fields of the default initialize response. */
   initialize?(request: InitializeRequest): Partial<InitializeResponse> | void;
-  /** Overrides fields of the default session/new response. */
-  newSession?(request: NewSessionRequest, sessionId: string): Partial<NewSessionResponse> | void;
+  /** Called once, with the agent's host, when the agent is created. */
+  attach?(host: ScenarioHost): void;
+  /** Throws to refuse `session/new`, `session/load`, `session/resume` or `session/list` before any work (a daemon that is down). */
+  guard?(method: string, sessionId?: string): void;
+  /** Handles an extension method (`_paseo/import`); undefined when it is not one of the scenario's. */
+  extMethod?(method: string, params: Record<string, unknown>): Promise<Record<string, unknown> | undefined>;
+  /** Called when `session/cancel` arrives for a session, after the agent has aborted its own turn. */
+  cancelled?(sessionId: string): void;
+  /** Called once the response to `session/new`, `session/load` or `session/resume` has gone out. */
+  opened?(sessionId: string, how: "new" | "load" | "resume"): void;
+  /** Which stored sessions `session/list` returns (as well as the `cwd` filter). */
+  listFilter?(request: ListSessionsRequest, session: StoredSession): boolean;
+  /** What an unknown session answers (instead of `Resource not found`). */
+  sessionNotFound?(sessionId: string): RequestError;
+  /**
+   * Overrides fields of the default session/new response. `opened` is set when a `session/load` or
+   * `session/resume` asks for the fields of an opened session (`configOptions`, `modes`, `models`, `_meta`).
+   */
+  newSession?(request: NewSessionRequest, sessionId: string, opened?: "load" | "resume"): Partial<NewSessionResponse> | void;
   /** Handles session/set_config_option; without it the method is not found. */
   setConfigOption?(request: SetSessionConfigOptionRequest): SetSessionConfigOptionResponse;
   /** Handles session/set_mode (legacy modes); without it the method is not found. */

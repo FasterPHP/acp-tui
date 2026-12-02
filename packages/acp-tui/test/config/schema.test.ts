@@ -48,6 +48,7 @@ describe("defaults (design D2)", () => {
       agent_servers: {},
       agent_startup_timeout_seconds: 30,
       additional_directories: [],
+      paseo: { command: ["paseo-acp-bridge"], args: [] },
       mouse: "full",
       wheel_lines: null,
       terminals: {},
@@ -121,7 +122,7 @@ describe("project-file classification (design D4)", () => {
         denied.push(path.join("."));
       }
     }
-    expect(denied.sort()).toEqual(["agent_servers", "agent_startup_timeout_seconds", "clipboard", "default_agent_server", "keys.card", "keys.elicitation", "terminals"]);
+    expect(denied.sort()).toEqual(["agent_servers", "agent_startup_timeout_seconds", "clipboard", "default_agent_server", "keys.card", "keys.elicitation", "paseo", "terminals"]);
     // Anything below a denied entry is denied; other keys contexts are allowed.
     expect(projectRule(["keys", "card", "escape"])).toEqual(projectRule(["keys", "card"]));
     expect(projectRule(["keys", "global", "ctrl+q"])).toBe("allowed");

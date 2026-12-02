@@ -49,7 +49,9 @@ import type { ElicitationHandler } from "../agent/client-handler.ts";
 import type { HarnessActivity } from "../agent/harness-activity.ts";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, launchArgv, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
+import { entryRun, listMetaFor, type Transport } from "../agent/transport.ts";
 import type { IndexingSink } from "../agent/indexing.ts";
+import { DirectFallbackChosen, isDaemonUnreachable, notRunningMessage, type PaseoCardAsk } from "../agent/paseo-daemon.ts";
 import { shortenHome } from "../layout/segments.ts";
 import type { DebugLogger } from "../log.ts";
 import { AgentNotAcpError, AgentStartupTimeoutError } from "../agent/startup-watch.ts";
@@ -57,8 +59,11 @@ import { CannotReopenError, connectAgent, type ConnectedController, type Launche
 import { createSessionRecorder, type SessionRecorder } from "./recorder.ts";
 import { userHome } from "../platform/paths.ts";
 import { agentErrorText } from "../agent/errors.ts";
+import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
 import { cleanHarness, oneLine, type RecordedHarness, type SessionIndex } from "./session-index.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
+import { needsProviderPicker, noProviderMessage, PROVIDER_OPTION_ID, type ConfigChoiceAsk } from "./provider-choice.ts";
+import { choiceValue, daemonOf, needsWorkspacePicker, offeredFolders, paseoName, noWorkspaceMessage, rememberChosenWorkspace, forgetChosenWorkspace, type WorkspacePickerAsk, readWorkspaceList, recentPlaces, WORKSPACE_OPTION_ID, WORKSPACES_CHANGED_METHOD, WORKSPACES_LIST_METHOD } from "./workspace.ts";
 
 /** The end of a command-line failure to find or open a session (Marcus, 5 October 2026, IDE
  *  check 10.4, decision D: a mistyped ID is the most probable cause). */
@@ -132,6 +137,15 @@ export interface StartLaunchOptions {
   readonly openHint?: string;
   /** Reads the agent catalogue (`--continue` across agents); default `loadAgentCatalogue()`. */
   readonly catalogue?: () => AgentCatalogue;
+  /** Asks the "Paseo is not running" card (src/card/paseo.tsx) when a Paseo bridge's `initialize`
+   *  reports the daemon unreachable; without it the session request is sent as for any harness. */
+  readonly paseoCard?: PaseoCardAsk;
+  /** Asks the workspace picker (src/overlay/WorkspacePicker.tsx) for a new session on a remote Paseo
+   *  target whose `Workspace` option has no value; without it the session starts with none. */
+  readonly workspacePicker?: WorkspacePickerAsk;
+  /** Asks the `provider` option's picker (src/overlay/Overlay.tsx) for a new session through a
+   *  Paseo bridge whose `provider` option has no value; without it the session starts with none. */
+  readonly providerPicker?: ConfigChoiceAsk;
 }
 
 export interface StartedSession {
@@ -187,6 +201,12 @@ export function openFailure(error: unknown, sessionId: string, launch: Pick<Laun
     return new SessionOpenFailure(`cannot open ${session}: ${agent} cannot reopen sessions (no session/load or session/resume)`);
   }
   const tail = openHint ? `; ${openHint}` : "";
+  // The bridge does not know the session (tui-paseo "Errors from the bridge"): its message, then
+  // the hint, without the code that says nothing more.
+  if (paseoErrorKind(error) === "session_not_found") {
+    const said = paseoErrorMessage(error);
+    if (said !== null) return new SessionOpenFailure(`cannot open ${session} with ${agent}: ${said}${tail}`);
+  }
   const code = errorCode(error);
   const raw = agentErrorText(error);
   // The harness's message reaches the terminal: sanitised, one line.
@@ -208,6 +228,7 @@ function isDirectory(path: string): boolean {
  *  resolves false (logged); otherwise true. */
 async function scanList(
   controller: SessionController,
+  launch: Pick<LaunchDescription, "transport" | "paseoProvider">,
   cwd: string | undefined,
   logger: DebugLogger | undefined,
   each: (info: SessionInfo) => boolean,
@@ -218,7 +239,9 @@ async function scanList(
     let response;
     try {
       // Reading the pages is part of starting: a harness that goes silent here is stopped.
-      response = await controller.listSessions({ ...(cwd !== undefined ? { cwd } : {}), ...(cursor !== undefined ? { cursor } : {}) }, undefined, { startup: true });
+      // A Paseo harness lists only its entry's provider's sessions (spec tui-paseo "Sessions of a Paseo harness").
+      const meta = listMetaFor(launch);
+      response = await controller.listSessions({ ...(cwd !== undefined ? { cwd } : {}), ...(cursor !== undefined ? { cursor } : {}), ...(meta ? { _meta: meta } : {}) }, undefined, { startup: true });
     } catch (error) {
       // A harness stopped for its silence (or for printing terminal output) cannot answer the
       // rest of the start: that is the error, not a list that "failed".
@@ -246,7 +269,7 @@ function homeOf(options: Pick<StartLaunchOptions, "home">): string | null {
 
 /** Launches and initialises the agent `launch` names, in the session directory (or the launch
  *  directory when that has gone), with no session yet. Throws the agent's start-up errors. */
-export function connectLaunch(options: Pick<StartLaunchOptions, "launch" | "logger" | "elicitation" | "now" | "pace" | "onHarnessInitialized" | "onLaunched" | "onHarnessActivity" | "indexing">): Promise<ConnectedController> {
+export function connectLaunch(options: Pick<StartLaunchOptions, "launch" | "logger" | "elicitation" | "now" | "pace" | "onHarnessInitialized" | "onLaunched" | "onHarnessActivity" | "indexing" | "notify">): Promise<ConnectedController> {
   const { launch, logger } = options;
   // The agent runs in the session directory; one the index recorded may have gone since.
   const processCwd = isDirectory(launch.directory) ? launch.directory : launch.launchDirectory;
@@ -267,6 +290,7 @@ export function connectLaunch(options: Pick<StartLaunchOptions, "launch" | "logg
     ...(options.onLaunched ? { onLaunched: options.onLaunched } : {}),
     ...(options.onHarnessActivity ? { onActivity: options.onHarnessActivity } : {}),
     ...(options.indexing ? { indexing: options.indexing } : {}),
+    ...(options.notify ? { onNotice: options.notify } : {}),
   });
 }
 
@@ -283,7 +307,7 @@ async function resumeTarget(controller: SessionController, launch: LaunchDescrip
   // (design decision 13).
   if (!controller.support.list) return { sessionId, directory: launch.directory, title: null };
   let listed: SessionInfo | null = null;
-  const read = await scanList(controller, undefined, logger, (info) => {
+  const read = await scanList(controller, launch, undefined, logger, (info) => {
     if (info.sessionId !== sessionId) return false;
     listed = info;
     return true;
@@ -301,6 +325,8 @@ async function resumeTarget(controller: SessionController, launch: LaunchDescrip
 interface Candidate extends SessionTarget {
   readonly agent: string;
   readonly at: number;
+  /** How the session is opened: the launch's own for a session its harness lists, else the index's. */
+  readonly transport: Transport;
 }
 
 /**
@@ -327,12 +353,14 @@ async function latestCandidate(
   };
   // No controller: the default agent could not be started, so its list is skipped.
   if (controller?.support.list) {
-    await scanList(controller, directory, logger, (info) => {
+    await scanList(controller, launch, directory, logger, (info) => {
       // An agent that ignores the filter must not hand over another directory's session.
       if (info.cwd === directory) {
         const recorded = recordOf(launch.agentName, info.sessionId);
+        // A session moved to Paseo continues as its Paseo session (the index's record of it).
+        if (recorded?.movedTo !== undefined) return false;
         const added = recorded?.addedDirectories;
-        consider({ sessionId: info.sessionId, agent: launch.agentName, directory, title: typeof info.title === "string" ? oneLine(info.title) || null : null, ...(added ? { addedDirectories: added } : {}), ...(recorded?.harness ? { harness: recorded.harness } : {}), at: instant(info.updatedAt) });
+        consider({ sessionId: info.sessionId, agent: launch.agentName, directory, title: typeof info.title === "string" ? oneLine(info.title) || null : null, ...(added ? { addedDirectories: added } : {}), ...(recorded?.harness ? { harness: recorded.harness } : {}), at: instant(info.updatedAt), transport: launch.transport ?? "direct" });
       }
       return false;
     }, onListError);
@@ -343,11 +371,14 @@ async function latestCandidate(
     if (record.agent === AD_HOC_AGENT) {
       // An ad hoc session counts only when the same command was given after `--`.
       if (launch.agentName !== AD_HOC_AGENT || JSON.stringify(record.command ?? []) !== JSON.stringify(argv)) continue;
+    } else if (record.movedTo !== undefined) {
+      // Moved to Paseo: its Paseo session is a record of its own.
+      continue;
     } else if (agents !== null && !agents.has(record.agent)) {
       // A session of an agent no longer configured could not be opened.
       continue;
     }
-    consider({ sessionId: record.sessionId, agent: record.agent, directory, title: record.title, ...(record.addedDirectories ? { addedDirectories: record.addedDirectories } : {}), ...(record.harness ? { harness: record.harness } : {}), at: instant(record.updatedAt) });
+    consider({ sessionId: record.sessionId, agent: record.agent, directory, title: record.title, ...(record.addedDirectories ? { addedDirectories: record.addedDirectories } : {}), ...(record.harness ? { harness: record.harness } : {}), at: instant(record.updatedAt), transport: record.transport ?? "direct" });
   }
   return best;
 }
@@ -427,7 +458,7 @@ async function prepareContinue(options: StartLaunchOptions): Promise<PreparedLau
     // The session's own directories (configuration, recorded, --add-dir): a harness that takes them as
     // arguments is launched with them, so a launch whose command now differs is launched again.
     const reopening = withDirectories(launch, { directory: target.directory, recorded: target.addedDirectories ?? [] });
-    if (best.agent === launch.agentName && launchArgv(reopening).join("\0") === launchArgv(launch).join("\0")) {
+    if (best.agent === launch.agentName && best.transport === (launch.transport ?? "direct") && launchArgv(reopening).join("\0") === launchArgv(launch).join("\0")) {
       // The agent that was launched (or, when it could not be, launched again: its start-up error).
       const using = controller ?? (controller = await connectLaunch(options));
       requireReopen(using, target.sessionId, reopening);
@@ -435,21 +466,31 @@ async function prepareContinue(options: StartLaunchOptions): Promise<PreparedLau
     }
     // Another agent's session (from the index), or one needing other arguments: that agent is
     // launched, and the one launched to list is closed as on exit (it has no session).
-    const entry = findAgent(catalogue(), best.agent);
-    // That harness's own template and directories replace the launched one's, and the session's
-    // directories are derived again with them.
-    const { additionalDirectoryArgs: _previousTemplate, harnessDirectories: _previousDirectories, ...launched } = launch;
+    const read = catalogue();
+    const entry = findAgent(read, best.agent);
+    // That harness's own run (its command by the session's transport, template, directories and
+    // hints) replaces the launched one's, and the session's directories are derived again with it.
+    const run = entryRun(entry, read, { recorded: best.transport, sessionId: best.sessionId });
+    const {
+      additionalDirectoryArgs: _previousTemplate,
+      harnessDirectories: _previousDirectories,
+      installHint: _previousInstall,
+      loginHint: _previousLogin,
+      startupTimeoutSeconds: _previousTimeout,
+      transport: _previousTransport,
+      paseoProvider: _previousProvider,
+      fallback: _previousFallback,
+      directRun: _previousDirect,
+      paseoRun: _previousPaseo,
+      transportNotices: _previousNotices,
+      ...launched
+    } = launch;
     const other: LaunchDescription = withDirectories(
       {
         ...launched,
         agentName: entry.name,
         agentSource: "index",
-        command: entry.command,
-        args: entry.args,
-        env: entry.env,
-        ...(entry.startupTimeoutSeconds !== undefined ? { startupTimeoutSeconds: entry.startupTimeoutSeconds } : {}),
-        ...(entry.additionalDirectoryArgs !== undefined ? { additionalDirectoryArgs: entry.additionalDirectoryArgs } : {}),
-        ...(entry.harnessDirectories !== undefined ? { harnessDirectories: entry.harnessDirectories } : {}),
+        ...run,
         directory: target.directory,
         directorySource: "index",
       },
@@ -497,6 +538,16 @@ function recordedHarness(info: { readonly name?: unknown; readonly version?: unk
 /** The `agentInfo` objects whose version notice has been considered (one per harness process). */
 const versionNoticed = new WeakSet<object>();
 
+/** The Paseo bridges (by their `initialize` metadata, one object per process) whose daemon a
+ *  session request has reached since `initialize` reported it unreachable. */
+const daemonReached = new WeakSet<object>();
+
+/** Records that a request on this bridge (`controller.paseo`) has reached its daemon, so a session
+ *  request on it is sent without the "Paseo is not running" card (the move's `_paseo/import`). */
+export function markDaemonReached(paseo: object): void {
+  daemonReached.add(paseo);
+}
+
 /** The harness processes (by their `support` object, which every controller on a process shares)
  *  already told that their harness ignores additional directories. */
 const ignoresNoticed = new WeakSet<object>();
@@ -522,7 +573,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const recorded = recordedHarness(controller.agentInfo);
   const recorder = createSessionRecorder(
     index,
-    { agent: launch.agentName, ...(recorded ? { harness: recorded } : {}), ...(launch.agentName === AD_HOC_AGENT ? { command } : {}), ...(launch.addedDirectories ? { addedDirectories: launch.addedDirectories } : {}) },
+    { agent: launch.agentName, transport: launch.transport ?? "direct", ...(recorded ? { harness: recorded } : {}), ...(launch.agentName === AD_HOC_AGENT ? { command } : {}), ...(launch.addedDirectories ? { addedDirectories: launch.addedDirectories } : {}) },
     options.now ? { now: options.now } : {},
   );
   controller.subscribe((session) => recorder.observe(session));
@@ -552,45 +603,140 @@ export async function startOn(controller: ConnectedController, options: StartLau
     notify(ignoresDirectoriesNotice(launch));
   }
   for (const text of launch.directoryNotices ?? []) notify(text);
+  for (const text of launch.transportNotices ?? []) notify(text);
   const directories = { additionalDirectories: byArguments || byAcp ? wanted : [], send: byAcp };
 
   const target: SessionTarget | null = options.target ?? null;
-  if (target === null) {
-    try {
-      await controller.newSession(launch.directory, directories);
-    } catch (error) {
-      // The login message is the whole text; shown as any session failure (below the command line, or in the list's footer).
-      if (error instanceof LoginRequiredError) throw new SessionOpenFailure(error.message);
-      throw error;
+  // The "Paseo is not running" card (phase-2c design D3): asked before any session request when the
+  // bridge reports the daemon unreachable, and again after each `try again` that finds it still down.
+  // `initialize` is answered once per process: once a session request on it has reached the daemon,
+  // later ones (another session on the same bridge) are sent without the card.
+  const paseo = controller.paseo ?? null;
+  const daemon = paseo?.daemon ?? null;
+  const card = daemon?.state === "unreachable" && !daemonReached.has(paseo!) ? options.paseoCard : undefined;
+  let noticedMatches = false;
+
+  /** The entry as messages name it: its name, or the command's for an ad hoc harness. */
+  const entryName = launch.agentName === AD_HOC_AGENT ? commandDisplayName(launch.command) : launch.agentName;
+
+  /** The session request on `using`, and what follows it. */
+  const request = async (using: ConnectedController): Promise<StartedSession | null> => {
+    if (target === null) {
+      try {
+        await using.newSession(launch.directory, directories);
+      } catch (error) {
+        // The login message is the whole text; shown as any session failure (below the command line, or in the list's footer).
+        if (error instanceof LoginRequiredError) throw new SessionOpenFailure(error.message);
+        throw error;
+      }
+      options.attach?.(using, "new");
+      if (options.workspacePicker && needsWorkspacePicker(using.getSession())) {
+        const chosen = await pickWorkspace(using, options.workspacePicker, paseo?.daemon?.target ?? launch.agentName);
+        if (cancelled()) return null;
+        if (chosen === null) throw new SessionOpenFailure(noWorkspaceMessage(paseo?.daemon?.target ?? launch.agentName));
+      }
+      // The provider, after the workspace (read again: the workspace's set answers with every option).
+      if (options.providerPicker && needsProviderPicker(using.getSession())) {
+        const chosen = await options.providerPicker({
+          configId: PROVIDER_OPTION_ID,
+          choose: async (value) => void (await using.setConfigOption(PROVIDER_OPTION_ID, value)),
+        });
+        if (cancelled()) return null;
+        if (chosen === null) throw new SessionOpenFailure(noProviderMessage(entryName));
+      }
+      return { controller: using, recorder, mode: "new" };
     }
-    options.attach?.(controller, "new");
-    return { controller, recorder, mode: "new" };
-  }
-  // Nothing is sent, and nothing attached, to an agent that cannot reopen sessions.
-  requireReopen(controller, target.sessionId, launch);
-  // A session another generation of the harness recorded is refused before anything is sent.
-  const refused = generationRefusal(target.sessionId, target.harness, controller.profile);
-  if (refused !== null) throw new SessionOpenFailure(refused);
+    // Nothing is sent, and nothing attached, to an agent that cannot reopen sessions.
+    requireReopen(using, target.sessionId, launch);
+    // A session another generation of the harness recorded is refused before anything is sent.
+    const refused = generationRefusal(target.sessionId, target.harness, using.profile);
+    if (refused !== null) throw new SessionOpenFailure(refused);
 
-  if (launch.indexMatches > 1) notify(`${launch.indexMatches} harnesses have this session: opened with ${oneLine(launch.agentName)} (latest)`);
+    if (launch.indexMatches > 1 && !noticedMatches) {
+      noticedMatches = true;
+      notify(`${launch.indexMatches} harnesses have this session: opened with ${oneLine(launch.agentName)} (latest)`);
+    }
 
-  options.attach?.(controller, "open");
-  let mode: SessionOpenMode;
-  try {
-    mode = await controller.openSession(target.sessionId, target.directory, directories);
-  } catch (error) {
+    options.attach?.(using, "open");
+    let mode: SessionOpenMode;
+    try {
+      mode = await using.openSession(target.sessionId, target.directory, directories);
+    } catch (error) {
+      if (cancelled()) return null;
+      // The card's `try again` found the daemon still down: the card asks again.
+      if (card && isDaemonUnreachable(error)) throw error;
+      // The logged-out signature after `session/load` or `session/resume`: the login message, as for `session/new`.
+      if (error instanceof LoginRequiredError) throw new SessionOpenFailure(error.message);
+      // An older entry (no recorded harness) that an `auggie-1` harness cannot find may be a 0.x session.
+      const advice = target.harness ? null : olderEntryAdvice(using.profile, agentErrorText(error));
+      throw openFailure(error, target.sessionId, launch, [advice, options.openHint].filter(Boolean).join("; ") || undefined);
+    }
     if (cancelled()) return null;
-    // The logged-out signature after `session/load` or `session/resume`: the login message, as for `session/new`.
-    if (error instanceof LoginRequiredError) throw new SessionOpenFailure(error.message);
-    // An older entry (no recorded harness) that an `auggie-1` harness cannot find may be a 0.x session.
-    const advice = target.harness ? null : olderEntryAdvice(controller.profile, agentErrorText(error));
-    throw openFailure(error, target.sessionId, launch, [advice, options.openHint].filter(Boolean).join("; ") || undefined);
+    // Design decision 2: a session in another directory than the launch directory (the shell's)
+    // says so after its history, directly above the prompt box, wrapping like conversation text.
+    if (target.note) using.notice(target.note);
+    if (target.directory !== launch.launchDirectory) using.notice(directoryMarker(target.directory, launch.launchDirectory, homeOf(options)));
+    recorder.opened(using.getSession(), { title: target.title });
+    return { controller: using, recorder, mode };
+  };
+
+  /** The workspace picker over `using`'s connection (design D12a): the daemon's workspaces, this
+   *  harness's recent ones first, the choice set as the `Workspace` option. */
+  const pickWorkspace = (using: ConnectedController, ask: WorkspacePickerAsk, target: string) =>
+    ask({
+      target,
+      name: paseoName(paseo?.daemon?.target ?? null, paseo?.daemon?.remote === true, entryName),
+      list: async () => readWorkspaceList(await using.extMethod(WORKSPACES_LIST_METHOD, {})),
+      onChange: (listener) => using.onExtNotification((method, params) => {
+        if (method === WORKSPACES_CHANGED_METHOD) listener(params);
+      }),
+      recent: recentPlaces(index.listAll(), launch.agentName, daemonOf(paseo)),
+      folders: offeredFolders(using.getSession()),
+      // A new workspace in the project's root (`new:<root>`), or an existing workspace joined (its ID).
+      choose: async (choice) => {
+        const sessionId = using.getSession().id;
+        if (sessionId) rememberChosenWorkspace(sessionId, choice);
+        try {
+          await using.setConfigOption(WORKSPACE_OPTION_ID, choiceValue(choice));
+        } catch (error) {
+          // Refused: the choice must not stand in for the session's workspace.
+          if (sessionId) forgetChosenWorkspace(sessionId);
+          throw error;
+        }
+      },
+    });
+
+  if (!card || !daemon) return request(controller);
+  const harness = launch.agentName === AD_HOC_AGENT ? commandDisplayName(launch.command) : launch.agentName;
+  // Never for a session recorded through Paseo: the direct harness does not know its ID.
+  const direct = target === null && launch.transport === "paseo" && launch.fallback === "direct" && launch.directRun !== undefined;
+  let using = controller;
+  // The bridge's message from the last `try again`, once there is one.
+  let still: string | null = null;
+  for (;;) {
+    // The start-up silence timer waits with the card (there is no other bound).
+    const release = using.holdStartup?.() ?? (() => {});
+    let answer;
+    try {
+      answer = await card({ harness, target: daemon.target, startCommand: daemon.startCommand, desktop: daemon.desktop, direct, still: still !== null });
+    } finally {
+      release();
+    }
+    if (cancelled()) return null;
+    if (answer === "cancel") throw new SessionOpenFailure(still ?? notRunningMessage(daemon));
+    if (answer === "direct") throw new DirectFallbackChosen(harness);
+    try {
+      const started = await request(using);
+      daemonReached.add(paseo!);
+      return started;
+    } catch (error) {
+      if (cancelled() || !isDaemonUnreachable(error)) throw error;
+      still = sanitise(oneLine(error instanceof Error ? error.message : String(error)), "approval") || notRunningMessage(daemon);
+      // A controller takes one session request: the next goes through a new one on the same
+      // process, which the caller and the recorder follow.
+      using = using.reuse();
+      using.subscribe((session) => recorder.observe(session));
+      options.onConnected?.(using, recorder);
+    }
   }
-  if (cancelled()) return null;
-  // Design decision 2: a session in another directory than the launch directory (the shell's)
-  // says so after its history, directly above the prompt box, wrapping like conversation text.
-  if (target.note) controller.notice(target.note);
-  if (target.directory !== launch.launchDirectory) controller.notice(directoryMarker(target.directory, launch.launchDirectory, homeOf(options)));
-  recorder.opened(controller.getSession(), { title: target.title });
-  return { controller, recorder, mode };
 }

@@ -322,6 +322,68 @@ It is refused, with a notice and nothing sent, while a turn runs or a permission
 }
 ```
 
+### Paseo
+
+Paseo is a daemon that runs coding agents and shares them between clients: Paseo Desktop, the phone app, its command line and now acp-tui. A harness can run **through Paseo**, so the session is one Paseo can see, and you can pick it up from a different client and the other way round. This is opt-in per harness and changes nothing for a harness without it.
+
+Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH`. The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself.
+
+| Setting | Values | Default | What it does |
+| --- | --- | --- | --- |
+| `agent_servers.<name>.paseo_provider` | string | unset | Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, such as `claude`), never inferred from the entry's name. acp-tui then starts `paseo.command` with `paseo.args` and `--provider <this>`, with the entry's `env` and start-up timeout, in place of the entry's `command` and `args` (which are kept for the fallback). The entry's name, and so the harness name in the session list and the index, stays yours. Read only from your own file. |
+| `agent_servers.<name>.fallback` | `"direct"` | unset | Only with `paseo_provider`. Run the entry's own `command` and `args` directly when the bridge is not installed, or when you choose `run <name> directly` on the "Paseo is not running" card. Without it acp-tui never runs a Paseo entry directly. |
+| `paseo.command` | array of strings | `["paseo-acp-bridge"]` | The bridge program and its leading arguments. The first is looked up on the `PATH` only, as any harness program is. Read only from your own file, never from a project file, because it names a program to run. |
+| `paseo.args` | array of strings | `[]` | Arguments added after `command` for every harness run through Paseo, for example the bridge's `--host` to reach another machine's Paseo. |
+
+```jsonc config
+{
+  "agent_servers": {
+    "claude": {
+      "command": "bunx",
+      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"],
+      "paseo_provider": "claude",
+      "fallback": "direct",
+      "startup_timeout_seconds": 120,
+    },
+  },
+  "paseo": { "command": ["paseo-acp-bridge"], "args": [] },
+}
+```
+
+With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `fallback` without `paseo_provider` is an error in `acp-tui config --check`.
+
+**When the bridge is not installed.** An entry without `fallback` stops before the alternate screen with `harness 'claude' runs through Paseo (paseo_provider 'claude'), but paseo-acp-bridge was not found on the PATH`, exit status 1, and starts nothing. With `"fallback": "direct"` the entry's own command runs instead and the prompt box's border shows `running claude directly: this session is not in Paseo`.
+
+**Sessions keep their transport.** The session index records whether each session went through Paseo or ran directly, and a session reopens the way it was made, whatever the entry says now. A session recorded through Paseo is never opened by the direct fallback, because the direct harness does not know Paseo's session ID; if its entry has lost `paseo_provider`, acp-tui says so and asks you to set it again. A session made directly before you added `paseo_provider` opens directly and shows `this session runs directly; use move to Paseo to share it with Paseo`. For an entry with `paseo_provider`, `-r` and `-c` list the sessions of that provider in the launch directory.
+
+**When Paseo is not running.** If the bridge reports that Paseo's daemon cannot be reached, acp-tui shows its own card before any session starts (drawn like the indexing card, so agent text cannot imitate it):
+
+```text
+Paseo is not running
+The harness 'claude' uses Paseo at 127.0.0.1:6767.
+Start it with: systemctl --user start paseo.service, or open Paseo Desktop
+
+> 1 try again   2 run claude directly   3 cancel
+```
+
+`try again` asks the bridge again, and the card returns with `Paseo is still not running` while it fails. `run <name> directly` appears only with `"fallback": "direct"`, for a new session, and applies to that harness for the rest of the run. `cancel` (or Esc) leaves with status 1 and the bridge's message, or, over the session list, returns to the list with the message in its footer. `c` and Ctrl+C copy the start command, so you can paste it into a terminal. The `, or open Paseo Desktop` ending appears when the bridge reports that Paseo Desktop is installed and the target is the default local home; `c` still copies only the command. acp-tui never starts Paseo itself. For a Paseo on another machine the card names the target and has no command to copy. Ctrl+D leaves at once.
+
+**What the splash and the status row show.** The first identity row reads `Harness: Claude via Paseo`, then the model, taken from Paseo's own account of the agent, and the `agent` module shows the same label. A Paseo session follows the provider's behaviour rather than a harness profile, so no version notice, indexing card or login hint applies to it.
+
+**Turns from other clients.** A turn that a different client started (the phone, Paseo Desktop) is mirrored in your conversation as it happens, exactly as every Paseo client mirrors it: its prompt is drawn like one of yours, the activity line reads `running 12s`, and its end line reads as your own turns' do (`end turn`, `cancelled` when a different client stopped it, `interrupted` when you did, or the error when it failed). While it runs, a prompt you type is refused with `a turn is already running; wait for it to end`, and the draft stays in the box. You can stop the turn with the double Esc, as your own.
+
+**Permissions answered elsewhere.** When a permission request is answered on a different client, its card closes and the record reads exactly as if you had chosen that option here (`reject once`, coloured by whether it allowed or rejected). If you and a different client answer at once, the first answer wins and your record shows it with a note, for example `reject once · your answer was too late`.
+
+**The connection.** If acp-tui's link to Paseo drops, the status row's connection state reads `reconnecting to Paseo`, then `disconnected from Paseo` if it does not come back.
+
+**Reload on a reset.** If Paseo rewrites a session's history (after a restart of the daemon, for instance), acp-tui reloads the conversation, keeps your place at the end and shows `history changed in Paseo; reloaded`. If Paseo cannot read the history, you get its message instead.
+
+**Leaving.** Ctrl+D during a turn asks again with `ctrl+d again to detach; the turn goes on in Paseo`: leaving a Paseo session detaches and never stops its turn.
+
+**A workspace for a remote Paseo.** For Paseo on this machine nothing changes: a new session uses the directory you started acp-tui in. For a Paseo on another machine (the bridge's `--host`) that directory means nothing there, so a new session opens a picker in two steps. The first, `Choose a project on Paseo (<host>, <name>)`, lists the projects on that Paseo (those you used most recently first, with each root beside its name), filtered as you type. Enter on a project opens `Choose a workspace in <project>`: `New workspace in <project>` first, then the project's workspaces, most recently active first, each with its status, its last activity (`5 minutes ago`) and its kind when it is not a plain directory (`worktree`). Enter on `New workspace in <project>` makes a new workspace in the project's root; Enter on a workspace joins it. A project with no workspaces skips the second step and makes a new one. Esc in the second step goes back to the projects; Esc in the first leaves with `no workspace chosen for <target>`. When the bridge starts with no provider (no `--provider`), a new session then opens the `Provider` picker before the first prompt; Esc there leaves with `no provider chosen for <name>`. A remote session shows its workspace in place of the launch directory: the splash's second identity row reads `app · /srv/app`, and so does the status row's `cwd` module. In the session list a remote Paseo's sessions ignore the "this directory" scope, the harness column reads `Paseo (<host>, <name>)` (`local` for a Paseo on this machine) and the directory column `app (remote)`.
+
+**Move this session to Paseo.** A direct session of a harness that has `paseo_provider` can be moved: choose `Move this session to Paseo` from the `?` palette or type `/move-to-paseo`. A card asks first (`Move this session to Paseo?` and `It carries on here, and also shows in Paseo Desktop and on your phone.`, with `move` and `cancel`, `cancel` selected), then acp-tui stops the harness, the bridge imports the session into Paseo and acp-tui reopens it there, with its draft. The old session ID then leads to the new one (`acp-tui --resume <old>` opens the Paseo session, with a notice), and the old session is no longer listed. It is refused, with the reason, while a turn, card or permission is open, before the session has had a prompt, for a session already in Paseo, and for a harness without `paseo_provider`; the bridge may also refuse (a session still open in another program, or a provider that cannot import). When something fails the session runs directly again.
+
 ### Screen and terminals
 
 | Setting | Values | Default | What it does |
@@ -543,7 +605,7 @@ Before 14 October 2026 the title read `acp-tui | <session title>`, or `acp-tui |
 
 ### The slash menu
 
-`/` in an empty prompt box opens the slash menu. It lists the agent's own commands first (what the agent advertises with `available_commands_update`), then a group `acp-tui` with acp-tui's commands under slash names: `/add-dir`, `/effort`, `/exit` (detach), `/export`, `/find`, `/help`, `/mode`, `/model` and `/sessions`. Each group is in alphabetical order of name, ignoring case, whatever order the agent sent its commands in. Each is listed only while it can run (no `/effort` unless the agent offers a thinking level) and is left out when the agent advertises a command of the same name, which keeps the name. While you type a filter, each group lists its matches in three tiers, each in alphabetical order: the entries in whose name every word of the filter starts the name or a word of it (after `-`, `_`, `:`, `.` or a space), then those whose name holds every word elsewhere, then those matched only through their description, which a muted line `-- matching descriptions --` sets apart (it is not an entry: the keys and the mouse pass over it). The selection starts on the first name match (in either group), so `/appl` selects `/openspec-apply-change` ahead of a command whose description mentions an application. The command palette and the pickers filter as before.
+`/` in an empty prompt box opens the slash menu. It lists the agent's own commands first (what the agent advertises with `available_commands_update`), then a group `acp-tui` with acp-tui's commands under slash names: `/add-dir`, `/effort`, `/exit` (detach), `/export`, `/find`, `/help`, `/mode`, `/model`, `/move-to-paseo` and `/sessions`. Each group is in alphabetical order of name, ignoring case, whatever order the agent sent its commands in. Each is listed only while it can run (no `/effort` unless the agent offers a thinking level) and is left out when the agent advertises a command of the same name, which keeps the name. While you type a filter, each group lists its matches in three tiers, each in alphabetical order: the entries in whose name every word of the filter starts the name or a word of it (after `-`, `_`, `:`, `.` or a space), then those whose name holds every word elsewhere, then those matched only through their description, which a muted line `-- matching descriptions --` sets apart (it is not an entry: the keys and the mouse pass over it). The selection starts on the first name match (in either group), so `/appl` selects `/openspec-apply-change` ahead of a command whose description mentions an application. The command palette and the pickers filter as before.
 
 Enter on an agent command always puts `/<name> ` in the prompt box (with the command's argument hint as a placeholder, when the agent sends one) and sends nothing: an agent that sends no hint may still take arguments, as Claude's skills do, so type the arguments and press Enter again, or press Enter again at once for a command that takes none. Enter on one of acp-tui's commands runs it, as it does from the command palette, except `/add-dir`, which takes a path and is completed like an agent command; the key that does the same is shown beside each. Tab (the `slash` key context's `complete`, see [Keys](#keys)) completes the selected entry whatever it is, `/model ` included, so arguments can follow it; the menu's bottom border names Enter's action for the selected entry (`enter complete` or `enter run`) and the completion key (`tab complete`). A prompt that starts with `/` is sent without the spaces at its end, so a completed `/compact ` reaches the agent as `/compact`; other prompts are sent as typed.
 

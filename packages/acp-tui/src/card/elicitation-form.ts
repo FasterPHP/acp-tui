@@ -8,7 +8,7 @@
 // answers on the strength of it.
 import type { CreateElicitationRequest, ElicitationContentValue, ElicitationSchema } from "@agentclientprotocol/sdk";
 import { sanitise } from "acp-model";
-import { cardInner, NO_FRAME_PADDING, wrapText, type CardSegment, type FramePadding } from "../app/permission.ts";
+import { cardInner, NO_FRAME_PADDING, OPTION_GAP, wrapText, type CardSegment, type FramePadding } from "../app/permission.ts";
 import { LIVE_PERMISSION_GLYPHS } from "../conversation/live-glyphs.ts";
 import { displayWidth, fitSegments, truncateEnd, type Segment } from "../layout/segments.ts";
 import type { TokenName } from "../theme/index.ts";
@@ -208,6 +208,9 @@ export const URL_WAITING = "Waiting for the agent to finish. The link can still 
 /** The header word that tells an agent's question from a permission request (design D7). */
 export const QUESTION_WORD = "Question";
 
+/** The header word of acp-tui's own cards (indexing, Paseo not running, move): `Decision from acp-tui`. */
+export const DECISION_WORD = "Decision";
+
 /**
  * The card's rows for `width` columns, in the permission card's frame, fill and marker (it sits in
  * the same docked position and needs the same anti-spoofing marks): the top border names the page
@@ -220,7 +223,7 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
   const padding = style.padding ?? NO_FRAME_PADDING;
   const inner = cardInner(width, padding.columns);
   // Every page's header starts with the word `Question`, never `Permission` (design D7).
-  const heading = page.kind === "question" ? `${QUESTION_WORD} ${page.index + 1} of ${page.count}` : QUESTION_WORD;
+  const heading = page.kind === "question" ? `${QUESTION_WORD} ${page.index + 1} of ${page.count}` : page.kind === "client" ? DECISION_WORD : QUESTION_WORD;
   const subtitle = page.kind === "question" ? page.formTitle : page.kind === "review" ? "Review your answers" : page.kind === "client" ? page.subtitle : "Open a link";
 
   // Top border: `╭─ ◊ Question 1 of 3  Set up the change ───╮`.
@@ -231,7 +234,7 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
   ];
   const headWidth = 3 + 2 + displayWidth(heading);
   const room = width - headWidth - 3;
-  if (subtitle && room > 4) head.push({ text: `  ${truncateEnd(subtitle, room - 2)}`, token: "muted" });
+  if (subtitle && room > 4) head.push({ text: `${page.kind === "client" ? " " : "  "}${truncateEnd(subtitle, room - (page.kind === "client" ? 1 : 2))}`, token: "muted" });
   const used = head.reduce((n, s) => n + displayWidth(s.text), 0);
   const top: CardSegment[] = [...head, { text: ` ${g.horizontal.repeat(Math.max(0, width - used - 2))}`, token: frameToken }, { text: g.topRight, token: frameToken }];
   const topFitted = displayWidth(top.map((s) => s.text).join("")) > width ? [...head.slice(0, 3), { text: g.topRight, token: frameToken } as CardSegment] : top;
@@ -240,6 +243,22 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
   const fixed: CardSegment[][] = [];
   const flexible: { rows: CardSegment[][]; min: number }[] = [];
   const text = (t: string, token: TokenName): CardSegment[] => [{ text: t, token }];
+  // Numbered options on one row when they fit the text area, else one per row (as the permission
+  // card's), each label cut to the row: never drawn over the frame.
+  const optionRows = (labels: readonly string[], cursor: number | null, clickable: boolean): CardSegment[][] => {
+    const pieces = labels.map((label, i): CardSegment[] => {
+      const number = `${i + 1}`;
+      const where = clickable ? { option: i } : {};
+      return [
+        { text: number, token: style.focused ? "accent" : "muted", ...where, ...sel(i === cursor) },
+        { text: ` ${truncateEnd(label, Math.max(1, inner - number.length - 1))}`, token: style.focused ? "text" : "muted", ...where, ...sel(i === cursor) },
+      ];
+    });
+    const widths = pieces.map((p) => p.reduce((n, seg) => n + displayWidth(seg.text), 0));
+    const oneRow = widths.reduce((a, b) => a + b, 0) + OPTION_GAP.length * Math.max(0, pieces.length - 1) <= inner;
+    return oneRow ? [pieces.flatMap((p, i) => (i === 0 ? p : [{ text: OPTION_GAP, token: "muted" as TokenName }, ...p]))] : pieces;
+  };
+  let urlOptionRows = 1;
 
   if (page.kind === "question") {
     const q = page.question;
@@ -288,23 +307,19 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
       for (const row of wrapText(p.text, inner - indent)) fixed.push([...(indent > 0 ? [{ text: " ".repeat(indent), token: "text" as TokenName }] : []), { text: row, token: p.token }]);
     }
     fixed.push([]);
-    const row: CardSegment[] = [];
-    page.options.forEach((label, i) => {
-      if (i > 0) row.push({ text: "   ", token: "muted" });
-      row.push({ text: `${i + 1}`, token: style.focused ? "accent" : "muted", option: i, ...sel(i === page.cursor) }, { text: ` ${label}`, token: style.focused ? "text" : "muted", option: i, ...sel(i === page.cursor) });
-    });
-    fixed.push(row);
+    fixed.push(...optionRows(page.options, page.cursor, true));
+    // A blank row between the options and the hint border, however short the pane (the card's
+    // padding rows give way first, this one does not).
+    fixed.push([]);
   } else {
     flexible.push({ rows: wrapText(page.message, inner).slice(0, 3).map((t) => text(t, "text")), min: 1 });
     // The whole URL, wrapped and never cut: the user approves what they can read.
     for (const row of wrapText(page.url, inner)) fixed.push(text(row, "accent"));
     if (page.waiting) flexible.push({ rows: wrapText(URL_WAITING, inner).map((t) => text(t, "muted")), min: 1 });
-    const row: CardSegment[] = [];
-    (page.waiting ? URL_WAITING_OPTIONS : URL_OPTIONS).forEach((label, i) => {
-      if (i > 0) row.push({ text: "   ", token: "muted" });
-      row.push({ text: `${i + 1}`, token: style.focused ? "accent" : "muted", ...sel(i === page.cursor) }, { text: ` ${label}`, token: style.focused ? "text" : "muted", ...sel(i === page.cursor) });
-    });
-    fixed.push(row);
+    // The options are the last fixed rows (stacked when they do not fit on one).
+    const options = optionRows(page.waiting ? URL_WAITING_OPTIONS : URL_OPTIONS, page.cursor, false);
+    urlOptionRows = options.length;
+    fixed.push(...options);
   }
 
   // Fit: the flexible parts shrink (to their minimum) before the fixed rows are cut.
@@ -320,7 +335,7 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
     page.kind === "question"
       ? [...(flexible[0]?.rows ?? []), fixed[0]!, ...(page.question.description ? (flexible[1]?.rows ?? []) : []), ...fixed.slice(1)]
       : page.kind === "url"
-        ? [...(flexible[0]?.rows ?? []), ...fixed.slice(0, -1), ...(page.waiting ? (flexible[1]?.rows ?? []) : []), fixed.at(-1)!]
+        ? [...(flexible[0]?.rows ?? []), ...fixed.slice(0, -urlOptionRows), ...(page.waiting ? (flexible[1]?.rows ?? []) : []), ...fixed.slice(-urlOptionRows)]
         : fixed;
 
   const framed = (content: CardSegment[]): CardSegment[] => {

@@ -59,7 +59,7 @@
 // an overlay has focus, and without such an option they say so.
 import { agentErrorText } from "../agent/errors.ts";
 import { profileFor } from "../agent/harness-profiles.ts";
-import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, For, Show, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, For, Show, untrack, type Accessor, type JSX } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { TextAttributes, type BoxRenderable, type KeyEvent } from "@opentui/core";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
@@ -77,6 +77,8 @@ import { actionLabel, keysFor, type KeyContext } from "../keys/keymap.ts";
 import { commandCatalogue, CONTEXT_PRIORITY, registerContext, type CatalogueEntry, type ContextHandlers } from "../keys/register.ts";
 import { spanStyle as toSpan } from "../theme/index.ts";
 import { testHooks } from "../renderer/test-hooks.ts";
+import type { DebugLogger } from "../log.ts";
+import type { ConfigChoiceAsk, ConfigChoiceQuestion } from "../session/provider-choice.ts";
 import { helpItems } from "./help.ts";
 import { problemDetail, problemItems } from "./problems.ts";
 import { filterItems, firstActive, moveSelection, overlayLayout, pageSelection, PICKER_FILTER_ABOVE, type ListItem, type OverlaySegment } from "./list.ts";
@@ -153,7 +155,7 @@ export interface ListSource {
 type Mode =
   | { readonly kind: "palette"; readonly typed: string | null }
   | { readonly kind: "agent"; readonly typed: string | null }
-  | { readonly kind: "picker"; readonly configId: string }
+  | { readonly kind: "picker"; readonly configId: string; readonly required?: PendingChoice }
   | { readonly kind: "help" }
   | { readonly kind: "problems" }
   | { readonly kind: "restart"; readonly text: string };
@@ -170,11 +172,48 @@ export const CHANGE_TIMEOUT_MS = 30000;
 /** How long that warning stays. */
 export const CHANGE_TIMEOUT_NOTICE_MS = 8000;
 
-export function createPalette(): Palette {
-  return { overlay: () => <PaletteOverlay /> };
+/** A choice the start cannot go on without, asked in a config option's picker. */
+interface PendingChoice {
+  readonly question: ConfigChoiceQuestion;
+  answer(value: string | null): void;
 }
 
-export function PaletteOverlay(): JSX.Element {
+/** The start's way into a config option's picker for a choice it needs before the first prompt (the
+ *  provider of a new session through Paseo; spec tui-paseo "Provider chosen before the first
+ *  prompt"). The picker opens in the palette's place, lists the option's values but the empty one,
+ *  and stays until a value is set or Esc answers null; any other way of closing it opens it again. */
+export interface RequiredChoiceHost {
+  readonly ask: ConfigChoiceAsk;
+  /** The choice being asked, or null. */
+  readonly pending: Accessor<PendingChoice | null>;
+}
+
+export function createRequiredChoiceHost(options: { readonly logger?: DebugLogger } = {}): RequiredChoiceHost {
+  const [pending, setPending] = createSignal<PendingChoice | null>(null);
+  return {
+    pending,
+    ask: (question) =>
+      new Promise<string | null>((resolve) => {
+        options.logger?.log({ event: "required_choice", action: "open", configId: question.configId });
+        const asked: PendingChoice = {
+          question,
+          answer: (value) => {
+            if (pending() !== asked) return;
+            options.logger?.log({ event: "required_choice", action: "close", chosen: value !== null });
+            setPending(null);
+            resolve(value);
+          },
+        };
+        setPending(asked);
+      }),
+  };
+}
+
+export function createPalette(options: { readonly required?: RequiredChoiceHost } = {}): Palette {
+  return { overlay: () => <PaletteOverlay {...(options.required ? { required: options.required } : {})} /> };
+}
+
+export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost } = {}): JSX.Element {
   const { store, actions, theme, config } = useApp();
   const { keymap, keyMap, controller } = useKeys();
   const dims = useTerminalDimensions();
@@ -266,14 +305,16 @@ export function PaletteOverlay(): JSX.Element {
     empty: noAgentCommands,
   };
 
-  const pickerSource = (configId: string): ListSource => ({
+  const pickerSource = (configId: string, required?: PendingChoice): ListSource => ({
     title: () => {
       const option = pickerOption(configId);
       return option ? clean(option.name) : "";
     },
     items: () => {
       const option = pickerOption(configId);
-      return option ? pickerItems(option, modelSettings()) : [];
+      const all = option ? pickerItems(option, modelSettings()) : [];
+      // A required choice never offers the empty value (`No provider chosen`).
+      return required ? all.filter((item) => item.id !== "") : all;
     },
     filter: () => items().length > PICKER_FILTER_ABOVE,
     placeholder: "type to search",
@@ -288,9 +329,54 @@ export function PaletteOverlay(): JSX.Element {
     enter: "apply",
     initial: (items) => Math.max(0, items.findIndex((item) => item.current)),
     choose: (item) => {
+      if (required) return chooseRequired(required, item);
       close();
       if (!item.current) apply(configId, item.id);
     },
+  });
+
+  // A required choice (`createRequiredChoiceHost`): what held the slot and the focus when it was
+  // asked, put back when it is answered (the session list, for its "New session with" row).
+  let requiredBefore: { readonly asked: PendingChoice; readonly overlay: string | null; readonly focus: Focus } | null = null;
+  const [requiredBusy, setRequiredBusy] = createSignal(false);
+  const finishRequired = (asked: PendingChoice, value: string | null) => {
+    const before = requiredBefore?.asked === asked ? requiredBefore : null;
+    requiredBefore = null;
+    asked.answer(value);
+    batch(() => {
+      setMode(null);
+      if (store.ui.overlay !== PALETTE_OVERLAY) return;
+      const overlay = before?.overlay ?? null;
+      store.setOverlay(overlay);
+      if (store.ui.focus === "overlay") store.setFocus(overlay !== null ? "overlay" : before && before.focus !== "overlay" ? before.focus : "prompt");
+    });
+  };
+  const chooseRequired = (asked: PendingChoice, item: ListItem) => {
+    if (requiredBusy()) return;
+    setRequiredBusy(true);
+    asked.question.choose(item.id).then(
+      () => {
+        setRequiredBusy(false);
+        finishRequired(asked, item.id);
+      },
+      (error: unknown) => {
+        setRequiredBusy(false);
+        const option = pickerOption(asked.question.configId);
+        controller.notify(`could not change ${option ? clean(option.name) : clean(asked.question.configId)}: ${clean(agentErrorText(error))}`, "warning");
+      },
+    );
+  };
+  // Opened when asked, and again whenever something else closed it before it was answered.
+  createEffect(() => {
+    const asked = props.required?.pending() ?? null;
+    const m = mode();
+    if (asked === null || (m?.kind === "picker" && m.required === asked)) return;
+    untrack(() => {
+      if (requiredBefore?.asked !== asked) {
+        requiredBefore = { asked, overlay: store.ui.overlay === PALETTE_OVERLAY ? null : store.ui.overlay, focus: store.ui.focus };
+      }
+      open({ kind: "picker", configId: asked.question.configId, required: asked });
+    });
   });
 
   const helpSource: ListSource = {
@@ -356,11 +442,15 @@ export function PaletteOverlay(): JSX.Element {
     if (m.kind === "restart") return restartSource;
     if (m.kind === "palette") return paletteSource;
     if (m.kind === "agent") return agentSource;
-    if (m.kind === "picker") return pickerSource(m.configId);
+    if (m.kind === "picker") return pickerSource(m.configId, m.required);
     if (m.kind === "problems") return problemsSource;
     return helpSource;
   });
   const items = createMemo((): readonly ListItem[] => source()?.items() ?? []);
+  const requiredOpen = () => {
+    const m = mode();
+    return m?.kind === "picker" && m.required !== undefined;
+  };
   const filterable = () => source()?.filter() ?? false;
   const shown = createMemo(() => {
     const query = filterable() ? filter() : "";
@@ -637,6 +727,10 @@ export function PaletteOverlay(): JSX.Element {
     keyHelp: () => toggle("help"),
     configProblems: () => toggle("problems"),
     addDirectory: insertAddDirectory,
+    moveToPaseo: () => {
+      void actions.moveToPaseo?.();
+      return true;
+    },
     cycleMode: () => cycle("mode"),
     cycleThoughtLevel: () => cycle("thought_level"),
   });
@@ -738,6 +832,11 @@ export function PaletteOverlay(): JSX.Element {
     },
     close: () => {
       const m = mode();
+      // Esc on a required choice answers that none was made.
+      if (m?.kind === "picker" && m.required) {
+        if (!requiredBusy()) finishRequired(m.required, null);
+        return;
+      }
       const typed = m?.kind === "palette" || m?.kind === "agent" ? m.typed : null;
       close();
       // Esc after `?` or `/`: the character goes into the prompt box as text.
@@ -788,7 +887,7 @@ export function PaletteOverlay(): JSX.Element {
         position="absolute"
         left={0}
         bottom={layout().bottom}
-        zIndex={100}
+        zIndex={requiredOpen() ? 200 : 100}
         width={dims().width}
         height={layout().lines.length}
         flexDirection="column"

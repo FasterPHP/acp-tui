@@ -12,8 +12,10 @@ import { useKeys } from "../keys/context.ts";
 import { useApp } from "../app/context.ts";
 import { createElicitationHost, ElicitationCard, type ElicitationHost, type UrlActionOptions } from "./elicitation.tsx";
 import { IndexingCard, type IndexingHost } from "./indexing.tsx";
+import { PaseoCard, type PaseoCardHost } from "./paseo.tsx";
+import { SESSION_LIST_OVERLAY } from "../session/store.ts";
 
-export function createChromeCard(host: ElicitationHost, urlActions: UrlActionOptions = {}, indexing?: IndexingHost): BlockComponent {
+export function createChromeCard(host: ElicitationHost, urlActions: UrlActionOptions = {}, indexing?: IndexingHost, paseo?: PaseoCardHost): BlockComponent {
   return (props: BlockProps): JSX.Element => {
     const { controller } = useKeys();
     const { store } = useApp();
@@ -26,11 +28,16 @@ export function createChromeCard(host: ElicitationHost, urlActions: UrlActionOpt
       store.session.openPermissionId === null &&
       store.session.state === "idle";
     // Tab from the conversation reaches the elicitation and indexing cards as it does a permission card.
-    controller.setCardProbe(() => host.current() !== null || asking());
+    // The "Paseo is not running" card comes before any session, so nothing else is open with it;
+    // over the session list it is drawn by the overlay instead (src/card/paseo.tsx `PaseoCardOverList`).
+    const paseoDocked = () => paseo !== undefined && paseo.current() !== null && store.ui.overlay !== SESSION_LIST_OVERLAY;
+    controller.setCardProbe(() => paseoDocked() || host.current() !== null || asking());
     onCleanup(() => controller.setCardProbe(null));
     return (
-      <Show when={host.current() !== null} fallback={<Show when={asking()} fallback={<PermissionCard {...props} />}><IndexingCard {...props} host={indexing!} /></Show>}>
-        <ElicitationCard {...props} host={host} urlActions={urlActions} />
+      <Show when={!paseoDocked()} fallback={<PaseoCard {...props} host={paseo!} />}>
+        <Show when={host.current() !== null} fallback={<Show when={asking()} fallback={<PermissionCard {...props} />}><IndexingCard {...props} host={indexing!} /></Show>}>
+          <ElicitationCard {...props} host={host} urlActions={urlActions} />
+        </Show>
       </Show>
     );
   };
@@ -49,7 +56,7 @@ export interface Cards {
 /** The docked cards: the permission card, the elicitation card and the indexing card in one block.
  *  `urlActions`: how the elicitation card opens and copies a URL (the clipboard mode, and test
  *  stubs); `indexing`: the run's indexing host (src/card/indexing.tsx). */
-export function createCards(urlActions: UrlActionOptions = {}, indexing?: IndexingHost): Cards {
+export function createCards(urlActions: UrlActionOptions = {}, indexing?: IndexingHost, paseo?: PaseoCardHost): Cards {
   const host = createElicitationHost();
-  return { block: createChromeCard(host, urlActions, indexing), elicitation: host, cancel: () => host.cancelAll() };
+  return { block: createChromeCard(host, urlActions, indexing, paseo), elicitation: host, cancel: () => host.cancelAll() };
 }
