@@ -162,6 +162,12 @@ describe("Answering the checklist", () => {
     expect(await askHarnessChoice(scripted(["1", ""]), options(detected({ claude: "/b/claude" })))).toEqual({ kind: "none" });
   });
 
+  test("nothing ticked with entries of the file's own that are no examples: the default question among them, not none", async () => {
+    const io = scripted(["", ""]);
+    expect(await askHarnessChoice(io, options(detected(), { enabled: ["other", "fake"] }))).toEqual({ kind: "choice", choice: { enabled: [], defaultName: "other" } });
+    expect(io.output()).toContain("Which should acp-tui start by default? 1 other, 2 fake [1]: ");
+  });
+
   test("the checklist's prompt is > after the instructions", async () => {
     const io = scripted([""]);
     await askChecklist(io, options(detected({ claude: "/b/claude" })));

@@ -202,10 +202,12 @@ export async function askDefault(io: PromptIo, names: readonly string[], suggest
 export async function askHarnessChoice(io: PromptIo, options: ChecklistOptions): Promise<PromptOutcome> {
   const ticked = await askChecklist(io, options);
   if (ticked === null) return { kind: "cancel" };
-  if (ticked.length === 0) return { kind: "none" };
   const enabled = selectableHarnesses().filter((n) => ticked.includes(n));
   const others = (options.enabled ?? []).filter((n) => !ticked.includes(n) && !options.detections.some((d) => d.name === n));
   const candidates = [...ticked, ...others];
+  // Nothing ticked is `none` only when the file has no entry of its own either: with one (an entry
+  // that is no example), the default question still applies.
+  if (candidates.length === 0) return { kind: "none" };
   const current = options.currentDefault ?? null;
   if (current !== null && candidates.includes(current)) return { kind: "choice", choice: { enabled, defaultName: current } };
   if (candidates.length === 1) return { kind: "choice", choice: { enabled, defaultName: candidates[0]! } };
