@@ -11,6 +11,12 @@
 //                                                    install (default ~/.local/bin)
 //   bun run install-cli --uninstall [--dir <path>]   remove the stub it wrote
 //
+// On a terminal (stdin and stdout), with no `--harness` and no configuration file, it asks first
+// which harnesses to enable (harness-setup D8; the checklist and default question of
+// src/setup/prompt.ts, which import no OpenTUI): the answer is handed on as `--harness` and
+// `--default` would be, a cancel (`q` or end of input) writes nothing and exits 1, and Ctrl+C is the
+// terminal's SIGINT. `--harness` never asks, and an existing configuration is never asked about.
+//
 // It overwrites a file only if the file carries its own marker or is the phase-1a launcher
 // (recognised by its header); any other file is kept unless `--force`. `--uninstall` removes
 // only a stub carrying the marker. ACP_TUI_ROOT overrides the checkout path when the stub runs.
@@ -218,11 +224,14 @@ at its default, when there is none. Without --harness it enables no harness: eve
 a commented example, which you uncomment to enable. An existing configuration is never
 replaced, not even with --force, and --uninstall leaves it alone.
 
+On a terminal, with no --harness and no configuration yet, it first asks which harnesses to
+enable (the ones found on your PATH are ticked); q cancels, and nothing is installed.
+
 --harness claude,codex puts those harnesses in effect in the new configuration, and makes
 --default (else the first one named) the harness a plain \`acp-tui\` starts. It takes the names
 of the examples in \`acp-tui config --print-default\`, such as auggie, claude, codex, opencode
 and agy. Install the harness itself too. If the configuration already exists, it is
-kept and install-cli says what to change in it.
+kept, install-cli asks nothing, and it says to run \`acp-tui setup --harness <names>\`.
 
 Every install also writes config.dist.jsonc beside it: the default configuration of this
 version, never read by acp-tui, for comparison with your config.jsonc (or run
@@ -350,12 +359,50 @@ function removeDistConfiguration(file: string, io: Io): void {
 export interface Io {
   stdout: (text: string) => void;
   stderr: (text: string) => void;
+  /** Whether stdin and stdout are terminals: the checklist is asked only when both are. False when
+   *  not given, so a caller that names neither never asks. */
+  stdinIsTTY?: boolean;
+  stdoutIsTTY?: boolean;
+  /** Where the checklist is written and answered; default the process's own streams, opened only
+   *  when the question is asked. */
+  prompt?: import("../src/setup/prompt.ts").PromptIo & { close?(): void };
+}
+
+/** The process's own `Io`: the streams, and whether they are terminals. */
+function processIo(): Io {
+  return {
+    stdout: (t) => void process.stdout.write(t),
+    stderr: (t) => void process.stderr.write(t),
+    stdinIsTTY: process.stdin.isTTY === true,
+    stdoutIsTTY: process.stdout.isTTY === true,
+  };
+}
+
+/**
+ * The question at install (harness-setup D8): the checklist of the harnesses found on the PATH and
+ * the default question, when the install is on a terminal. The prompt modules import no OpenTUI
+ * (the header's rule), and are loaded only when the question is asked.
+ */
+async function askChoice(io: Io, env: Record<string, string | undefined>, platform: Platform): Promise<import("../src/setup/prompt.ts").PromptOutcome> {
+  const { detectHarnesses } = await import("../src/setup/detect.ts");
+  const { askHarnessChoice, lineIo } = await import("../src/setup/prompt.ts");
+  const prompt = io.prompt ?? lineIo();
+  try {
+    return await askHarnessChoice(prompt, { detections: detectHarnesses({ env, platform }), platform });
+  } finally {
+    prompt.close?.();
+  }
+}
+
+/** The `acp-tui setup` line that applies a choice to an existing file. */
+function setupLine(choice: HarnessChoice): string {
+  return `acp-tui setup --harness ${choice.enabled.join(",")}${choice.enabled.length > 1 ? ` --default ${choice.defaultName}` : ""}`;
 }
 
 /** Runs the installer; resolves to the process exit code. */
 export async function main(
   argv: readonly string[],
-  io: Io = { stdout: (t) => void process.stdout.write(t), stderr: (t) => void process.stderr.write(t) },
+  io: Io = processIo(),
   env: Record<string, string | undefined> = process.env,
   platform: Platform = process.platform,
 ): Promise<number> {
@@ -426,6 +473,17 @@ export async function main(
     }
   }
 
+  // The question comes before anything is written, so a cancel leaves nothing behind (harness-setup
+  // D8). With a configuration already there the install never edits it, so it asks nothing.
+  if (choice === undefined && io.stdinIsTTY === true && io.stdoutIsTTY === true && !lstatOrNull((await configModules()).userConfigFile(env))) {
+    const answer = await askChoice(io, env, platform);
+    if (answer.kind === "cancel") {
+      io.stderr("install-cli: cancelled; nothing was installed\n");
+      return 1;
+    }
+    if (answer.kind === "choice") choice = answer.choice;
+  }
+
   mkdirSync(parsed.dir, { recursive: true });
   // Write beside the target and rename over it, so a running copy is never half-written and a
   // forced replacement of a symlink replaces the link rather than its destination.
@@ -467,6 +525,7 @@ export async function main(
   if (!outcome.created && choice) {
     io.stderr(
       `install-cli: warning: --harness was not applied, because a configuration already exists and is never replaced. ` +
+        `Run \`${setupLine(choice)}\` to apply it. ` +
         `To use ${harnessList(choice.enabled)}, add ${choice.enabled.length === 1 ? "its entry" : "their entries"} under agent_servers in ${outcome.file} ` +
         `(the lines are in ${DIST_FILE_NAME} beside it, or in acp-tui config --print-default) and set "default_agent_server": "${choice.defaultName}"; ` +
         `or move the file away and run install-cli again\n`,
@@ -478,4 +537,4 @@ export async function main(
   return 0;
 }
 
-if (import.meta.main) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main) process.exit(await main(process.argv.slice(2), processIo()));

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Installing
+
+- `bun run install-cli` in a terminal, with no `--harness` and no configuration file, first asks which harnesses to enable (the ones found on your `PATH` are ticked) and which starts by default, then writes the file `--harness` would have written. `q` cancels and installs nothing; `--harness` and scripts never ask. With a configuration already there it asks nothing and says to run `acp-tui setup --harness <names>`; its note for a file with no harness enabled now names `acp-tui setup` first.
+
 ### Other changes
 
 - When the Codex adapter `codex-acp` is not installed, the error now ends with its install line, `npm install -g @agentclientprotocol/codex-acp`.
