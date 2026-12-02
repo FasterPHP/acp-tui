@@ -865,13 +865,13 @@ describe("install-cli asks (harness-setup)", () => {
   /** `path` and the install directory (so its "not on your PATH" warning stays out of the way). */
   const envOf = (home: string, path: string) => {
     const joined = [path, join(home, "bin")].join(delimiter);
-    return { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, "config"), PATH: joined, Path: joined };
+    return { HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: join(home, "config"), PATH: joined, Path: joined, PATHEXT: ".COM;.EXE;.BAT;.CMD" };
   };
 
   test("Checklist at install: claude and codex found, Enter at the checklist and at the default question", async () => {
     const home = scratch();
     const bin = join(home, "bin");
-    const found = stubs(["claude", "codex-acp"]);
+    const found = stubs(["claude", "codex-acp"], WINDOWS);
     const { io, out, err, shown } = collect(["", ""]);
     expect(await installMain(["--dir", bin], io, envOf(home, found))).toBe(0);
     expect(classify(readFileSync(join(bin, WINDOWS ? "acp-tui.cmd" : "acp-tui"), "utf8"))).toBe("stub");
@@ -886,7 +886,7 @@ describe("install-cli asks (harness-setup)", () => {
   test("the choice is the one `--harness` with the same names and default writes", async () => {
     const homeA = scratch();
     const homeB = scratch();
-    const found = stubs(["claude", "codex-acp"]);
+    const found = stubs(["claude", "codex-acp"], WINDOWS);
     const { io } = collect(["", "2"]);
     expect(await installMain(["--dir", join(homeA, "bin")], io, envOf(homeA, found))).toBe(0);
     expect(await installMain(["--dir", join(homeB, "bin"), "--harness", "claude,codex", "--default", "codex"], collect([]).io, envOf(homeB, found))).toBe(0);
@@ -918,7 +918,7 @@ describe("install-cli asks (harness-setup)", () => {
     const home = scratch();
     const bin = join(home, "bin");
     const { io, err } = collect([""]);
-    expect(await installMain(["--dir", bin], io, envOf(home, stubs(["claude", "codex-acp"])))).toBe(1);
+    expect(await installMain(["--dir", bin], io, envOf(home, stubs(["claude", "codex-acp"], WINDOWS)))).toBe(1);
     expect(err.join("")).toContain("nothing was installed");
     expect(existsSync(bin)).toBe(false);
     expect(existsSync(join(home, "config"))).toBe(false);

@@ -293,7 +293,7 @@ describe("Setup reports its changes", () => {
     const h = setupHome(NO_ENTRIES);
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "auggie,claude"], io, h.context)).toBe(0);
-    expect(io.out()).toMatch(/enabled auggie: added under agent_servers \(line \d+\)\n {2}auggie is not installed: npm install -g @augmentcode\/auggie/);
+    expect(io.out()).toMatch(/enabled auggie: added under agent_servers \(line \d+\)\n {2}auggie is not installed: npm(?:\.cmd)? install -g @augmentcode\/auggie/);
     expect(io.out()).toMatch(/enabled claude: added under agent_servers \(line \d+\)\n {2}claude \(Claude Code\) was not found on the PATH\n/);
   });
 
