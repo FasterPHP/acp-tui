@@ -34,6 +34,22 @@ export interface AgentExample {
   /** False for an example that cannot be put in effect as written (its entry holds a placeholder to
    *  replace), so `install-cli --harness` does not offer it. */
   readonly selectable?: false;
+  /** A short name for the harness, for the setup checklist (`Claude Code`, `OpenAI Codex`); every
+   *  selectable example has one. */
+  readonly label?: string;
+  /** How setup tells the harness is installed (harness-setup, design D1): every program in
+   *  `programs` resolves on the `PATH`. When `adapts` resolves but another program does not, the
+   *  harness is installed without its adapter. Every selectable example has one. */
+  readonly detect?: HarnessDetectionRule;
+}
+
+/** The programs that show an example harness is installed, which are not always its command (the
+ *  Claude entry runs `bunx`, which comes with Bun; Cursor's runs the generic name `agent`). */
+export interface HarnessDetectionRule {
+  readonly programs: readonly string[];
+  /** The program an adapter in `programs` adapts (`codex` for `codex-acp`): found alone, it means
+   *  the harness is installed and only its adapter is missing. */
+  readonly adapts?: string;
 }
 
 /** Auggie's arguments for additional directories (`additional_directory_args`): `--add-workspace`
@@ -56,21 +72,29 @@ export const AGENT_EXAMPLES: readonly AgentExample[] = [
         "the same with a directory. additional_directories gives Auggie's context engine one more directory in every session: the folder that holds all your projects lets it answer about any of them, whichever project you start in; replace /path/to/projects with yours (a directory that does not exist is a warning and left out). Auggie indexes that folder in the background, so start-up is not delayed. Writing --add-workspace <dir> in args also works, but bypasses acp-tui: that directory is not shown in the dirs module of the status row (+N dirs) and is not deduplicated with the others.",
       entry: { command: "auggie", args: ["--acp"], additionalDirectoryArgs: AUGGIE_DIRECTORY_ARGS, additionalDirectories: ["/path/to/projects"] },
     },
+    label: "Auggie",
+    detect: { programs: ["auggie"] },
   },
   {
     name: "claude",
     about: `Claude Code through the claude-agent-acp adapter, run by bunx (which comes with Bun) and logged in with your Claude Code login. Its start-up timeout is ${CLAUDE_STARTUP_TIMEOUT_SECONDS} seconds because bunx may download the adapter first. Change args to run another version. To choose the model, add an env entry such as "env": { "ANTHROPIC_MODEL": "opus" }; CLAUDE_CODE_EXECUTABLE there runs your own Claude Code. Sources: npm @agentclientprotocol/claude-agent-acp, and code.claude.com/docs/en/settings for ANTHROPIC_MODEL.`,
     entry: { command: CLAUDE_EXAMPLE_COMMAND[0]!, args: CLAUDE_EXAMPLE_COMMAND.slice(1), startupTimeoutSeconds: CLAUDE_STARTUP_TIMEOUT_SECONDS },
+    label: "Claude Code",
+    detect: { programs: ["claude"] },
   },
   {
     name: "opencode",
     about: `OpenCode, installed with ${OPENCODE_INSTALL_HINT} and logged in with opencode auth login. Without the acp argument OpenCode starts its own terminal interface. Source: opencode.ai/docs/acp.`,
     entry: { command: "opencode", args: ["acp"] },
+    label: "OpenCode",
+    detect: { programs: ["opencode"] },
   },
   {
     name: "codex",
     about: "OpenAI Codex through codex-acp, installed with npm install -g @agentclientprotocol/codex-acp. Source: github.com/agentclientprotocol/codex-acp.",
     entry: { command: "codex-acp", args: [] },
+    label: "OpenAI Codex",
+    detect: { programs: ["codex-acp"], adapts: "codex" },
   },
 
   {
@@ -84,31 +108,43 @@ export const AGENT_EXAMPLES: readonly AgentExample[] = [
     name: "pi",
     about: "the pi coding agent through pi-acp, installed with npm install -g pi-acp; pi itself must be on the PATH. Source: github.com/svkozak/pi-acp.",
     entry: { command: "pi-acp", args: [] },
+    label: "pi coding agent",
+    detect: { programs: ["pi-acp", "pi"], adapts: "pi" },
   },
   {
     name: "agy",
     about: `Google's Antigravity CLI (agy), installed with ${AGY_INSTALL_HINT} (PowerShell: irm https://antigravity.google/cli/install.ps1 | iex); sign in once with agy or agy acp --login. Not yet checked with acp-tui. Sources: antigravity.google/docs/cli/acp and antigravity.google/docs/getting-started.`,
     entry: { command: "agy", args: ["acp"] },
+    label: "Antigravity CLI",
+    detect: { programs: ["agy"] },
   },
   {
     name: "qwen",
     about: "Qwen Code. Source: qwenlm.github.io/qwen-code-docs, Zed integration.",
     entry: { command: "qwen", args: ["--acp"] },
+    label: "Qwen Code",
+    detect: { programs: ["qwen"] },
   },
   {
     name: "copilot",
     about: "GitHub Copilot CLI. Source: github.blog changelog, ACP support in Copilot CLI, 28 January 2026.",
     entry: { command: "copilot", args: ["--acp"] },
+    label: "GitHub Copilot CLI",
+    detect: { programs: ["copilot"] },
   },
   {
     name: "cursor",
     about: "Cursor's CLI, whose command is named agent. Source: cursor.com/docs/cli/acp.",
     entry: { command: "agent", args: ["acp"] },
+    label: "Cursor CLI",
+    detect: { programs: ["cursor-agent"] },
   },
   {
     name: "goose",
     about: "Goose. Source: goose-docs.ai/docs/guides/acp-clients.",
     entry: { command: "goose", args: ["acp"] },
+    label: "Goose",
+    detect: { programs: ["goose"] },
   },
 ];
 

@@ -15,7 +15,7 @@ Checked with `claude-agent-acp` 0.94.0, the version the `claude` entry pins.
 
 ## Codex
 
-Not yet checked. The `codex` entry runs `codex-acp` (`npm install -g @agentclientprotocol/codex-acp`).
+Not yet checked. The `codex` entry runs `codex-acp`, the ACP adapter for Codex, which is installed on its own beside Codex: `npm install -g @agentclientprotocol/codex-acp` (`npm.cmd` in PowerShell on Windows). When `codex-acp` is not on the `PATH`, acp-tui's error ends with that install line.
 
 ## OpenCode
 

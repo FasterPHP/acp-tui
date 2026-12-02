@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other changes
+
+- When the Codex adapter `codex-acp` is not installed, the error now ends with its install line, `npm install -g @agentclientprotocol/codex-acp`.
+
 ## 0.6.0
 
 acp-tui runs a harness through Paseo: the session is one Paseo Desktop, the phone app and acp-tui all see, and any of them can carry on with it. It is opt-in per harness and needs the `paseo-acp-bridge` program on the `PATH` ([FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The settings and what to expect are in [docs/configuration.md](docs/configuration.md#paseo).

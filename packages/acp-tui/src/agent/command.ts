@@ -62,6 +62,19 @@ export function agyInstallHint(platform: NodeJS.Platform = process.platform): st
     : "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 }
 
+/** How to install codex-acp, the ACP adapter for OpenAI Codex: `npm install -g
+ *  @agentclientprotocol/codex-acp` (`npm.cmd` on Windows). It logs in through Codex itself, so
+ *  there is no login hint until a real run shows how a missing login is reported. */
+export function codexAcpInstallHint(platform: NodeJS.Platform = process.platform): string {
+  return `${npmProgram("npm", platform)} install -g @agentclientprotocol/codex-acp`;
+}
+
+/** How to install pi-acp, the ACP adapter for the pi coding agent (`npm.cmd` on Windows). Only
+ *  setup's detection names it, for pi found without its adapter. */
+export function piAcpInstallHint(platform: NodeJS.Platform = process.platform): string {
+  return `${npmProgram("npm", platform)} install -g pi-acp`;
+}
+
 /** The command that logs in to Antigravity CLI: `agy acp --login` (or sign in once in an interactive `agy`). */
 export const AGY_LOGIN_COMMAND = "agy acp --login";
 
