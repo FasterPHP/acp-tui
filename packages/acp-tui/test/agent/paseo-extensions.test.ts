@@ -1,12 +1,13 @@
 // Group 1 probe of phase-2c-acp-tui-paseo: acp-tui's real connection (createConnection) receives the
 // bridge's `_paseo/*` notifications in order, interleaved with `session/update`, with the method
 // string as sent, and can call `_paseo/import` as an extension method.
+import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
 import { launchAgent } from "../../src/agent/launch.ts";
 import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { AgentConnection, OrderedQueue, createConnection, initializeAgent, createNewSession, type AcpClient } from "../../src/agent/connection.ts";
 
-const command = [process.execPath, new URL("./paseo-extension-agent.ts", import.meta.url).pathname];
+const command = [process.execPath, fileURLToPath(new URL("./paseo-extension-agent.ts", import.meta.url))];
 
 test("_paseo notifications arrive in order with session/update; _paseo/import round-trips", async () => {
   const agent = launchAgent(command);
