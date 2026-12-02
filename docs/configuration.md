@@ -326,7 +326,7 @@ It is refused, with a notice and nothing sent, while a turn runs or a permission
 
 Paseo is a daemon that runs coding agents and shares them between clients: Paseo Desktop, the phone app, its command line and now acp-tui. A harness can run **through Paseo**, so the session is one Paseo can see, and you can pick it up from a different client and the other way round. This is opt-in per harness and changes nothing for a harness without it.
 
-Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH`. The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself.
+Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH` (install it from [FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself.
 
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
