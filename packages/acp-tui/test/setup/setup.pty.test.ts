@@ -53,8 +53,8 @@ function start(cmd: string[], cwd: string, env: Record<string, string>): PtySess
 
 const NO_ENTRIES = `{\n  // My own settings.\n  "mouse": "off"\n}\n`;
 
-// Skipped on Windows: #!/bin/sh stubs and mode bits; setup on Windows is covered in process with
-// win32 injected (test/setup/write.test.ts, test/setup/edit.test.ts).
+// Setup on Windows is covered in process (test/setup/setup-command.test.ts, write.test.ts, edit.test.ts).
+// Skipped on Windows: #!/bin/sh stubs and mode bits.
 describe.skipIf(WINDOWS)("Setup subcommand under a PTY", () => {
   test("Interactive setup: Enter at the checklist, Enter at the default question and y write claude and codex with claude the default; config --check is clean and only the expected lines changed", async () => {
     const w = world(NO_ENTRIES, ["claude", "codex-acp"]);

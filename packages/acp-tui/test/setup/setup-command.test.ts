@@ -8,9 +8,17 @@ import { join } from "node:path";
 import type { WhichFunction } from "../../src/agent/which.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
 import { runSetupCommand, type SetupContext, type SetupIo } from "../../src/setup/setup-command.ts";
+import { undoCommand } from "../../src/setup/write.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
 import { main } from "../../src/cli.ts";
 import { WINDOWS } from "../windows.ts";
+
+/** The host's rules (on Windows every file reports mode 0666, so the POSIX writer check would refuse
+ *  it): the Windows writer check with the file owned by the user. */
+const PLATFORM = process.platform;
+const OWNED = () => ({ currentUserSid: () => "S-1-5-21-1", ownerSid: () => "S-1-5-21-1", accountName: () => null });
+/** The file's path as messages show it, home-shortened. */
+const SHORT = join("~", "config", "acp-tui", "config.jsonc");
 
 function temp(prefix: string): string {
   return realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix)));
@@ -37,11 +45,11 @@ function setupHome(text: string | null, found: readonly string[] = []): Home {
     writeFileSync(file, text, { mode: 0o600 });
   }
   const which: WhichFunction = (name) => (found.includes(name) ? `/usr/local/bin/${name}` : null);
-  const env = { XDG_CONFIG_HOME: config, HOME: home, PATH: "/usr/local/bin" };
+  const env = { XDG_CONFIG_HOME: config, HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), PATH: "/usr/local/bin" };
   return {
     home,
     file,
-    context: { env, platform: "linux", home, now: () => new Date(2026, 11, 2, 15, 30, 12), detect: { env, which, home } },
+    context: { env, platform: PLATFORM, home, now: () => new Date(2026, 11, 2, 15, 30, 12), detect: { env, which, home }, ...(WINDOWS ? { writers: { ownerLookup: OWNED } } : {}) },
     text: () => readFileSync(file, "utf8"),
     backups: () => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".bak")) : []),
   };
@@ -108,7 +116,7 @@ describe("Setup subcommand", () => {
     expect(h.text()).toContain("// My settings.\n");
     expect(io.out()).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
     expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
-    expect(io.out()).toContain(`Write these changes to ${"~/config/acp-tui/config.jsonc"}? [Y/n] `);
+    expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
     expect(io.asked()).toBe(3);
     expect(io.closed()).toBe(true);
     expect(io.err()).toBe("");
@@ -119,7 +127,7 @@ describe("Setup subcommand", () => {
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
     expect(io.out()).toContain("claude is already enabled\n");
-    expect(io.out()).toContain("Nothing to change; ~/config/acp-tui/config.jsonc was not written.\n");
+    expect(io.out()).toContain(`Nothing to change; ${SHORT} was not written.\n`);
     expect(h.text()).toBe(CLAUDE_ONLY);
     expect(h.backups()).toEqual([]);
   });
@@ -128,7 +136,7 @@ describe("Setup subcommand", () => {
     const h = setupHome(CLAUDE_ONLY);
     const io = streams(true, [""]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
-    expect(io.out()).toContain("~/config/acp-tui/config.jsonc enables claude. Choose the harnesses acp-tui may start:");
+    expect(io.out()).toContain(`${SHORT} enables claude. Choose the harnesses acp-tui may start:`);
     expect(io.out()).toContain("already enabled");
     expect(h.text()).toBe(CLAUDE_ONLY);
     expect(h.backups()).toEqual([]);
@@ -138,9 +146,9 @@ describe("Setup subcommand", () => {
     const h = setupHome(null, ["claude", "opencode"]);
     const io = streams(true, ["", "2"]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
-    expect(h.text()).toBe(commentedDefault("linux", { enabled: ["claude", "opencode"], defaultName: "opencode" }));
+    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
     expect(io.out()).not.toContain("Write these changes");
-    expect(io.out()).toContain("created ~/config/acp-tui/config.jsonc\n");
+    expect(io.out()).toContain(`created ${SHORT}\n`);
     expect(h.backups()).toEqual([]);
   });
 
@@ -164,7 +172,7 @@ describe("Setup subcommand", () => {
     const h = setupHome(NO_ENTRIES, ["claude"]);
     const io = streams(true, ["", "n"]);
     expect(await runSetupCommand([], io, h.context)).toBe(1);
-    expect(io.out()).toContain("Setup will change ~/config/acp-tui/config.jsonc:\n  enabled claude: added under agent_servers (line 3)\n  default_agent_server set to claude (line 5)\n");
+    expect(io.out()).toContain(`Setup will change ${SHORT}:\n  enabled claude: added under agent_servers (line 3)\n  default_agent_server set to claude (line 5)\n`);
     expect(io.out()).toContain("Nothing was written.");
     expect(h.text()).toBe(NO_ENTRIES);
     expect(h.backups()).toEqual([]);
@@ -261,7 +269,7 @@ describe("Setup never waits without a terminal", () => {
 
 describe("Setup reports its changes", () => {
   test("Report: claude's example uncommented and the default set, each with its line, the path, the backup with its undo line, and no problem", async () => {
-    const h = setupHome(commentedDefault("linux"), ["claude"]);
+    const h = setupHome(commentedDefault(PLATFORM), ["claude"]);
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
     const lines = h.text().split("\n");
@@ -272,13 +280,13 @@ describe("Setup reports its changes", () => {
       [
         `enabled claude: uncommented its example (line ${entryLine})`,
         `default_agent_server set to claude (line ${defaultLine})`,
-        "wrote ~/config/acp-tui/config.jsonc",
-        "backup: ~/config/acp-tui/config.jsonc.20261202-153012.bak",
-        `  to undo: mv ${bak} ${h.file}`,
+        `wrote ${SHORT}`,
+        `backup: ${SHORT}.20261202-153012.bak`,
+        `  to undo: ${undoCommand(bak, h.file, PLATFORM)}`,
         "",
       ].join("\n"),
     );
-    expect(readFileSync(bak, "utf8")).toBe(commentedDefault("linux"));
+    expect(readFileSync(bak, "utf8")).toBe(commentedDefault(PLATFORM));
   });
 
   test("Chosen but not installed: the report adds Auggie's install line after enabled auggie; Claude Code not found is said without one", async () => {
@@ -304,7 +312,7 @@ describe("Setup refuses before it asks", () => {
     const io = streams(true, [""]);
     expect(await runSetupCommand([], io, h.context)).toBe(1);
     expect(io.asked()).toBe(0);
-    expect(io.err()).toMatch(/^acp-tui: setup: ~\/config\/acp-tui\/config\.jsonc does not parse: \w+ at line \d+, column \d+/);
+    expect(io.err()).toMatch(/^acp-tui: setup: ~.config.acp-tui.config\.jsonc does not parse: \w+ at line \d+, column \d+/);
     expect(h.text()).toBe(broken);
   });
 

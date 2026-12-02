@@ -13,6 +13,12 @@ import { commentedDefault } from "../../src/config/default-file.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
 import { WINDOWS } from "../windows.ts";
 
+/** On Windows, the writer check with the file owned by the user (every file reports mode 0666 there). */
+const OWNED = () => ({ currentUserSid: () => "S-1-5-21-1", ownerSid: () => "S-1-5-21-1", accountName: () => null });
+/** The file's path as messages show it, home-shortened. */
+const SHORT = join("~", "config", "acp-tui", "config.jsonc");
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function temp(prefix: string): string {
   return realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix)));
 }
@@ -28,12 +34,12 @@ function world(text: string | null, found: readonly string[] = []) {
     chmodSync(config, 0o700);
     writeFileSync(file, text, { mode: 0o600 });
   }
-  const env = { XDG_CONFIG_HOME: config, HOME: home, PATH: "/usr/local/bin" };
+  const env = { XDG_CONFIG_HOME: config, HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), PATH: "/usr/local/bin" };
   const which: WhichFunction = (name) => (found.includes(name) ? `/usr/local/bin/${name}` : null);
   const context: CliContext = {
     cwd: home,
     catalogue: () => loadAgentCatalogue({ env }),
-    setup: { env, platform: process.platform, home, detect: { env, which, home } },
+    setup: { env, platform: process.platform, home, detect: { env, which, home }, ...(WINDOWS ? { writers: { ownerLookup: OWNED } } : {}) },
   };
   return { home, dir, file, context };
 }
@@ -71,7 +77,7 @@ describe("First-launch harness prompt", () => {
     expect(r.launch?.directory).toBe(w.home);
     expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude"], defaultName: "claude" }));
     expect(r.out).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
-    expect(r.out).toMatch(/enabled claude \(line \d+\)\ndefault_agent_server set to claude \(line \d+\)\ncreated ~\/config\/acp-tui\/config\.jsonc\n/);
+    expect(r.out).toMatch(new RegExp(`enabled claude \\(line \\d+\\)\ndefault_agent_server set to claude \\(line \\d+\\)\ncreated ${escaped(SHORT)}\n`));
     expect(r.closed).toBe(true);
     expect(r.err).toBe("");
   });
@@ -87,7 +93,7 @@ describe("First-launch harness prompt", () => {
     expect(now).toContain('"opencode": { "command": "opencode", "args": ["acp"] },');
     expect(now).toContain('"default_agent_server": "opencode",');
     expect(readdirSync(w.dir).filter((f) => f.endsWith(".bak"))).toHaveLength(1);
-    expect(r.out).toContain("backup: ~/config/acp-tui/config.jsonc.");
+    expect(r.out).toContain(`backup: ${SHORT}.`);
   });
 
   test("Nothing chosen: unticking everything, or q, writes nothing, prints the no-harness message and exits 1", async () => {

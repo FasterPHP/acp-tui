@@ -51,8 +51,8 @@ afterEach(async () => {
 
 const CHECKLIST = "Type numbers or names to tick or untick, Enter to accept, q to cancel.";
 
-// Skipped on Windows: #!/bin/sh stubs and main-screen snapshots of a stream ConPTY rewrites; the
-// prompt is covered there in process (test/cli/first-launch.test.ts).
+// The prompt on Windows is covered in process (test/cli/first-launch.test.ts).
+// Skipped on Windows: #!/bin/sh stubs and main-screen snapshots of a stream ConPTY rewrites.
 describe.skipIf(WINDOWS)("First-launch harness prompt (tui-harness-setup)", () => {
   test("First run with Claude Code installed: Enter at the checklist writes the claude entry and default, the session opens, keys reach the prompt box, and the prompt and report stay in the scrollback", async () => {
     const w = world();
