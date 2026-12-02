@@ -56,8 +56,8 @@ describe("Harness checklist", () => {
   test("the rows are numbered 1 to 10 with their names, labels and status in aligned columns", () => {
     const text = checklistText(options(detected({ claude: `${HOME}/.local/bin/claude` })), new Set(["claude"]));
     const rowLines = text.split("\n").filter((l) => /^\s+\[[x ]\] /.test(l));
-    expect(rowLines[0]).toBe("  [x] 1   claude    Claude Code         found: ~/.local/bin/claude");
-    expect(rowLines[9]).toBe("  [ ] 10  pi        pi coding agent     not found");
+    expect(rowLines[0]).toBe("  [x] 1  claude    Claude Code         found: ~/.local/bin/claude");
+    expect(rowLines[9]).toBe("  [ ] 10 pi        pi coding agent     not found");
     const column = rowLines.map((l) => l.indexOf(l.includes("found:") ? "found:" : "not found"));
     expect(new Set(column).size).toBe(1);
   });
@@ -77,6 +77,12 @@ describe("Harness checklist", () => {
     const text = checklistText(options(detected()), new Set());
     expect(ticked(text)).toEqual([]);
     expect(text).toContain("No harness was found on the PATH.");
+  });
+
+  test("a harness found only without its adapter is not ticked, and the nothing-found line is left out beside it", () => {
+    const text = checklistText(options(detected({ codex: "/usr/bin/codex" })), new Set());
+    expect(ticked(text)).toEqual([]);
+    expect(text).not.toContain("No harness was found on the PATH.");
   });
 
   test("a harness already enabled in the file is shown ticked as already enabled", () => {
@@ -206,6 +212,13 @@ describe("Default harness question", () => {
     const io = scripted(["", "q"]);
     expect(await askHarnessChoice(io, options(detected({ claude: "/b/claude" }), { enabled: ["my-agent"] }))).toEqual({ kind: "cancel" });
     expect(io.output()).toContain("1 claude, 2 my-agent [1]");
+  });
+
+  test("an entry name from the file with control characters is shown with ? in their place", async () => {
+    const io = scripted([""]);
+    expect(await askDefault(io, ["claude", "x\u001b[2Jy"])).toBe("claude");
+    expect(io.output()).toContain("2 x?[2Jy [1]");
+    expect(io.output()).not.toContain("\u001b");
   });
 
   test("askDefault alone, for several entries without a default: the suggestion, or the first", async () => {

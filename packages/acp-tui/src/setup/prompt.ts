@@ -111,13 +111,15 @@ export function checklistText(options: ChecklistOptions, ticked: ReadonlySet<str
   const lines = [options.heading ?? DEFAULT_CHECKLIST_HEADING, ""];
   detections.forEach((detection, i) => {
     const box = ticked.has(detection.name) ? "[x]" : "[ ]";
-    const lead = `  ${box} ${String(i + 1).padEnd(numberWidth)}  ${detection.name.padEnd(nameWidth)}  ${detection.label.padEnd(labelWidth)}  `;
+    const lead = `  ${box} ${String(i + 1).padEnd(numberWidth)} ${detection.name.padEnd(nameWidth)}  ${detection.label.padEnd(labelWidth)}  `;
     const [first, ...rest] = statusLines(detection, fixed.has(detection.name), options.home, platform);
     lines.push(`${lead}${first}`);
     for (const line of rest) lines.push(`${" ".repeat(lead.length)}${line}`);
   });
   lines.push("");
-  if (!detections.some((d) => d.state === "installed")) lines.push("No harness was found on the PATH.", "");
+  // Said only when every row is "not found": beside a harness found without its adapter it would
+  // contradict that row.
+  if (detections.every((d) => d.state === "not-found")) lines.push("No harness was found on the PATH.", "");
   lines.push("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
   return `${lines.join("\n")}\n`;
 }
@@ -176,7 +178,7 @@ export async function askChecklist(io: PromptIo, options: ChecklistOptions): Pro
  */
 export async function askDefault(io: PromptIo, names: readonly string[], suggested?: string | null): Promise<string | null> {
   const fallback = suggested !== undefined && suggested !== null && names.includes(suggested) ? suggested : names[0]!;
-  const options = names.map((n, i) => `${i + 1} ${n}`).join(", ");
+  const options = names.map((n, i) => `${i + 1} ${plain(n)}`).join(", ");
   for (;;) {
     io.write(`Which should acp-tui start by default? ${options} [${names.indexOf(fallback) + 1}]: `);
     const line = await io.readLine();
