@@ -66,11 +66,11 @@ acp-tui starts a session in the directory you launched it from, so choose the di
 
 - Ctrl+D leaves, whatever the prompt box holds. Your session is kept and can be resumed, and an unsent draft is kept with it (Delete deletes forward).
 - `acp-tui -c` continues the last session in this directory; `acp-tui -r` lists sessions to resume.
-- `acp-tui <name>` starts another configured harness. To add one later, remove the `//` in front of its line under `agent_servers` in your configuration file (`acp-tui config --path` prints where it is); every harness needs an entry there.
+- `acp-tui <name>` starts another configured harness. To add one later, run `acp-tui setup`, which lists the harnesses, ticks those it finds installed and enables the ones you choose (`acp-tui setup --harness codex` without the questions); or remove the `//` in front of its line under `agent_servers` in your configuration file yourself (`acp-tui config --path` prints where it is). Every harness needs an entry there.
 - `?` in an empty prompt box opens acp-tui's commands, `/` the harness's, and F1 (Fn+F1 on a Mac) shows the keys.
 - `acp-tui --help` lists the options and `acp-tui --version` says what you run.
 
-If the harness is not installed, or you have not logged in, acp-tui says so and what to run. If no harness is enabled yet, plain `acp-tui` says how to enable one; if your configuration file names a default harness that has no entry, it says so and where to copy the entry from.
+If the harness is not installed, or you have not logged in, acp-tui says so and what to run. If no harness is enabled yet, plain `acp-tui` asks which to enable (in a terminal; elsewhere it says how); if your configuration file names a default harness that has no entry, it says so and where to copy the entry from.
 
 ## Updating
 
