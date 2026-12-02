@@ -11,6 +11,10 @@
 - `acp-tui setup` enables harnesses in your configuration file: it lists the example harnesses with those found on the `PATH` ticked, asks which to enable and which to start by default, shows the changes with their line numbers and asks before writing. `--harness`, `--default` and `--yes` do it without questions, and it never waits without a terminal. It only adds entries and sets the default, keeps everything else in the file as it was, and keeps a timestamped backup beside the file with the command that undoes the change.
 - Plain `acp-tui` with no harness enabled asks the same questions in a terminal, below the command line, then writes your file and starts the harness you chose; with several harnesses and no default it asks only which to start. Elsewhere it prints the message as before, which now names `acp-tui setup` when you have a configuration file; `acp-tui config --check` does too.
 
+### Installing
+
+- `bun run install-cli` in a terminal, with no `--harness` and no configuration file, first asks which harnesses to enable (the ones found on your `PATH` are ticked) and which starts by default, then writes the file `--harness` would have written. `q` cancels and installs nothing; `--harness` and scripts never ask. With a configuration already there it asks nothing and says to run `acp-tui setup --harness <names>`; its note for a file with no harness enabled now names `acp-tui setup` first.
+
 ### Other changes
 
 - When the Codex adapter `codex-acp` is not installed, the error now ends with its install line, `npm install -g @agentclientprotocol/codex-acp`.

@@ -262,6 +262,7 @@ export function installedWithNoHarness(file: string): string {
     `install-cli: created ${file}`,
     "",
     "No harness is enabled yet. To enable one, either:",
+    "  - run: acp-tui setup, or",
     "  - uncomment its entry under agent_servers in that file, or",
     "  - delete the file and run: bun run install-cli --harness <name>",
     "",

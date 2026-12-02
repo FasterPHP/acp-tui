@@ -30,7 +30,7 @@ Install your harness and log in to it first:
 | Auggie | `npm install -g @augmentcode/auggie` (Node 20.6 or later), then `auggie auth login` | `auggie` | yes (1.2 and 0.37) |
 | Antigravity CLI | `curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then sign in with `agy acp --login` | `agy` | not yet |
 
-Then install acp-tui, naming your harness:
+Then install acp-tui. In a terminal, `bun run install-cli` asks which harnesses to enable (the ones it finds on your `PATH` are ticked) and which should start by default. For scripts and CI, name them instead:
 
 ```sh
 git clone https://github.com/FasterPHP/acp-tui.git
@@ -39,7 +39,7 @@ bun install
 bun run install-cli --harness claude
 ```
 
-`bun run install-cli` writes a small `acp-tui` command into `~/.local/bin` that runs this checkout, and creates `~/.config/acp-tui/config.jsonc` with every setting at its default and the harness you named in effect. Name several to have them all, with the first as the default (`--harness claude,codex`), or choose the default with `--default <name>`. Without `--harness` no harness is enabled: every harness in the file is a commented example, and enabling one later simply involves removing the `//` in front of its line under `agent_servers` (`acp-tui config --path` prints where the file is). If a configuration file already exists it is never replaced: install-cli says what to add to it instead.
+`bun run install-cli` writes a small `acp-tui` command into `~/.local/bin` that runs this checkout, and creates `~/.config/acp-tui/config.jsonc` with every setting at its default and the harness you named in effect. Name several to have them all, with the first as the default (`--harness claude,codex`), or choose the default with `--default <name>`. With `--harness` it never asks. Without it, in a script (or when nothing is ticked), no harness is enabled: every harness in the file is a commented example, and enabling one later simply involves removing the `//` in front of its line under `agent_servers` (`acp-tui config --path` prints where the file is). If a configuration file already exists it is never replaced and install-cli asks nothing: it says to run `acp-tui setup --harness <names>` instead.
 
 If it warns that `~/.local/bin` is not on your `PATH`, add it in your shell's start-up file:
 
