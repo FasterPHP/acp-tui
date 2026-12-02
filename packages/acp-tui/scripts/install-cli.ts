@@ -276,32 +276,17 @@ async function configModules(): Promise<{
   return { userConfigFile: sources.userConfigFile, commentedDefault: defaults.commentedDefault };
 }
 
-export type ConfigOutcome = { created: true; file: string } | { created: false; file: string };
+export type ConfigOutcome = import("../src/setup/write.ts").ConfigOutcome;
 
 /**
  * Creates the user's configuration file with the commented default unless something is already
- * at its path. The directories it makes are owner-only (0700) and so is the file (0600), as for
- * acp-tui's session index: an agent entry's `env` may hold a key, and acp-tui refuses the file's
- * agents when it or its directory is writable by group or others.
+ * at its path (src/setup/write.ts, shared with `acp-tui setup` and the first-launch prompt): the
+ * directories it makes and the file are owner-only. Imported when it runs, as the other
+ * configuration modules are (see the header).
  */
 export async function createConfiguration(env: Record<string, string | undefined>, choice?: HarnessChoice): Promise<ConfigOutcome> {
-  const { userConfigFile, commentedDefault } = await configModules();
-  const file = userConfigFile(env);
-  if (lstatOrNull(file)) return { created: false, file };
-  const dir = dirname(file);
-  if (!lstatOrNull(dir)) {
-    mkdirSync(dirname(dir), { recursive: true });
-    mkdirSync(dir, { mode: 0o700 });
-  }
-  try {
-    // "wx": create only, failing on anything already there (a file, a directory, or a symlink,
-    // dangling or not), so a configuration that appears in the meantime is not replaced either.
-    writeFileSync(file, commentedDefault(process.platform, choice), { flag: "wx", mode: 0o600 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST") return { created: false, file };
-    throw error;
-  }
-  return { created: true, file };
+  const { createConfiguration: create } = await import("../src/setup/write.ts");
+  return create(env, choice);
 }
 
 export const DIST_FILE_NAME = "config.dist.jsonc";
