@@ -43,10 +43,12 @@ afterEach(async () => {
 });
 
 describe("Agent launch (tui-agent-session)", () => {
-  test("No harness by default (install-harness-choice): no configuration file and no arguments exit 1 with the explanation, and nothing is launched", async () => {
+  test("No harness by default (install-harness-choice): no configuration file and no arguments ask on a terminal (harness-setup); q exits 1 with the explanation, and nothing is launched", async () => {
     const cwd = temp("acp-tui-launch-");
     const out = join(cwd, "launch.json");
     session = startPty(["bun", STUB, "--"], { cols: 200, rows: 24, cwd, env: { ...xdg(), ACP_TUI_TEST_LAUNCH_OUT: out } });
+    await session.waitFor("Enter to accept, q to cancel.", 15000);
+    session.sendKeys({ text: "q" }, "Enter");
     expect(await session.wait(15000)).toBe(1);
     expect(existsSync(out)).toBe(false);
     const text = session.screenText().join(" ").replace(/\s+/g, " ");

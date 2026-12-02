@@ -34,7 +34,7 @@
 // writes `-- --`, since Bun drops a `--` that directly follows the script).
 import { realpathSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { loadAgentCatalogue, type AgentCatalogue } from "./agent/catalogue.ts";
+import { loadAgentCatalogue, NoDefaultError, NoHarnessError, type AgentCatalogue } from "./agent/catalogue.ts";
 import { exampleHarnesses, exampleRefusal, withTilde, type ExampleHarness } from "./agent/examples.ts";
 import { projectDirectoriesNotice, resolveLaunch, type LaunchDescription, type ResolveContext } from "./agent/resolve.ts";
 import type { ConfigOverrides } from "./config/effective.ts";
@@ -585,7 +585,21 @@ export async function main(
   await import("@opentui/core");
   let launch: LaunchDescription;
   try {
-    launch = resolveLaunch(options, catalogue ? { ...context, catalogue } : context);
+    try {
+      launch = resolveLaunch(options, catalogue ? { ...context, catalogue } : context);
+    } catch (error) {
+      // The first-launch prompt (harness-setup, design D4): no harness configured, or several and
+      // no default, plain `acp-tui` (or -r, -c) on a terminal. On a written choice the catalogue is
+      // read again and the launch resolved again; otherwise the message below, as before.
+      const kind = error instanceof NoHarnessError ? "no-harness" : error instanceof NoDefaultError ? "no-default" : null;
+      if (kind === null || options.agentName !== null || options.agentCommand !== null || io.stdin?.isTTY !== true || io.stdout.isTTY !== true) throw error;
+      const { firstLaunchPrompt } = await import("./setup/first-launch.ts");
+      const outcome = await firstLaunchPrompt(kind, (error as NoHarnessError | NoDefaultError).catalogue, setupIo(io), context.setup ?? {});
+      if (outcome === "failed") return 1;
+      if (outcome !== "written") throw error;
+      const env = context.setup?.env;
+      launch = resolveLaunch(options, { ...context, catalogue: () => loadAgentCatalogue(env ? { env } : {}) });
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     io.stderr.write(`acp-tui: ${message}\n`);
