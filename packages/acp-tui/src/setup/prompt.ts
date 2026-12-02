@@ -1,0 +1,214 @@
+// The harness checklist and the default question in a plain terminal (harness-setup, design D2 and
+// D3; spec tui-harness-setup "Harness checklist", "Answering the checklist" and "Default harness
+// question"). Shared by `bun run install-cli`, the first-launch prompt and `acp-tui setup`, which
+// differ only in when they ask and what they do with the answer.
+//
+// Line by line, in cooked mode: no raw input, no cursor movement, no colour, so it reads the same in
+// PhpStorm's terminals, Zed, Windows Terminal and a plain console, Backspace and paste work, Ctrl+C
+// is the terminal's SIGINT (status 130, nothing written), and the questions stay in the scrollback.
+// The list is short, so it is printed again after each change.
+//
+// No OpenTUI here, nor anything that loads it (test/setup/import-graph.test.ts).
+import { createInterface } from "node:readline";
+import { withTilde } from "../agent/examples.ts";
+import { selectableHarnesses, type HarnessChoice } from "../config/harness-choice.ts";
+import type { HarnessDetection } from "./detect.ts";
+
+/** Where the questions are written and their answers read: one line at a time, `null` at the end of
+ *  input. Tests inject one; `lineIo` gives the process's own streams. */
+export interface PromptIo {
+  write(text: string): void;
+  readLine(): Promise<string | null>;
+}
+
+/** A `PromptIo` over a readable and a writable stream, through `node:readline` with `terminal:
+ *  false`, so the terminal stays in cooked mode and does the line editing itself. `close()` releases
+ *  the input, so the process can exit or the renderer take over stdin. */
+export function lineIo(input: NodeJS.ReadableStream = process.stdin, output: NodeJS.WritableStream = process.stdout): PromptIo & { close(): void } {
+  const rl = createInterface({ input, terminal: false, crlfDelay: Infinity });
+  const lines: string[] = [];
+  const waiting: ((line: string | null) => void)[] = [];
+  let closed = false;
+  rl.on("line", (line) => {
+    const next = waiting.shift();
+    if (next !== undefined) next(line);
+    else lines.push(line);
+  });
+  rl.on("close", () => {
+    closed = true;
+    for (const next of waiting.splice(0)) next(null);
+  });
+  return {
+    write: (text) => void output.write(text),
+    readLine: () => {
+      const line = lines.shift();
+      if (line !== undefined) return Promise.resolve(line);
+      if (closed) return Promise.resolve(null);
+      return new Promise((resolve) => waiting.push(resolve));
+    },
+    close: () => rl.close(),
+  };
+}
+
+/** The checklist's opening line when the caller names none. */
+export const DEFAULT_CHECKLIST_HEADING = "No harness is enabled yet. Choose the harnesses acp-tui may start:";
+
+export interface ChecklistOptions {
+  /** What detection found, by popularity (`detectHarnesses`): the rows, in that order. */
+  readonly detections: readonly HarnessDetection[];
+  /** The opening line; default `DEFAULT_CHECKLIST_HEADING`. */
+  readonly heading?: string;
+  /** The `agent_servers` entries the file already has: those in the list are shown ticked and
+   *  cannot be unticked; every one is a candidate for the default. */
+  readonly enabled?: readonly string[];
+  /** The file's own `default_agent_server` (or `default_agent`), when it sets one. When it is among
+   *  the harnesses enabled after the checklist, no default question is asked and it stays. */
+  readonly currentDefault?: string | null;
+  /** The harness plain `acp-tui` started before (an implicit default, such as the only entry): the
+   *  default question's answer to Enter alone, when it is among the candidates. */
+  readonly previousDefault?: string | null;
+  /** For home-shortened paths; default the user's home. */
+  readonly home?: string | null;
+  readonly platform?: NodeJS.Platform;
+}
+
+/** A choice to write; `none` when nothing is enabled after the checklist; `cancel` for `q`, or the
+ *  end of input. */
+export type PromptOutcome = { readonly kind: "choice"; readonly choice: HarnessChoice } | { readonly kind: "none" } | { readonly kind: "cancel" };
+
+/** Control characters shown as `?`, so a found path cannot move the cursor or colour the list. */
+function plain(text: string): string {
+  // eslint-disable-next-line no-control-regex
+  return text.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?");
+}
+
+/** One row's status: what was found, or that the file already has it. */
+function statusLines(detection: HarnessDetection, fixed: boolean, home: string | null | undefined, platform: NodeJS.Platform): string[] {
+  if (fixed) return ["already enabled"];
+  const where = (path: string) => plain(home === undefined ? withTilde(path, undefined, platform) : withTilde(path, home, platform));
+  switch (detection.state) {
+    case "installed":
+      return [`found: ${where(detection.found!)}`];
+    case "adapter-missing": {
+      const adapter = detection.missing[0] ?? "its adapter";
+      const head = `${detection.adapts} found, ${adapter} missing`;
+      return detection.installHint !== undefined ? [`${head}:`, detection.installHint] : [head];
+    }
+    case "not-found":
+      return ["not found"];
+  }
+}
+
+/** The checklist as printed: the heading, a row per harness, the nothing-found line when nothing was
+ *  detected, and how to answer. Ends with a newline; the `> ` prompt is written after it. */
+export function checklistText(options: ChecklistOptions, ticked: ReadonlySet<string>): string {
+  const { detections } = options;
+  const platform = options.platform ?? process.platform;
+  const fixed = new Set(options.enabled ?? []);
+  const numberWidth = String(detections.length).length;
+  const nameWidth = Math.max(...detections.map((d) => d.name.length));
+  const labelWidth = Math.max(...detections.map((d) => d.label.length));
+  const lines = [options.heading ?? DEFAULT_CHECKLIST_HEADING, ""];
+  detections.forEach((detection, i) => {
+    const box = ticked.has(detection.name) ? "[x]" : "[ ]";
+    const lead = `  ${box} ${String(i + 1).padEnd(numberWidth)}  ${detection.name.padEnd(nameWidth)}  ${detection.label.padEnd(labelWidth)}  `;
+    const [first, ...rest] = statusLines(detection, fixed.has(detection.name), options.home, platform);
+    lines.push(`${lead}${first}`);
+    for (const line of rest) lines.push(`${" ".repeat(lead.length)}${line}`);
+  });
+  lines.push("");
+  if (!detections.some((d) => d.state === "installed")) lines.push("No harness was found on the PATH.", "");
+  lines.push("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
+  return `${lines.join("\n")}\n`;
+}
+
+/** Whether a line asks to cancel. */
+function isCancel(line: string): boolean {
+  return line.trim().toLowerCase() === "q";
+}
+
+/**
+ * The checklist: the detected harnesses and those already enabled start ticked; each line of
+ * numbers or names (spaces or commas between them) toggles them and shows the list again; an
+ * unknown entry is named and changes nothing; Enter alone accepts. Returns the ticked names in the
+ * list's order, or `null` for `q` or the end of input.
+ */
+export async function askChecklist(io: PromptIo, options: ChecklistOptions): Promise<string[] | null> {
+  const names = options.detections.map((d) => d.name);
+  const fixed = new Set((options.enabled ?? []).filter((n) => names.includes(n)));
+  const ticked = new Set([...fixed, ...options.detections.filter((d) => d.state === "installed").map((d) => d.name)]);
+  io.write(checklistText(options, ticked));
+  for (;;) {
+    io.write("> ");
+    const line = await io.readLine();
+    if (line === null || isCancel(line)) return null;
+    const tokens = line.trim().split(/[\s,]+/).filter((t) => t !== "");
+    if (tokens.length === 0) return names.filter((n) => ticked.has(n));
+    const unknown: string[] = [];
+    const toggles: string[] = [];
+    for (const token of tokens) {
+      const index = /^\d+$/.test(token) ? Number(token) - 1 : -1;
+      const name = index >= 0 ? names[index] : names.find((n) => n === token.toLowerCase());
+      if (name === undefined) unknown.push(token);
+      else toggles.push(name);
+    }
+    if (unknown.length > 0) {
+      const which = unknown.map((t) => `'${plain(t)}'`).join(", ");
+      io.write(`${which} ${unknown.length === 1 ? "is" : "are"} not one of the harnesses; type a number from 1 to ${names.length} or a name such as ${names[0]}. Nothing was changed.\n`);
+      continue;
+    }
+    const kept = toggles.filter((n) => fixed.has(n));
+    for (const name of new Set(toggles)) {
+      if (fixed.has(name)) continue;
+      if (ticked.has(name)) ticked.delete(name);
+      else ticked.add(name);
+    }
+    if (kept.length > 0) io.write(`${[...new Set(kept)].join(", ")} ${kept.length === 1 ? "is" : "are"} already enabled in the file and stay${kept.length === 1 ? "s" : ""} enabled.\n`);
+    io.write(`\n${checklistText(options, ticked)}`);
+  }
+}
+
+/**
+ * Which of `names` acp-tui starts by default: `Which should acp-tui start by default? 1 claude,
+ * 2 opencode [1]: `, answered by a number or a name, Enter alone giving `suggested` (else the first).
+ * An answer that is neither is named and the question asked again. `null` for `q` or the end of
+ * input.
+ */
+export async function askDefault(io: PromptIo, names: readonly string[], suggested?: string | null): Promise<string | null> {
+  const fallback = suggested !== undefined && suggested !== null && names.includes(suggested) ? suggested : names[0]!;
+  const options = names.map((n, i) => `${i + 1} ${n}`).join(", ");
+  for (;;) {
+    io.write(`Which should acp-tui start by default? ${options} [${names.indexOf(fallback) + 1}]: `);
+    const line = await io.readLine();
+    if (line === null || isCancel(line)) return null;
+    const answer = line.trim();
+    if (answer === "") return fallback;
+    const index = /^\d+$/.test(answer) ? Number(answer) - 1 : -1;
+    const name = index >= 0 ? names[index] : names.find((n) => n === answer || n === answer.toLowerCase());
+    if (name !== undefined) return name;
+    io.write(`'${plain(answer)}' is not one of them; type a number from 1 to ${names.length} or a name.\n`);
+  }
+}
+
+/**
+ * The checklist, then the default question when it is needed: more than one harness enabled after
+ * the checklist (the file's other entries counted) and the file's own default not among them. With
+ * one, it is the default. The choice's `enabled` holds the ticked harnesses (those already in the
+ * file included) in the default file's order; its `defaultName` may be one of the file's other
+ * entries.
+ */
+export async function askHarnessChoice(io: PromptIo, options: ChecklistOptions): Promise<PromptOutcome> {
+  const ticked = await askChecklist(io, options);
+  if (ticked === null) return { kind: "cancel" };
+  if (ticked.length === 0) return { kind: "none" };
+  const enabled = selectableHarnesses().filter((n) => ticked.includes(n));
+  const others = (options.enabled ?? []).filter((n) => !ticked.includes(n) && !options.detections.some((d) => d.name === n));
+  const candidates = [...ticked, ...others];
+  const current = options.currentDefault ?? null;
+  if (current !== null && candidates.includes(current)) return { kind: "choice", choice: { enabled, defaultName: current } };
+  if (candidates.length === 1) return { kind: "choice", choice: { enabled, defaultName: candidates[0]! } };
+  io.write("\n");
+  const defaultName = await askDefault(io, candidates, options.previousDefault);
+  if (defaultName === null) return { kind: "cancel" };
+  return { kind: "choice", choice: { enabled, defaultName } };
+}
