@@ -87,11 +87,16 @@ describe("hintsFor", () => {
     expect(win.loginHint).toBe("agy acp --login");
   });
 
-  test("codex-acp: the adapter's npm package as its install hint (npm.cmd on Windows), short name codex, no login hint yet", () => {
-    expect(hintsFor("codex-acp", [], "linux")).toEqual({ shortName: "codex", installHint: "npm install -g @agentclientprotocol/codex-acp" });
-    expect(hintsFor("C:\\Users\\u\\AppData\\Roaming\\npm\\codex-acp.cmd", [], "win32")).toEqual({ shortName: "codex", installHint: "npm.cmd install -g @agentclientprotocol/codex-acp" });
+  test("codex-acp: the adapter's npm package as its install hint (npm.cmd on Windows), short name codex, login hint codex login", () => {
+    expect(hintsFor("codex-acp", [], "linux")).toEqual({ shortName: "codex", installHint: "npm install -g @agentclientprotocol/codex-acp", loginHint: "codex login" });
+    expect(hintsFor("C:\\Users\\u\\AppData\\Roaming\\npm\\codex-acp.cmd", [], "win32")).toEqual({ shortName: "codex", installHint: "npm.cmd install -g @agentclientprotocol/codex-acp", loginHint: "codex login" });
     expect(codexAcpInstallHint("darwin")).toBe("npm install -g @agentclientprotocol/codex-acp");
     expect(hintsFor("codex", [], "linux")).toEqual({});
+  });
+
+  test("cursor-agent: short name cursor, login hint cursor-agent login, no install hint", () => {
+    expect(hintsFor("cursor-agent", ["acp"], "linux")).toEqual({ shortName: "cursor", loginHint: "cursor-agent login" });
+    expect(hintsFor("C:\\Users\\u\\bin\\cursor-agent.cmd", ["acp"], "win32")).toEqual({ shortName: "cursor", loginHint: "cursor-agent login" });
   });
 
   test("an unknown program, or one only named like a known one, has none", () => {

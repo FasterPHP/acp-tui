@@ -24,16 +24,17 @@ export const CLAUDE_ADAPTER_PACKAGE_NAME = "@agentclientprotocol/claude-agent-ac
 
 /** The programs acp-tui knows, by name, with the commands as the user types them on `platform`
  *  (on Windows `npm.cmd` and `auggie.cmd`, src/agent/command.ts). The Claude adapter has no login
- *  hint: Claude Code logs in inside its own interface (`/login`), and the adapter's message says so;
- *  nor has codex-acp yet (harness-setup, design D11). */
+ *  hint: Claude Code logs in inside its own interface (`/login`), and the adapter's message says so.
+ *  codex-acp and cursor-agent answer a logged-out `session/new` with "Authentication required"
+ *  (seen in real runs, harness-setup design D11). */
 export function programHints(platform: NodeJS.Platform = process.platform): Readonly<Record<string, ProgramHints>> {
   return {
     auggie: { shortName: "auggie", installHint: auggieInstallHint(platform), loginHint: auggieLoginCommand(platform) },
     opencode: { shortName: "opencode", installHint: opencodeInstallHint(platform), loginHint: "opencode auth login" },
     "claude-agent-acp": { shortName: "claude", installHint: BUN_INSTALL_HINT },
     agy: { shortName: "agy", installHint: agyInstallHint(platform), loginHint: AGY_LOGIN_COMMAND },
-    // No login hint yet: what codex-acp shows on a logged-out start is to be seen in a real run.
-    "codex-acp": { shortName: "codex", installHint: codexAcpInstallHint(platform) },
+    "codex-acp": { shortName: "codex", installHint: codexAcpInstallHint(platform), loginHint: "codex login" },
+    "cursor-agent": { shortName: "cursor", loginHint: "cursor-agent login" },
   };
 }
 
