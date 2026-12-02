@@ -52,6 +52,8 @@ import {
 import { openSessionIndex } from "./session/session-index.ts";
 import { startLaunch } from "./session/start.ts";
 import { SELECTION_HELP } from "./selection/help.ts";
+import type { PromptIo } from "./setup/prompt.ts";
+import type { SetupContext, SetupIo } from "./setup/setup-command.ts";
 
 /** Which session to open: `--resume <id>` (`resume`), `--continue`, `--resume` without an ID (the
  *  session list, `list`), or a new one (none given). */
@@ -61,8 +63,9 @@ export type SessionOption =
   | { readonly kind: "continue" }
   | { readonly kind: "list" };
 
-/** First arguments that are subcommands (mvp-configuration design D16). */
-export const RESERVED_SUBCOMMANDS = ["config", "glyphs"] as const;
+/** First arguments that are subcommands (mvp-configuration design D16; `setup` since harness-setup,
+ *  design D10: a harness named `setup` is reached with `--harness setup`, a directory as `./setup`). */
+export const RESERVED_SUBCOMMANDS = ["config", "glyphs", "setup"] as const;
 export type ReservedSubcommand = (typeof RESERVED_SUBCOMMANDS)[number];
 
 export interface CliOptions {
@@ -78,8 +81,8 @@ export interface CliOptions {
   /** The directories `--add-dir` named, absolute and symlink-resolved, in order and without
    *  repeats (empty when none were given). */
   readonly addDirs: readonly string[];
-  /** `config` or `glyphs` as the first argument, with the arguments after it; nothing else is
-   *  parsed then. */
+  /** `config`, `glyphs` or `setup` as the first argument, with the arguments after it; nothing else
+   *  is parsed then. */
   readonly subcommand: { readonly name: ReservedSubcommand; readonly args: readonly string[] } | null;
   readonly help: boolean;
   /** `--version` or `-v`: print the version lines and exit. */
@@ -110,6 +113,7 @@ Usage:
   acp-tui [harness] [directory] [options] -- <command> [args...]
   acp-tui config --check|--print-default|--print-schema|--path|--diff-default
   acp-tui glyphs --test [set]
+  acp-tui setup [--harness <names>] [--default <name>] [--yes]
 
 Harnesses:
   A harness is the coding agent program acp-tui launches and talks to over
@@ -117,9 +121,8 @@ Harnesses:
   harness with a model is the agent you talk to. ACP and Zed call the
   harness an agent, which is why harnesses are configured under
   agent_servers.
-  A harness works once it has an agent_servers entry: the default enables
-  none; "acp-tui config --print-default" shows examples to uncomment
-  (auggie, claude, opencode, ...). Name it first ("acp-tui auggie -r") or
+  A harness works once it has an agent_servers entry; "acp-tui setup"
+  enables the ones you choose. Name it first ("acp-tui auggie -r") or
   with --harness; else acp-tui launches default_agent_server, or the only
   entry. Any other command runs only after "--".
   A new session starts in the directory argument, else in the launch one.
@@ -493,12 +496,25 @@ export const startInteractive: StartApp = async (options) => {
 export interface CliIo {
   readonly stdout: { readonly isTTY: boolean | undefined; write(text: string): unknown };
   readonly stderr: { write(text: string): unknown };
+  /** Whether stdin is a terminal: the setup questions are asked only when it and stdout are
+   *  (harness-setup). Absent: not a terminal. */
+  readonly stdin?: { readonly isTTY: boolean | undefined };
+  /** Opens the line reader the setup questions use; default `lineIo()` on the process's streams. */
+  readonly prompt?: () => PromptIo & { close?(): void };
 }
 
-const PROCESS_IO: CliIo = { stdout: process.stdout, stderr: process.stderr };
+const PROCESS_IO: CliIo = { stdout: process.stdout, stderr: process.stderr, stdin: process.stdin };
 
-/** Where `main` resolves relative paths and reads the agent catalogue from (tests inject both). */
-export interface CliContext extends ParseContext, ResolveContext {}
+/** Where `main` resolves relative paths and reads the agent catalogue from (tests inject both), and
+ *  where `acp-tui setup` and the first-launch prompt find the configuration and the `PATH`. */
+export interface CliContext extends ParseContext, ResolveContext {
+  readonly setup?: SetupContext;
+}
+
+/** The streams `acp-tui setup` and the first-launch prompt use. */
+function setupIo(io: CliIo): SetupIo {
+  return { stdout: io.stdout, stderr: io.stderr, ...(io.stdin ? { stdin: io.stdin } : {}), ...(io.prompt ? { prompt: io.prompt } : {}) };
+}
 
 /**
  * Runs the CLI end to end: parse -> a reserved subcommand -> --help -> resolve the launch (the
@@ -548,6 +564,7 @@ export async function main(
     // tui-config "Configuration subcommands on the command line" and "Glyph test").
     const { name, args } = options.subcommand;
     if (name === "glyphs") return (await import("./glyphs-command.ts")).runGlyphsCommand(args, io);
+    if (name === "setup") return (await import("./setup/setup-command.ts")).runSetupCommand(args, setupIo(io), context.setup ?? {});
     return (await import("./config-command.ts")).runConfigCommand(args, io, context.cwd !== undefined ? { cwd: context.cwd } : {});
   }
 
