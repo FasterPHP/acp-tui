@@ -155,6 +155,7 @@ describe("install-cli", () => {
     symlinkSync(join(ROOT, "packages/acp-tui/src/config"), join(pkg, "src/config"));
     symlinkSync(join(ROOT, "packages/acp-tui/src/platform"), join(pkg, "src/platform"));
     symlinkSync(join(ROOT, "packages/acp-tui/src/agent"), join(pkg, "src/agent"));
+    symlinkSync(join(ROOT, "packages/acp-tui/src/setup"), join(pkg, "src/setup"));
     writeFileSync(join(pkg, "src/cli.ts"), 'console.log("code one:", process.argv.slice(2).join(" "));\n');
     const git = (...args: string[]) => run(["git", ...args], { cwd: checkout });
     expect((await git("init", "-q")).code).toBe(0);

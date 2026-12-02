@@ -1,0 +1,330 @@
+// planSetup (spec tui-harness-setup "Setup changes only what it must", "Enabling a harness in an
+// existing file", "Setting the default in an existing file"): the text-level edit of an existing
+// configuration file, over hand-written files and the default files of earlier releases.
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { AGENT_EXAMPLES, selectableExampleNames } from "../../src/agent/examples.ts";
+import { agentLine } from "../../src/config/default-file.ts";
+import { harnessChoice, type HarnessChoice } from "../../src/config/harness-choice.ts";
+import { parseConfigText } from "../../src/config/load.ts";
+import { checkSetup, describeChange, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
+
+const FIXTURES = join(import.meta.dir, "fixtures");
+const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"] as const;
+const fixture = (version: string): string => readFileSync(join(FIXTURES, `print-default-${version}.jsonc`), "utf8");
+
+const line = (name: string): string => agentLine(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry);
+
+function plan(text: string, choice: HarnessChoice): SetupPlan {
+  const result = planSetup(text, choice, "linux");
+  if (!result.ok) throw new Error(`refused: ${result.message}`);
+  return result;
+}
+
+const choose = (names: string[], defaultName?: string): HarnessChoice => harnessChoice(names, defaultName);
+
+/** The lines removed from `a` and added in `b`, by a longest common subsequence. */
+function lineDiff(a: readonly string[], b: readonly string[]): { removed: string[]; added: string[] } {
+  const n = a.length;
+  const m = b.length;
+  const lcs: Uint16Array[] = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) lcs[i]![j] = a[i] === b[j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+  const removed: string[] = [];
+  const added: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (a[i] === b[j]) {
+      i++;
+      j++;
+    } else if (lcs[i + 1]![j]! >= lcs[i]![j + 1]!) removed.push(a[i++]!);
+    else added.push(b[j++]!);
+  }
+  while (i < n) removed.push(a[i++]!);
+  while (j < m) added.push(b[j++]!);
+  return { removed, added };
+}
+
+/** Every line the edit may remove or add (design D5 and D6), for `names` and `defaultName`. */
+function allowedChange(text: string, names: readonly string[], defaultName: string): (l: string, side: "removed" | "added") => boolean {
+  const entries = names.map(line);
+  return (l, side) => {
+    const t = l.trim();
+    if (entries.some((e) => t === e || t === `// ${e}`)) return true;
+    if (side === "removed" ? t.startsWith("// Example, not active: ") : t.startsWith("// Enabled with acp-tui setup: ")) return text.includes(t.replace(/^\/\/ (Example, not active|Enabled with acp-tui setup): /, ""));
+    if (/^(\/\/ )?"default_agent_server": "[^"]*",$/.test(t)) return side === "removed" || t === `"default_agent_server": "${defaultName}",`;
+    if (t === "// Example, not active: claude as the default harness, once its entry above is enabled." && side === "removed") return true;
+    if (t === "// Set with acp-tui setup." && side === "added") return true;
+    return false;
+  };
+}
+
+function expectOnlyAllowed(before: string, after: string, names: readonly string[], defaultName: string): void {
+  const { removed, added } = lineDiff(before.split("\n"), after.split("\n"));
+  const allowed = allowedChange(before, names, defaultName);
+  expect(removed.filter((l) => !allowed(l, "removed"))).toEqual([]);
+  expect(added.filter((l) => !allowed(l, "added"))).toEqual([]);
+}
+
+function expectInEffect(text: string, names: readonly string[], defaultName: string): void {
+  const parsed = parseConfigText(text, "config.jsonc", { platform: "linux", knownAgents: [] });
+  expect(parsed.status).toBe("ok");
+  expect(parsed.problems.filter((p) => p.severity === "error")).toEqual([]);
+  const servers = parsed.sections.agent_servers as Record<string, unknown>;
+  for (const name of names) expect(Object.keys(servers)).toContain(name);
+  expect(parsed.sections.default_agent_server).toBe(defaultName);
+}
+
+describe("Enabling a harness in an existing file", () => {
+  test("Example line uncommented", () => {
+    const before = fixture("0.6.0");
+    const result = plan(before, choose(["codex"]));
+    const a = before.split("\n");
+    const b = result.text.split("\n");
+    expect(b.length).toBe(a.length);
+    const changed = a.flatMap((l, i) => (l === b[i] ? [] : [{ line: i + 1, from: l, to: b[i]! }]));
+    expect(changed.map((c) => c.to.trim())).toEqual([
+      "// Enabled with acp-tui setup: OpenAI Codex through codex-acp, installed with npm install -g",
+      line("codex"),
+      "// Set with acp-tui setup.",
+      '"default_agent_server": "codex",',
+    ]);
+    expect(changed[1]!.from).toBe(`    // ${line("codex")}`);
+    expect(changed[1]!.to).toBe(`    ${line("codex")}`);
+    expect(result.changes).toEqual([
+      { kind: "enabled", name: "codex", how: "uncommented", line: changed[1]!.line },
+      { kind: "default", key: "default_agent_server", name: "codex", how: "uncommented", line: changed[3]!.line },
+    ]);
+    expect(result.changes.map(describeChange)).toEqual(["enabled codex: uncommented its example", "default_agent_server set to codex"]);
+  });
+
+  test("Entry inserted", () => {
+    const before = '{\n  // Mouse off in this terminal.\n  "mouse": "off"\n}\n';
+    const result = plan(before, choose(["opencode"]));
+    expect(result.text).toBe(
+      ['{', '  "agent_servers": {', '    "opencode": { "command": "opencode", "args": ["acp"] },', "  },", '  "default_agent_server": "opencode",', "  // Mouse off in this terminal.", '  "mouse": "off"', "}", ""].join("\n"),
+    );
+    expect(result.changes).toEqual([
+      { kind: "enabled", name: "opencode", how: "added", line: 3 },
+      { kind: "default", key: "default_agent_server", name: "opencode", how: "added", line: 5 },
+    ]);
+    expectInEffect(result.text, ["opencode"], "opencode");
+    const parsed = parseConfigText(result.text, "config.jsonc", { platform: "linux" });
+    expect(parsed.sections.agent_servers).toEqual({ opencode: { command: "opencode", args: ["acp"] } });
+  });
+
+  test("Entry inserted into a one-line file and an empty object", () => {
+    const one = plan('{ "mouse": "off" }', choose(["opencode"]));
+    expectInEffect(one.text, ["opencode"], "opencode");
+    expect(one.text.split("\n")[0]).toBe("{");
+    const empty = plan("{}\n", choose(["opencode"]));
+    expectInEffect(empty.text, ["opencode"], "opencode");
+    const emptyServers = plan('{\n  "agent_servers": {},\n  "mouse": "off"\n}\n', choose(["claude"]));
+    expectInEffect(emptyServers.text, ["claude"], "claude");
+    // The default goes first in the file's object, since it has no default line (design D6).
+    expect(emptyServers.text).toBe(`{\n  "default_agent_server": "claude",\n  "agent_servers": {\n    ${line("claude")}\n  },\n  "mouse": "off"\n}\n`);
+  });
+
+  test("Entry inserted at the start of agent_servers in the file's indentation", () => {
+    const before = '{\n\t"agent_servers": {\n\t\t"fake": { "command": "fake", "args": [] }\n\t},\n\t"default_agent_server": "fake"\n}\n';
+    const result = plan(before, { enabled: ["goose"], defaultName: "fake" });
+    expect(result.text.split("\n").slice(0, 4)).toEqual(["{", '\t"agent_servers": {', `\t\t${line("goose")}`, '\t\t"fake": { "command": "fake", "args": [] }']);
+  });
+
+  test("Edited example not matched", () => {
+    const before = fixture("0.6.0").replace("claude-agent-acp@0.94.0\"], \"startup", "claude-agent-acp@0.90.0\"], \"startup");
+    expect(before).toContain('// "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.90.0"]');
+    const result = plan(before, choose(["claude"]));
+    expect(result.text).toContain('    // "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.90.0"]');
+    const lines = result.text.split("\n");
+    const at = lines.indexOf('  "agent_servers": {');
+    expect(lines[at + 1]).toBe(`    ${line("claude")}`);
+    expect(result.changes[0]).toEqual({ kind: "enabled", name: "claude", how: "added", line: at + 2 });
+    expectInEffect(result.text, ["claude"], "claude");
+    // The comment of the edited line stays "Example, not active".
+    expect(result.text).not.toContain("Enabled with acp-tui setup");
+  });
+
+  test("Missing comma", () => {
+    const before = ['{', '  "agent_servers": {', '    "fake": { "command": "fake", "args": [] }', "", "    // Example, not active: OpenCode, with a comma, here.", `    // ${line("opencode")}`, "  },", '  "default_agent_server": "fake"', "}", ""].join("\n");
+    const result = plan(before, { enabled: ["opencode"], defaultName: "fake" });
+    expect(result.text).toBe(['{', '  "agent_servers": {', '    "fake": { "command": "fake", "args": [] },', "", "    // Enabled with acp-tui setup: OpenCode, with a comma, here.", `    ${line("opencode")}`, "  },", '  "default_agent_server": "fake"', "}", ""].join("\n"));
+    expectInEffect(result.text, ["fake", "opencode"], "fake");
+  });
+
+  test("Missing comma added once for two uncommented lines", () => {
+    const before = ['{', '  "agent_servers": {', '    "fake": { "command": "fake", "args": [] } // fake, no comma', `    // ${line("claude")}`, `    // ${line("opencode")}`, "  }", "}", ""].join("\n");
+    const result = plan(before, { enabled: ["claude", "opencode"], defaultName: "claude" });
+    expect(result.text.split("\n").find((l) => l.includes('"fake"'))).toBe('    "fake": { "command": "fake", "args": [] }, // fake, no comma');
+    expectInEffect(result.text, ["fake", "claude", "opencode"], "claude");
+  });
+
+  test("an example line inside another entry is not uncommented", () => {
+    const before = ['{', '  "agent_servers": {', '    "fake": {', '      "command": "fake",', `      // ${line("opencode")}`, '      "args": []', "    },", "  }", "}", ""].join("\n");
+    const result = plan(before, choose(["opencode"]));
+    expect(result.text).toContain(`      // ${line("opencode")}`);
+    expectInEffect(result.text, ["fake", "opencode"], "opencode");
+  });
+
+  test("an existing entry is left as it is and nothing changes when all is in place", () => {
+    const before = '{\n  "agent_servers": { "claude": { "command": "mine", "args": [] } },\n  "default_agent_server": "claude"\n}\n';
+    const result = plan(before, choose(["claude"]));
+    expect(result.text).toBe(before);
+    expect(result.changes).toEqual([]);
+  });
+});
+
+describe("Setting the default in an existing file", () => {
+  test("Old default name", () => {
+    const before = `{\n  "agent_servers": {\n    ${line("auggie")}\n    ${line("claude")}\n  },\n  "default_agent": "auggie"\n}\n`;
+    const result = plan(before, choose(["auggie", "claude"], "claude"));
+    expect(result.text).toBe(before.replace('"default_agent": "auggie"', '"default_agent": "claude"'));
+    expect(result.text).not.toContain("default_agent_server");
+    expect(result.changes).toEqual([{ kind: "default", key: "default_agent", name: "claude", how: "set", line: 6 }]);
+    expect(describeChange(result.changes[0]!)).toBe("default_agent set to claude");
+  });
+
+  test("an existing default_agent_server's value is replaced", () => {
+    const before = fixture("0.2.0");
+    const result = plan(before, choose(["claude"]));
+    expect(result.text).toContain('  "default_agent_server": "claude",');
+    expect(result.text).not.toContain('"default_agent_server": "auggie"');
+    expect(result.changes.find((c) => c.kind === "default")).toMatchObject({ how: "set", key: "default_agent_server" });
+  });
+
+  test("a commented default line inside an entry is not taken for the top-level one", () => {
+    const before = ['{', '  "agent_servers": {', '    "fake": {', '      // "default_agent_server": "x",', '      "command": "fake", "args": []', "    }", "  }", "}", ""].join("\n");
+    const result = plan(before, { enabled: [], defaultName: "fake" });
+    expect(result.text.split("\n")[1]).toBe('  "default_agent_server": "fake",');
+    expect(result.text).toContain('      // "default_agent_server": "x",');
+  });
+
+  test("a null default changes no default", () => {
+    const before = fixture("0.6.0");
+    const result = plan(before, { enabled: ["codex"], defaultName: null });
+    expect(result.changes.map((c) => c.kind)).toEqual(["enabled"]);
+    expect(result.text).toContain('  // "default_agent_server": "claude",');
+  });
+});
+
+describe("Setup changes only what it must", () => {
+  test("CRLF and byte order mark", () => {
+    const before = `﻿${fixture("0.6.0").replace(/\n/g, "\r\n")}`;
+    const result = plan(before, choose(["claude"]));
+    expect(result.text.startsWith("﻿{") || result.text.startsWith("﻿//")).toBe(true);
+    expect(result.text.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(result.text.split("\r\n").length).toBe(before.split("\r\n").length);
+    expect(result.text).toContain(`    ${line("claude")}\r\n`);
+    // The same edit as the LF file, line for line.
+    const lf = plan(fixture("0.6.0"), choose(["claude"]));
+    expect(result.text.slice(1).replace(/\r\n/g, "\n")).toBe(lf.text);
+    expect(result.changes).toEqual(lf.changes);
+  });
+
+  test("CRLF kept for inserted lines", () => {
+    const before = '{\r\n  "mouse": "off"\r\n}\r\n';
+    const result = plan(before, choose(["opencode"]));
+    expect(result.text.replace(/\r\n/g, "")).not.toContain("\n");
+    expectInEffect(result.text, ["opencode"], "opencode");
+  });
+
+  test("a one-line file takes the platform's line ending", () => {
+    const windows = planSetup('{ "mouse": "off" }', choose(["opencode"]), "win32") as SetupPlan;
+    expect(windows.text).toContain("\r\n");
+    expect(windows.text.replace(/\r\n/g, "")).not.toContain("\n");
+  });
+
+  test("a file that does not parse is refused with its line, column and code", () => {
+    const result = planSetup('{\n  "mouse": "off"\n  "wheel_lines": 3\n', choose(["claude"]), "linux") as SetupRefusal;
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ reason: "parse", line: 3, column: 3, code: "CommaExpected" });
+  });
+
+  test("a file that is not an object, or whose agent_servers is not one, is refused", () => {
+    expect(planSetup("[]", choose(["claude"]), "linux")).toMatchObject({ ok: false, reason: "shape" });
+    expect(planSetup('{ "agent_servers": [] }', choose(["claude"]), "linux")).toMatchObject({ ok: false, reason: "shape" });
+  });
+
+  describe("the default files of earlier releases", () => {
+    const names = selectableExampleNames();
+    for (const version of VERSIONS) {
+      const before = fixture(version);
+      const active = Object.keys((parseConfigText(before, "config.jsonc", { platform: "linux" }).sections.agent_servers ?? {}) as object);
+
+      for (const name of names) {
+        test(`${version}: ${name} alone`, () => {
+          const result = plan(before, choose([name]));
+          expectOnlyAllowed(before, result.text, [name], name);
+          expectInEffect(result.text, [name], name);
+          const enabled = result.changes.find((c) => c.kind === "enabled");
+          if (active.includes(name)) expect(enabled).toBeUndefined();
+          else expect(enabled?.how).toBe(before.includes(`    // ${line(name)}\n`) ? "uncommented" : "added");
+          // Every reported line is where the change is.
+          const lines = result.text.split("\n");
+          for (const change of result.changes) {
+            const at = lines[change.line - 1]!.trim();
+            expect(at.startsWith(change.kind === "enabled" ? `"${change.name}": ` : `"${change.key}": `)).toBe(true);
+          }
+        });
+      }
+
+      test(`${version}: every selectable harness together`, () => {
+        const result = plan(before, choose(names, "claude"));
+        expectOnlyAllowed(before, result.text, names, "claude");
+        expectInEffect(result.text, names, "claude");
+        const parsed = parseConfigText(result.text, "config.jsonc", { platform: "linux", knownAgents: [] });
+        expect(parsed.problems.filter((p) => p.severity !== "notice")).toEqual(parseConfigText(before, "config.jsonc", { platform: "linux" }).problems.filter((p) => p.severity !== "notice"));
+      });
+    }
+
+    test("which way each harness is enabled, by release", () => {
+      const how = (version: string, name: string) => plan(fixture(version), choose([name])).changes.find((c) => c.kind === "enabled")?.how ?? "already";
+      for (const name of names) expect(how("0.6.0", name)).toBe("uncommented");
+      for (const name of names) expect(how("0.5.0", name)).toBe("uncommented");
+      for (const version of ["0.2.0", "0.3.0", "0.4.0"]) {
+        expect(how(version, "auggie")).toBe("already");
+        expect(how(version, "agy")).toBe("added");
+        for (const name of names.filter((n) => n !== "auggie" && n !== "agy")) expect(how(version, name)).toBe("uncommented");
+      }
+    });
+  });
+});
+
+describe("Setup checks its result", () => {
+  test("Check fails", () => {
+    const before = fixture("0.6.0");
+    // The test hook breaks the edit: the uncommented line is put back in its comment.
+    const fault = (text: string) => text.replace(`    ${line("claude")}`, `    // ${line("claude")}`);
+    const result = planSetup(before, choose(["claude"]), "linux", { fault }) as SetupRefusal;
+    expect(result.ok).toBe(false);
+    if (result.ok || result.reason !== "check") throw new Error("expected a failed check");
+    expect(result.failures).toContain("agent_servers lacks claude");
+    expect(result.manual).toEqual({ entries: [line("claude")], defaultLine: '"default_agent_server": "claude",' });
+  });
+
+  test("a result that does not parse fails", () => {
+    const result = planSetup(fixture("0.6.0"), choose(["claude"]), "linux", { fault: (t) => `${t}}` });
+    expect(result).toMatchObject({ ok: false, reason: "check", failures: ["the result does not parse"] });
+  });
+
+  test("an entry that is not its example, a changed entry and a changed setting each fail", () => {
+    const before = '{\n  "agent_servers": { "fake": { "command": "fake", "args": [] } },\n  "mouse": "off"\n}\n';
+    const good = plan(before, { enabled: ["opencode"], defaultName: "fake" }).text;
+    expect(checkSetup(before, good, { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual([]);
+    expect(checkSetup(before, good.replace('"args": ["acp"]', '"args": ["other"]'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["the opencode entry is not its example"]);
+    expect(checkSetup(before, good.replace('"command": "fake"', '"command": "faker"'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["the fake entry changed"]);
+    expect(checkSetup(before, good.replace('"mouse": "off"', '"mouse": "full"'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["mouse changed"]);
+    expect(checkSetup(before, good.replace('"default_agent_server": "fake"', '"default_agent_server": "opencode"'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(['the default is "opencode", not "fake"']);
+    expect(checkSetup(before, good.replace('"fake": {', '"x": { "command": "x", "args": [] }, "fake": {'), { added: ["opencode"], defaultName: "fake" }, { platform: "linux" })).toEqual(["agent_servers gained x"]);
+  });
+
+  test("a new problem fails; problems the file already had do not", () => {
+    const before = '{\n  "agent_servers": {},\n  "nonsense": 1\n}\n';
+    const after = plan(before, choose(["opencode"])).text;
+    expect(checkSetup(before, after, { added: ["opencode"], defaultName: "opencode" }, { platform: "linux" })).toEqual([]);
+    const broken = after.replace('"nonsense": 1', '"nonsense": 1,\n  "wheel_lines": "many"');
+    const failures = checkSetup(before, broken, { added: ["opencode"], defaultName: "opencode" }, { platform: "linux" });
+    expect(failures.some((f) => f.startsWith("a new problem: wheel_lines"))).toBe(true);
+  });
+});
