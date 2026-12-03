@@ -1,0 +1,556 @@
+// acp-tui configuration
+//
+// This is acp-tui's configuration file: $XDG_CONFIG_HOME/acp-tui/config.jsonc, or
+// ~/.config/acp-tui/config.jsonc when XDG_CONFIG_HOME is not set. acp-tui config --path shows where
+// acp-tui looks for it. It is JSONC: JSON that allows comments and trailing commas.
+//
+// Making changes
+//
+// Lines that are not commented out are in effect. Each holds its setting's built-in default, except
+// the harnesses: install-cli wrote this file with claude, opencode and codex in effect under
+// agent_servers and default_agent_server set to claude, where the default configuration has none.
+// Edit a value to change that setting.
+// Lines commented out with // are not in effect. Some show the value acp-tui uses while a setting
+// is absent: uncomment one and change it to replace that value. The others are examples, each
+// introduced by "Example, not active": uncomment one to use it.
+// Delete whatever you do not need: a setting that is absent keeps its default. The exception is
+// agent_servers: a harness works only while it has an entry there.
+//
+// Validating changes
+//
+// acp-tui config --check checks this file and the project file of the current directory. It prints
+// each problem with its line and column, and exits with status 1 if there is an error, or 0 if
+// there are only warnings or no problems.
+// A running acp-tui reports problems too: "config N" in the status row, and every problem in full
+// under "Configuration problems" in the command palette (ctrl+p, or ? in an empty prompt box). A
+// setting with a wrong value keeps its last good value; an unknown name is only a warning, and is
+// ignored.
+//
+// Live reload
+//
+// A running acp-tui reloads this file within a second of a save, and most changes apply at once.
+// Two apply later: agent_servers and default_agent_server from the next session you start, and
+// terminals.<id>.hyperlinks from the next start of acp-tui.
+// The command-line options --mouse, --wheel-lines, --exit-print and --clipboard win over this file
+// for the run they are given in.
+//
+// Project files
+//
+// A project may have its own .acp-tui.jsonc, which applies over this file for sessions in that
+// project. acp-tui reads the nearest one, from the session directory up to the root of its git work
+// tree. It takes the same settings, except agent_servers, default_agent_server,
+// agent_startup_timeout_seconds, clipboard, terminals, and the keys of the card and elicitation
+// contexts. Its additional_directories, read only from a project file
+// (in this file, directories go in each agent_servers entry), are limited to directories inside the
+// parent of the project's own directory, and never the home directory or a directory below a name
+// starting with a dot.
+//
+// Editor completion
+//
+// For completion and checking in an editor, save the JSON Schema that acp-tui config --print-schema
+// prints, and name it in a "$schema" key at the top of this file, such as "$schema":
+// "file:///home/you/.config/acp-tui/config.schema.json". acp-tui ignores "$schema".
+{
+  // Harnesses by name (Zed calls them agent servers, hence the key), launched with a harness name
+  // or --harness <name>. A harness works only while it has an entry here; the default configuration
+  // has none in effect, so a new file or no file enables no harness until you uncomment one.
+  // Entries have Zed's shape, so they copy across from Zed's settings. Read only from the user's
+  // own file, never from a project file.
+  // Each entry takes:
+  // "command" - the program to run (looked up on the PATH when it has no slash)
+  // "args" - its arguments
+  // "env" - environment variables added to acp-tui's own for the harness
+  // "additional_directory_args" - the template acp-tui uses to pass each additional directory to a
+  //   harness that does not take them through ACP: the arguments added after args for each
+  //   directory, {dir} standing for its absolute path (Auggie: ["--add-workspace", "{dir}"]). At
+  //   least one argument must hold {dir}
+  // "additional_directories" - directories added to every session of this harness, beside the
+  //   session directory: through ACP's additionalDirectories when the harness advertises it, else
+  //   through additional_directory_args. `~` stands for your home directory and a relative path is
+  //   taken from the directory of your configuration file. A directory that does not exist is a
+  //   warning and left out. A change applies to the next session started. An agent such as Auggie
+  //   indexes every directory added to it
+  // "paseo_provider" - run this harness through Paseo: the name of a Paseo provider
+  //   (Paseo's own ID, for example claude), never inferred. acp-tui then starts the bridge named in
+  //   paseo.command with --provider <this>, in place of this entry's command and args
+  //   (kept for fallback), so the session is one Paseo can see. Read only from your own file
+  // "fallback" - only "direct", and only with paseo_provider: when the bridge is not installed, or
+  //   you choose to on the card shown while Paseo is not running, run this entry's own command and
+  //   args directly, and say so. This session is then not in Paseo. Without it acp-tui never runs
+  //   the harness directly in place of Paseo
+  // The harness runs in the session directory, so give paths in "command" and "args" as absolute
+  // paths.
+  // Each harness needs an entry here: acp-tui launches nothing else by name. This file was written
+  // with the harnesses you chose in effect, claude, opencode and codex; every other entry is an
+  // example, not active: install the harness, then remove the // in front of its line to add it.
+  "agent_servers": {
+    // Example, not active: Auggie, installed with npm install -g @augmentcode/auggie
+    // (Node 20.6 or later), then run auggie auth login; to stay on Auggie 0.x: npm install -g
+    // @augmentcode/auggie@v0-release, then run auggie login. This one entry runs either generation,
+    // whichever your npm installed: acp-tui recognises 0.x and 1.x when Auggie starts and logs you
+    // in with the matching command (auggie auth login for 1.x, auggie login for 0.x). To choose a
+    // thinking effort at start-up, add --thinking <effort> to args for 1.x, or --reasoning-effort
+    // <effort> for 0.x. Auggie 1.x asks for no permission unless it is given rules: to be asked
+    // before it runs commands or changes files, add "--permission", "bash:ask-user",
+    // "--permission", "write:ask-user", "--permission", "edit:ask-user" to args
+    // (not checked with 0.x, so keep them out of an entry that may run it). Auggie 1.x indexes a
+    // directory only once it is allowed: acp-tui asks, and on your yes restarts Auggie with
+    // --allow-indexing, which Auggie saves as a lasting rule. additional_directory_args is the
+    // template acp-tui uses to pass each additional directory to a harness that does not take them
+    // through ACP, here as --add-workspace: the entry's additional_directories, a project's,
+    // --add-dir and /add-dir. Source: docs.augmentcode.com/cli/acp.
+    // "auggie": { "command": "auggie", "args": ["--acp"], "additional_directory_args": ["--add-workspace", "{dir}"] },
+    // Example, not active: the same with a directory; to use it, remove the // in front of this
+    // line rather than the one above. additional_directories gives Auggie's context engine one more
+    // directory in every session: the folder that holds all your projects lets it answer about any
+    // of them, whichever project you start in; replace /path/to/projects with yours
+    // (a directory that does not exist is a warning and left out). Auggie indexes that folder in
+    // the background, so start-up is not delayed. Writing --add-workspace <dir> in args also works,
+    // but bypasses acp-tui: that directory is not shown in the dirs module of the status row
+    // (+N dirs) and is not deduplicated with the others.
+    // "auggie": { "command": "auggie", "args": ["--acp"], "additional_directory_args": ["--add-workspace", "{dir}"], "additional_directories": ["/path/to/projects"] },
+
+    // The default harness, Claude Code through the claude-agent-acp adapter, run by bunx
+    // (which comes with Bun) and logged in with your Claude Code login. Its start-up timeout is 120
+    // seconds because bunx may download the adapter first. Change args to run another version. To
+    // choose the model, add an env entry such as "env": { "ANTHROPIC_MODEL": "opus" };
+    // CLAUDE_CODE_EXECUTABLE there runs your own Claude Code. Sources: npm
+    // @agentclientprotocol/claude-agent-acp, and code.claude.com/docs/en/settings for
+    // ANTHROPIC_MODEL.
+    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"], "startup_timeout_seconds": 120 },
+
+    // OpenCode, installed with npm install -g @opencode/cli, or see opencode.ai/docs and logged in
+    // with opencode auth login. Without the acp argument OpenCode starts its own terminal
+    // interface. Source: opencode.ai/docs/acp.
+    "opencode": { "command": "opencode", "args": ["acp"] },
+
+    // OpenAI Codex through codex-acp, installed with npm install -g @agentclientprotocol/codex-acp.
+    // Source: github.com/agentclientprotocol/codex-acp.
+    "codex": { "command": "codex-acp", "args": [] },
+
+    // Example, not active: DeepSeek has no ACP agent of its own, so reach it through a harness such
+    // as OpenCode. Connect DeepSeek in OpenCode with /connect, then give this entry an OpenCode
+    // config file that sets "model" to a DeepSeek model, which /models lists. Sources:
+    // opencode.ai/docs/providers and opencode.ai/docs/config for OPENCODE_CONFIG.
+    // "deepseek": { "command": "opencode", "args": ["acp"], "env": { "OPENCODE_CONFIG": "/home/you/.config/opencode/deepseek.json" } },
+
+    // Example, not active: the pi coding agent through pi-acp, installed with npm install -g
+    // pi-acp; pi itself must be on the PATH. Source: github.com/svkozak/pi-acp.
+    // "pi": { "command": "pi-acp", "args": [] },
+
+    // Example, not active: Google's Antigravity CLI (agy), installed with curl -fsSL
+    // https://antigravity.google/cli/install.sh | bash
+    // (PowerShell: irm https://antigravity.google/cli/install.ps1 | iex); sign in once with agy or
+    // agy acp --login. Not yet checked with acp-tui. Sources: antigravity.google/docs/cli/acp and
+    // antigravity.google/docs/getting-started.
+    // "agy": { "command": "agy", "args": ["acp"] },
+
+    // Example, not active: Qwen Code. Source: qwenlm.github.io/qwen-code-docs, Zed integration.
+    // "qwen": { "command": "qwen", "args": ["--acp"] },
+
+    // Example, not active: GitHub Copilot CLI. Source: github.blog changelog, ACP support in
+    // Copilot CLI, 28 January 2026.
+    // "copilot": { "command": "copilot", "args": ["--acp"] },
+
+    // Example, not active: Cursor's CLI, whose command is named agent. Source:
+    // cursor.com/docs/cli/acp.
+    // "cursor": { "command": "agent", "args": ["acp"] },
+
+    // Example, not active: Goose. Source: goose-docs.ai/docs/guides/acp-clients.
+    // "goose": { "command": "goose", "args": ["acp"] },
+
+    // Example, not active: claude run through Paseo, so Paseo's apps show the session too.
+    // paseo_provider is Paseo's own name for the provider, and the bridge (the paseo section below)
+    // must be installed. The command and args are not run through Paseo; they run only if the entry
+    // also sets fallback to "direct", when the bridge is missing or you choose to run the harness
+    // directly.
+    // "claude-paseo": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"], "paseo_provider": "claude" },
+  },
+
+  // The harness launched without a harness name or command: the name of an agent_servers entry.
+  // Without an entry of that name, acp-tui without a harness name fails and says so. Not set by
+  // default: then acp-tui launches the only entry; with several, the auggie entry if there is one
+  // (the default of earlier versions), else none until this is set. The older name default_agent is
+  // still accepted. Takes a non-empty string.
+  "default_agent_server": "claude",
+
+  // Seconds a starting harness may stay silent (a whole number from 5 to 600) before acp-tui stops
+  // it and says so. Any message from the harness restarts the wait, and it is paused while a
+  // permission or question waits for you. An agent_servers entry's startup_timeout_seconds wins for
+  // that harness. Read only from your own file, never from a project file. Takes a whole number
+  // from 5 to 600.
+  "agent_startup_timeout_seconds": 30,
+
+  // Read only from a project's .acp-tui.jsonc: directories added to every session started in that
+  // project, whichever harness runs it, beside the session directory: through ACP's
+  // additionalDirectories, or the harness's additional_directory_args. In your own file this key is
+  // reported and ignored: give directories to the harnesses that should get them, in
+  // agent_servers.<name>.additional_directories. A relative path is taken from the project file's
+  // directory. A directory that does not exist is a warning and left out. A project file may add
+  // only directories inside the parent of its own directory, never the home directory or one of its
+  // ancestors, and none below a component starting with a dot. They follow the harness entry's own
+  // directories, without repeats and without the session directory. A change applies to the next
+  // session started. An agent such as Auggie indexes every directory added to it.
+
+  // How acp-tui starts the Paseo bridge for harnesses with paseo_provider. Read only from your own
+  // file, never from a project file: it names a program to run. command is a list: the program,
+  // then any leading arguments. The default layout's value, shown commented out, applies while this
+  // is not set:
+  // "paseo": { "command": ["paseo-acp-bridge"], "args": [] },
+
+  // Mouse policy:
+  // "full" - acp-tui handles clicks, drags and the wheel, and Shift+drag selects text in the
+  //   terminal
+  // "wheel" - acp-tui handles only the wheel, and clicks and drags do nothing
+  // "off" - the terminal keeps the mouse: a drag selects its text, and the wheel does nothing in
+  //   acp-tui
+  // F2 switches between this policy and "off" while acp-tui runs.
+  "mouse": "full",
+
+  // Rows scrolled per wheel event in every terminal; null uses the per-terminal table. Takes a
+  // whole number from 1 or null.
+  "wheel_lines": null,
+
+  // Per-terminal values
+  // (jetbrains, zed, ghostty, kitty, wezterm, iterm2, windows-terminal, default) over the built-in
+  // table: wheel_lines, strikethrough and hyperlinks.
+  "terminals": {
+    // Each terminal's built-in values, which apply without these lines; they are shown commented
+    // out. To replace one, uncomment that terminal's line and change the value. Each entry takes:
+    // "wheel_lines" - rows scrolled per wheel event in this terminal
+    // "strikethrough" - how struck-through text is drawn:
+    //   "sgr9" - the terminal's own line through the text
+    //   "overlay" - a combining stroke character, U+0336, after each character
+    //   "colour" - no line: struck text is told apart by its colour and italic
+    // "hyperlinks" - whether links are written as OSC 8 hyperlinks, which the terminal makes
+    //   clickable; applies from the next start
+    // "jetbrains": { "wheel_lines": 3, "strikethrough": "colour", "hyperlinks": false },
+    // "zed": { "wheel_lines": 1, "strikethrough": "sgr9", "hyperlinks": true },
+    // "ghostty": { "wheel_lines": 3, "strikethrough": "sgr9", "hyperlinks": false },
+    // "kitty": { "wheel_lines": 3, "strikethrough": "sgr9", "hyperlinks": false },
+    // "wezterm": { "wheel_lines": 3, "strikethrough": "sgr9", "hyperlinks": false },
+    // "iterm2": { "wheel_lines": 3, "strikethrough": "sgr9", "hyperlinks": false },
+    // "windows-terminal": { "wheel_lines": 3, "strikethrough": "sgr9", "hyperlinks": true },
+    // "default": { "wheel_lines": 3, "strikethrough": "colour", "hyperlinks": false },
+  },
+
+  // What happens on exit.
+  "exit": {
+    // What is printed below the command line on exit:
+    // "summary" - the command that resumes the session, when it can be resumed
+    // "none" - nothing
+    // "last-answer" - that command, then the agent's last answer as plain text
+    // "transcript" - that command, then the whole conversation as plain text
+    "print": "summary",
+  },
+
+  // Where copied text goes:
+  // "auto" - the system clipboard, else through the terminal by OSC 52
+  // "host" - only the system clipboard
+  //   (Wayland or X11 on Linux, the pasteboard on macOS, the Windows clipboard)
+  // "osc52" - only through the terminal by OSC 52, which also works over SSH
+  // "none" - nowhere: copying is turned off
+  "clipboard": "auto",
+
+  // Selection behaviour.
+  "selection": {
+    // Releasing a drag in the conversation, or in the prompt box, copies the selection
+    // (a selection made with the keys never copies itself); with false the selection stays
+    // highlighted until it is copied with Ctrl+C. Read only from your own file, never from a
+    // project file. Takes true or false.
+    "copy_on_release": true,
+  },
+
+  // The prompt box.
+  "prompt": {
+    // The shape of the cursor in the prompt box:
+    // "block_at_end" - a bar inside the text and a block after its end, so the terminal's hollow
+    //   unfocused block shows when the cursor is at the end
+    // "bar" - a bar everywhere
+    // "block" - a block everywhere
+    // Where the terminal reports focus (Zed), the terminal's default cursor is shown while another
+    // window has focus.
+    "cursor": "block_at_end",
+    // Keep an unsent draft per session when you leave it, and put it back when the session is
+    // reopened. Drafts are kept as files in acp-tui's state directory (drafts/), and may hold
+    // anything you typed, a secret included; with false nothing is written or restored and the
+    // draft is printed below the command line at exit instead. Read only from your own file, never
+    // from a project file. Takes true or false.
+    "keep_drafts": true,
+  },
+
+  // How much of the conversation a session starts by showing:
+  // "compact" - one line per tool call, thought or plan, runs of reads and searches grouped,
+  //   failures included
+  // "verbose" - everything expanded, nothing grouped
+  // "focus" - each run of tool calls, thoughts and plans between messages behind one line, in its
+  //   place, leaving the messages
+  // From most shown to least they are verbose, compact and focus; the v key in the conversation
+  // cycles them.
+  "density": "focus",
+
+  // How Esc interrupts a running turn:
+  // "double" - the first Esc arms the interrupt and a second Esc cancels the turn
+  // "single" - one Esc cancels the turn
+  "interrupt": "double",
+
+  // Attention signals while the pane is unfocused.
+  "attention": {
+    // How acp-tui asks for attention when a permission request opens or a long turn ends:
+    // "bell" - the terminal bell
+    // "osc9" - a desktop notification, in terminals that support OSC 9
+    // "osc777" - a desktop notification, in terminals that support OSC 777
+    // "none" - nothing
+    "signal": "bell",
+    // A turn longer than this many seconds is signalled when it ends. Takes a whole number from 1.
+    "long_turn_seconds": 30,
+    // Mark the terminal title with the attention glyph (title.attention) while attention is
+    // pending: a turn that ran long ended, or a request was answered or withdrawn, while the pane
+    // was unfocused. It clears when the pane gains focus (where the terminal reports it) and on the
+    // next key press, click, scroll or paste. Independent of signal: with signal none the title is
+    // still marked. Only terminals that show the program's title in the tab
+    // (PhpStorm's reworked terminal) show it. Takes true or false.
+    "title_marker": true,
+  },
+
+  // The busy indicator.
+  "busy": {
+    // The share of the prompt box's top border, in per cent, that the busy indicator's track takes;
+    // at least 10 cells. Takes a whole number from 5 to 50.
+    "track_percent": 40,
+    // How the busy indicator's moving segment is drawn:
+    // "gap" - a moving gap in the border's line, drawn in blank cells
+    // "colour" - the heavy line in the busy token's colour
+    // "border" - the heavy line in the frame's own colour
+    // While the session waits for you, every style stands still as the heavy line in the warning
+    // colour.
+    "style": "gap",
+  },
+
+  // The activity bar.
+  "activity": {
+    // How many seconds the activity line shows the finished call muted, beside the turn's run time
+    // at its right, after the last tool call in progress finishes while the turn still runs, before
+    // the run time stands alone (the line keeps its row either way); 0 turns the linger off. Takes
+    // a number from 0 to 5.
+    "linger_seconds": 1.5,
+  },
+
+  // Model lists by provider.
+  "models": {
+    // Draw a model list whose values and names are all "provider/model"
+    // (the name may give the provider's display name) over two or more providers grouped by
+    // provider in the picker, and its names as "provider / model" in the pill, the status row and
+    // the splash. false draws every list and name as the harness sent it. A list the harness groups
+    // itself is always drawn as sent. Takes true or false.
+    "group_by_provider": true,
+    // The text between the provider and the model in a grouped model's name, one to five printable
+    // characters. Takes a string.
+    "provider_separator": " / ",
+  },
+
+  // The terminal title (the tab's name in an IDE terminal).
+  "title": {
+    // The terminal title, a template over {dir}, {counter}, {agent}, {title}, {attention}: the
+    // session directory's name, a counter that is empty for the first acp-tui instance showing that
+    // name and " 2", " 3" and so on for the next ones, the agent's name and the agent's session
+    // title (empty until it sends one). {attention} is the attention marker
+    // (see attention.title_marker), empty while it is not shown; without {attention} in the format
+    // the marker leads the title. Literal text directly before an empty placeholder is dropped with
+    // it. The default is "{dir}{counter}"; "acp-tui | {title}" gives the agent's title. Takes a
+    // string.
+    "format": "{dir}{counter}",
+  },
+
+  // Markdown rendering.
+  "markdown": {
+    // Show a heading's # markers, muted, before its text. Takes true or false.
+    "heading_markers": false,
+    // The column width below which a table switches to the record layout. Takes a whole number from
+    // 3.
+    "table_min_column_width": 10,
+    // How long lines in code blocks break:
+    // "word" - at the last space that fits, in every block
+    // "prose" - at spaces in text, txt, plaintext, plain, markdown and md blocks only, and at the
+    //   column elsewhere
+    // "column" - at the column, mid-word, in every block
+    // A word longer than a row always breaks at the column. A broken row of a code block ends with
+    // the continuation mark; a prose block shows none, unless the value is column.
+    "code_wrap": "word",
+    // When a table draws rules between its body rows:
+    // "auto" - in a table where some body row takes more than one line at the width it is drawn at
+    // "always" - in every table, between every pair of body rows
+    // "never" - in no table: only the rule under the header
+    // The rules are decoration: copying a table and finding text in it are the same under every
+    // value.
+    "table_row_rules": "auto",
+  },
+
+  // Tool call output.
+  "tool_output": {
+    // Rows of a tool call's output shown in its expanded card. Takes a whole number from 3.
+    "snippet_rows": 10,
+  },
+
+  // Cards: the user's messages, the expanded thoughts, tool calls and plans, and the permission and
+  // question cards; code blocks in an agent's answer take the same padding.
+  "cards": {
+    // The padding inside a card's fill.
+    "padding": {
+      // Blank rows at the top and the bottom of a card
+      // (a user message, an expanded thought, tool call or plan, the permission and question cards)
+      // and of a code block in an agent's answer: 0 or 1. Takes a whole number from 0 to 1.
+      "rows": 1,
+      // Blank columns between a card's edge and its content, on both sides, and the same inset in a
+      // code block in an agent's answer: 1 to 3. Takes a whole number from 1 to 3.
+      "columns": 2,
+    },
+  },
+
+  // The theme, as a name or an object of name, flat, surface_contrast and tokens.
+  "theme": {
+    // The theme: "default" (built in) or a file themes/<name>.jsonc in the configuration directory.
+    // Takes a name (letters, digits, '.', '_' and '-').
+    "name": "default",
+    // Always draw the flat style (no background fills; cards by their frames), whatever the
+    // terminal answers. Takes true or false.
+    "flat": false,
+    // Scales every derived surface's lightness step from the background, within the 40 per cent
+    // cap: 1 is the default step, and 1.2 makes cards stronger. Multiplies a theme file's own
+    // surface_contrast. Takes a number from 0.5 to 2.
+    "surface_contrast": 1,
+    // Token values applied over the theme, last. Each value is an ANSI palette index from 0 to 255,
+    // "default", a "#rrggbb" colour, or an object of "color" and the attributes "bold", "dim",
+    // "italic" and "underline". Surfaces also take "derived". acp-tui config --print-schema lists
+    // every token with what it styles.
+    "tokens": {
+      // Example, not active: blue accents, and warnings in bold yellow.
+      // "accent": 4,
+      // "warning": { "color": 3, "bold": true },
+    },
+  },
+
+  // The glyph set, as a name or an object of set and overrides.
+  "glyphs": {
+    // The glyph set:
+    // "unicode" - symbols that common terminal fonts have
+    // "ascii" - plain ASCII characters only
+    // "nerd-font" - Nerd Font icons for tool kinds and statuses, which needs a Nerd Font in the
+    //   terminal
+    "set": "unicode",
+    // Single glyphs replaced by name, such as "list.bullet.1": "▸". acp-tui glyphs --test prints
+    // every glyph by name.
+    "overrides": {
+      // Example, not active: a triangle as the first-level bullet.
+      // "list.bullet.1": "▸",
+    },
+  },
+
+  // The screen layout: margins, regions, the prompt box's border, module settings, the
+  // conversation's row floor and scroll bar.
+  "layout": {
+    // The top and bottom margins; omitted ones keep the default layout's. The default layout's
+    // value, shown commented out, applies while this is not set:
+    // "margins": { "top": 1, "bottom": 1 },
+    // The regions from top to bottom; omitted keeps the default layout's. Each region is a block,
+    // one of "conversation", "activity", "card", "prompt", "find"; a spacer { "spacer": n }; or a
+    // bar { "left": [...], "center": [...], "right": [...] } of module names. The default layout's
+    // value, shown commented out, applies while this is not set:
+    // "screen": [
+    //   "conversation",
+    //   "activity",
+    //   "card",
+    //   "prompt",
+    //   { "spacer": 1 },
+    //   "find",
+    //   { "left": ["cwd", "dirs", "turn-state", "hints"], "right": ["config", "mouse", "density", "position", "connection", "usage", "cost"] },
+    // ],
+    // The prompt box's bottom border; omitted parts keep the default layout's. The default layout's
+    // value, shown commented out, applies while this is not set: the three pills, and on the right
+    // the usage module, drawn there as {used}/{size}.
+    // "prompt": { "pills": ["mode", "model", "thought_level"], "right": ["usage"] },
+    // Module settings by module name; each applies wherever the module appears. Each module takes
+    // "format", "priority" and "hide_when_empty". Each module's defaults, shown commented out,
+    // apply while this is not set:
+    // "modules": {
+    //   // "agent" - the harness's name and version. Fields: {agent}, {version}. Default format
+    //   //   "{agent}", priority 80.
+    //   "agent": { "format": "{agent}", "priority": 80, "hide_when_empty": true },
+    //   // "model" - the model in use. Fields: {model}. Default format "{model}", priority 60.
+    //   "model": { "format": "{model}", "priority": 60, "hide_when_empty": true },
+    //   // "mode" - the agent's mode. Fields: {mode}. Default format "mode:{mode}", priority 50.
+    //   "mode": { "format": "mode:{mode}", "priority": 50, "hide_when_empty": true },
+    //   // "cwd" - the session directory: {cwd} and {path} with ~ for home, {basename} its last
+    //   //   component. Fields: {cwd}, {path}, {basename}. Default format "{cwd}", priority 30.
+    //   "cwd": { "format": "{cwd}", "priority": 30, "hide_when_empty": true },
+    //   // "dirs" - the session's additional directories: +2 dirs
+    //   //   ({count}, {noun}, and {list} with ~ for home); hidden when there are none. Fields:
+    //   //   {count}, {noun}, {list}. Default format "+{count} {noun}", priority 20.
+    //   "dirs": { "format": "+{count} {noun}", "priority": 20, "hide_when_empty": true },
+    //   // "connection" - the connection to the harness. Fields: {state}. Default format "{state}",
+    //   //   priority 90.
+    //   "connection": { "format": "{state}", "priority": 90, "hide_when_empty": true },
+    //   // "turn-state" - the turn's state: idle, running, requires_action, loading or an armed
+    //   //   key; its format must keep {state}. While a turn runs the default format shows nothing,
+    //   //   since the activity line shows `running <run time>`; a custom format still gets
+    //   //   `running` in {state}, and {elapsed} is the run time
+    //   //   ("{state} {elapsed}" puts both here). Fields: {state}, {elapsed}. Default format
+    //   //   "{state}", priority 100.
+    //   "turn-state": { "format": "{state}", "priority": 100, "hide_when_empty": true },
+    //   // "usage" - the context window used and its size. Fields: {used}, {size}, {percent}.
+    //   //   Default format "ctx {used}/{size}", priority 22.
+    //   "usage": { "format": "ctx {used}/{size}", "priority": 22, "hide_when_empty": true },
+    //   // "cost" - the session's cost, as the agent reports it. Fields: {cost}, {amount},
+    //   //   {currency}. Default format "{cost}", priority 75.
+    //   "cost": { "format": "{cost}", "priority": 75, "hide_when_empty": true },
+    //   // "hints" - key hints for what can be done now. Fields: {key}, {label}. Default format
+    //   //   "{key} {label}", priority 25.
+    //   "hints": { "format": "{key} {label}", "priority": 25, "hide_when_empty": true },
+    //   // "mouse" - the mouse policy, while it is not full. Fields: {state}, {policy}. Default
+    //   //   format "{state}", priority 85.
+    //   "mouse": { "format": "{state}", "priority": 85, "hide_when_empty": true },
+    //   // "density" - the conversation's density, while it differs from the density setting.
+    //   //   Fields: {name}. Default format "density: {name}", priority 65.
+    //   "density": { "format": "density: {name}", "priority": 65, "hide_when_empty": true },
+    //   // "position" - how far the conversation is scrolled, while it does not follow the end.
+    //   //   Fields: {percent}, {below}. Default format "scrolled {percent}", priority 70.
+    //   "position": { "format": "scrolled {percent}", "priority": 70, "hide_when_empty": true },
+    //   // "config" - how many configuration problems there are, while there are any. Fields:
+    //   //   {count}. Default format "config {count}", priority 88.
+    //   "config": { "format": "config {count}", "priority": 88, "hide_when_empty": true },
+    //   // "text" - fixed text: its format, with no fields. Fields: none. Default format "",
+    //   //   priority 10.
+    //   "text": { "format": "", "priority": 10, "hide_when_empty": true },
+    // },
+    // Conversation rows kept when the prompt box's resting height is chosen. Takes a whole number
+    // from 4 to 30.
+    "conversation_min_rows": 12,
+    // Draw the conversation's scroll bar. Takes true or false.
+    "scrollbar": true,
+  },
+
+  // Key bindings by context, over the built-in key map: a key replaces that key's default binding
+  // in the context; null removes it. Keys are written as the key help (F1) shows them, such as
+  // "ctrl+q", "shift+tab" or "f3"; actions by their IDs. With no entry, the built-in key map
+  // applies. The contexts, each with its actions:
+  // "global" - escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp,
+  //   pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious,
+  //   sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo
+  // "prompt" - submit, newline, lineUp, lineDown, palette, agentCommands, first, last, paste,
+  //   selectLeft, selectRight, selectUp, selectDown, selectHome, selectEnd, selectWordLeft,
+  //   selectWordRight, selectAll, cut, undo, redo
+  // "conversation" - up, down, first, last, toggle, back, copyItem, copyItemMarkdown, export,
+  //   cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, openLink, expandOutput
+  // "card" - choose1, choose2, choose3, choose4, choose5, choose6, choose7, choose8, choose9,
+  //   previous, next, confirm, back, scrollUp, scrollDown, pageUp, pageDown, top, bottom, grow
+  // "overlay" - up, down, pageUp, pageDown, first, last, choose, close, clear, toggleScope
+  // "slash" - complete
+  // "elicitation" - up, down, choose1, choose2, choose3, choose4, choose5, choose6, choose7,
+  //   choose8, choose9, toggle, confirm, back
+  // "selection" - copy, copyRich, clear
+  // "find" - next, previous, close, conversation, clear
+  "keys": {
+    // Example, not active: detach moved from ctrl+d to ctrl+q.
+    // "global": { "ctrl+d": null, "ctrl+q": "detach" },
+  },
+}
