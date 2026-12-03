@@ -45,6 +45,8 @@ export interface ApplyOptions {
   readonly writers?: Omit<WriterCheckOptions, "platform" | "env">;
   /** The rename's seams (`renameOver`'s retries on Windows). */
   readonly rename?: Pick<WriteOptions, "rename" | "sleep">;
+  /** What a new file's header says wrote it: `acp-tui setup` by default. */
+  readonly creator?: "setup" | "first-launch";
 }
 
 /** The user's file as setup found it. */
@@ -221,7 +223,7 @@ export function commitChoice(file: SetupFile, planned: Extract<PlannedChoice, { 
   let changes: readonly SetupChange[];
   const where: [string, string[]][] = [];
   if (planned.kind === "create") {
-    const outcome = createConfiguration(env, planned.choice, platform);
+    const outcome = createConfiguration(env, planned.choice, platform, options.creator ?? "setup");
     if (!outcome.created) return { ok: false, lines: [`${shortPath(outcome.file, options)} appeared while setup was running; run setup again`] };
     changes = createdChanges(readFileSync(outcome.file, "utf8"), planned.choice);
     where.push([REPORT_HEADINGS.created, [shortPath(outcome.file, options)]]);

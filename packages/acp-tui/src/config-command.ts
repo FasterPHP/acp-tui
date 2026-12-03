@@ -107,7 +107,9 @@ export function harnessStateProblems(read: ConfigurationRead, kind: InstallKind 
         ...at,
         severity: "notice",
         message: read.present.user
-          ? "has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup"
+          ? kind === "package"
+            ? "has no entry, so no harness is enabled and acp-tui starts only with a command after . --: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup"
+            : "has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup"
           : kind === "package"
             ? "has no entry, since there is no configuration file, so no harness is enabled and acp-tui starts only with a command after . --: run acp-tui setup to create one"
             : "has no entry, since there is no configuration file, so no harness is enabled and acp-tui starts only with -- and a command: run bun run install-cli --harness <name> in the acp-tui checkout to create one",

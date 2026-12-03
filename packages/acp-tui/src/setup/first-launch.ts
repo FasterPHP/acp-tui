@@ -72,7 +72,7 @@ export async function firstLaunchPrompt(kind: "no-harness" | "no-default", catal
       io.stderr.write(planned.lines.map((l, i) => `${i === 0 ? "acp-tui: " : ""}${l}\n`).join(""));
       return "failed";
     }
-    const committed = commitChoice(file, planned, detections, options);
+    const committed = commitChoice(file, planned, detections, { ...options, creator: "first-launch" });
     if (!committed.ok) {
       io.stderr.write(committed.lines.map((l, i) => `${i === 0 ? "acp-tui: " : ""}${l}\n`).join(""));
       return "failed";

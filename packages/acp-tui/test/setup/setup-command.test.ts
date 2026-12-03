@@ -144,11 +144,13 @@ describe("Setup subcommand", () => {
     expect(h.backups()).toEqual([]);
   });
 
-  test("No file: the file is created exactly as install-cli --harness writes it, with no confirmation", async () => {
+  test("No file: the file is created as install-cli --harness writes it, naming acp-tui setup as its writer, with no confirmation", async () => {
     const h = setupHome(null, ["claude", "opencode"]);
     const io = streams(true, ["claude opencode", "", "2"]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
-    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
+    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }, "setup"));
+    expect(h.text().replace(/\n\s*\/\/ ?/g, " ")).toContain("acp-tui setup wrote this file with claude and opencode in effect");
+    expect(h.text()).not.toContain("install-cli wrote this file");
     expect(io.out()).not.toContain("Write these changes");
     expect(io.out()).toContain(`created your configuration\n  ${SHORT}\n`);
     expect(h.backups()).toEqual([]);

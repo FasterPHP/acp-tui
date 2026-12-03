@@ -79,7 +79,7 @@ describe("Published package (tui-package)", () => {
     for (const name of [...BUNDLED, "acp-model"]) expect(m.dependencies[name]).toBeUndefined();
   });
 
-  test("Tarball contents: one Solid runtime, built in; the bundled packages' licences in the notices", () => {
+  test("Tarball contents: one Solid runtime, built in; the bundled packages' and generated tables' licences in the notices", () => {
     const code = packed.files.filter((f) => f.startsWith("dist/")).map((f) => readFileSync(join(packed.extracted, f), "utf8")).join("\n");
     for (const name of [...BUNDLED, "acp-model", "@babel/core"]) {
       const quoted = name.replace(/[/@]/g, (c) => `\\${c}`);
@@ -87,6 +87,14 @@ describe("Published package (tui-package)", () => {
     }
     const notices = readFileSync(join(packed.extracted, NOTICES_FILE), "utf8");
     for (const name of ["solid-js", "@opentui/solid", "@opentui/keymap"]) expect(notices).toContain(`## ${name} `);
+    // The generated tables' licence texts, which the build drops with the modules' comments.
+    expect(notices).toContain("## Emoji names (Unicode emoji-test.txt, Emoji 18.0)");
+    expect(notices).toContain("UNICODE LICENSE V3");
+    expect(notices).toContain("Copyright (c) 1991-2026 Unicode, Inc.");
+    expect(notices).toContain("## LaTeX to Unicode symbols (unicode2latex 7.0.35)");
+    expect(notices).toContain("ISC License");
+    expect(notices).toContain("Copyright (c) Emiliano Heyns");
+    expect(notices).not.toMatch(/^\/\//m);
     const launcher = readFileSync(join(packed.extracted, "bin/acp-tui.js"), "utf8");
     expect(launcher.split("\n")[0]).toBe("#!/usr/bin/env bun");
   });

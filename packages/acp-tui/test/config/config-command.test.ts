@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkProblems, runConfigCommand } from "../../src/config-command.ts";
+import { checkProblems, harnessStateProblems, runConfigCommand } from "../../src/config-command.ts";
 import { formatProblemWithSeverity, hasErrors } from "../../src/config/problems.ts";
 import { AGENT_EXAMPLES, commentedDefault, EXAMPLE } from "../../src/config/default-file.ts";
 import { effectiveConfig, nextLastGood } from "../../src/config/effective.ts";
@@ -616,6 +616,18 @@ describe("Harnesses come only from agent_servers (configured-harnesses, tui-conf
       stdout: `${w.configFile}:1:1: notice: agent_servers has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup\n0 errors, 0 warnings\n`,
       stderr: "",
     });
+  });
+
+  test("No harness from a package install: the notice names acp-tui setup and the directory form, never install-cli", () => {
+    for (const config of [undefined, "{}"]) {
+      const w = world(config === undefined ? {} : { config });
+      const read = readConfiguration({ env: w.env, sessionDirectory: w.cwd });
+      const [problem] = harnessStateProblems(read, "package");
+      expect(problem?.message).toContain("acp-tui setup");
+      expect(problem?.message).toContain("a command after . --");
+      expect(problem?.message).not.toContain("install-cli");
+      expect(problem?.message).not.toContain("only with -- and");
+    }
   });
 
   test("One entry and no default_agent_server: no problem, since that entry is the default", async () => {

@@ -132,7 +132,43 @@ async function thirdPartyNotices(bundled: Map<string, string>): Promise<string> 
     if (text === null) throw new Error(`no licence file in the bundled package ${name}`);
     sections.push(`## ${name} ${meta.version}\n\nLicence: ${meta.license ?? "see below"}\n\n\`\`\`\n${text}\n\`\`\`\n`);
   }
-  return `# Third-party notices\n\nacp-tui's built program (\`dist/\`) includes the following packages, each under its own licence.\n\n${sections.join("\n")}`;
+  const tables: string[] = [];
+  for (const table of GENERATED_TABLES) {
+    const text = generatedLicence(await readFile(join(PACKAGE, table.module), "utf8"), table.module);
+    tables.push(`## ${table.title}\n\n${table.source}\n\n\`\`\`\n${text}\n\`\`\`\n`);
+  }
+  return `# Third-party notices\n\nacp-tui's built program (\`dist/\`) includes the following packages, each under its own licence.\n\n${sections.join("\n")}\nIt also includes data tables generated from the following sources, each distributed under the licence of its source.\n\n${tables.join("\n")}`;
+}
+
+/** The generated data tables built into the program, whose licence texts live in their modules'
+ *  header comments (which the build drops), so they are copied into the notices. */
+export const GENERATED_TABLES = [
+  {
+    title: "Emoji names (Unicode emoji-test.txt, Emoji 18.0)",
+    module: "src/render/emoji/emoji-names.ts",
+    source: "Generated from Unicode's emoji-test.txt (https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt), under the Unicode License v3.",
+  },
+  {
+    title: "LaTeX to Unicode symbols (unicode2latex 7.0.35)",
+    module: "src/render/math/latex-symbols.ts",
+    source: "Generated from the npm package unicode2latex 7.0.35 (https://github.com/retorquere/unicode2latex), under the ISC licence.",
+  },
+] as const;
+
+/** The licence text in a generated module's header: the comment lines after "distributed under the
+ *  licence of its source:", up to the end of the header comment. */
+export function generatedLicence(moduleText: string, name: string): string {
+  const lines = moduleText.split("\n");
+  const at = lines.findIndex((l) => l.startsWith("// The generated data is distributed under the licence of its source:"));
+  if (at === -1) throw new Error(`no licence text in the generated module ${name}`);
+  const body: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    if (!line.startsWith("//")) break;
+    body.push(line.replace(/^\/\/ ?/, ""));
+  }
+  const text = body.join("\n").trim();
+  if (text === "") throw new Error(`an empty licence text in the generated module ${name}`);
+  return text;
 }
 
 export async function pack(argv: readonly string[] = process.argv.slice(2)): Promise<{ staging: string; tarball: string | null }> {

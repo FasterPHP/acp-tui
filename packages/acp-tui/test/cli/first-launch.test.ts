@@ -78,7 +78,8 @@ describe("First-launch harness prompt", () => {
     expect(r.launch?.agentName).toBe("claude");
     expect(r.launch?.agentSource).toBe("default");
     expect(r.launch?.directory).toBe(w.home);
-    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude"], defaultName: "claude" }));
+    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude"], defaultName: "claude" }, "first-launch"));
+    expect(readFileSync(w.file, "utf8").replace(/\n\s*\/\/ ?/g, " ")).toContain("acp-tui wrote this file on its first launch with claude in effect");
     expect(r.out).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
     expect(r.out).toMatch(new RegExp(`\nchanged\n  enabled claude \\(line \\d+\\)\n  default_agent_server set to claude \\(line \\d+\\)\n\ncreated your configuration\n  ${escaped(SHORT)}\n`));
     expect(r.closed).toBe(true);
@@ -211,7 +212,7 @@ describe("First-launch prompt: keyboard list or lines", () => {
     expect(r.asked).toBe(0);
     expect(record).toMatchObject({ opened: 1, restored: 1 });
     expect(r.launch?.agentName).toBe("claude");
-    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude", "codex"], defaultName: "claude" }));
+    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude", "codex"], defaultName: "claude" }, "first-launch"));
   });
 
   test("Asked for lines: ACP_TUI_PROMPT=lines asks line by line and never opens raw input", async () => {

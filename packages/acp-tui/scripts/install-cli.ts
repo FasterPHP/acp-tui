@@ -307,7 +307,7 @@ export type ConfigOutcome = import("../src/setup/write.ts").ConfigOutcome;
  */
 export async function createConfiguration(env: Record<string, string | undefined>, choice?: HarnessChoice): Promise<ConfigOutcome> {
   const { createConfiguration: create } = await import("../src/setup/write.ts");
-  return create(env, choice);
+  return create(env, choice, process.platform, "install-cli");
 }
 
 export const DIST_FILE_NAME = "config.dist.jsonc";

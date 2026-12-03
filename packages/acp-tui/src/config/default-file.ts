@@ -380,15 +380,25 @@ const LOCATION: Readonly<Record<"posix" | "win32", { readonly file: string; read
 
 export type FileHeader = readonly { readonly heading: string; readonly paragraphs: readonly string[] }[];
 
+/** What creates a file with a harness choice: install-cli, `acp-tui setup`, or plain `acp-tui`
+ *  asking on its first launch. The header names it. */
+export type FileCreator = "install-cli" | "setup" | "first-launch";
+
+const CREATOR_TEXT: Record<FileCreator, string> = {
+  "install-cli": "install-cli wrote this file",
+  setup: "acp-tui setup wrote this file",
+  "first-launch": "acp-tui wrote this file on its first launch",
+};
+
 /** The header: a title, then sections, each a heading and its paragraphs (task 12.7), naming the
  *  platform's location. With a harness choice other than the shipped one, "Making changes" says
  *  that the harness lines differ from the default. */
-export function defaultFileHeader(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice): FileHeader {
+export function defaultFileHeader(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice, creator: FileCreator = "install-cli"): FileHeader {
   const location = LOCATION[platform === "win32" ? "win32" : "posix"];
   const asPrinted =
     choice === undefined || isShippedChoice(choice)
       ? "Lines that are not commented out are in effect. Each holds its setting's built-in default, so this file as printed changes nothing: acp-tui behaves as it does with no file. Edit a value to change that setting."
-      : `Lines that are not commented out are in effect. Each holds its setting's built-in default, except the harnesses: install-cli wrote this file with ${harnessList(choice.enabled)} in effect under agent_servers and default_agent_server set to ${choice.defaultName}, where the default configuration has none. Edit a value to change that setting.`;
+      : `Lines that are not commented out are in effect. Each holds its setting's built-in default, except the harnesses: ${CREATOR_TEXT[creator]} with ${harnessList(choice.enabled)} in effect under agent_servers and default_agent_server set to ${choice.defaultName}, where the default configuration has none. Edit a value to change that setting.`;
   return [
     {
       heading: "acp-tui configuration",
@@ -438,9 +448,9 @@ export const DEFAULT_FILE_HEADER: FileHeader = defaultFileHeader("linux");
 
 /** The header as comment lines: each heading with a blank comment line after it, and one between
  *  sections. */
-function headerLines(platform: NodeJS.Platform, choice: HarnessChoice): string[] {
+function headerLines(platform: NodeJS.Platform, choice: HarnessChoice, creator: FileCreator): string[] {
   const lines: string[] = [];
-  defaultFileHeader(platform, choice).forEach(({ heading, paragraphs }, i) => {
+  defaultFileHeader(platform, choice, creator).forEach(({ heading, paragraphs }, i) => {
     if (i > 0) lines.push(blank(""));
     lines.push(...comment(heading, ""), blank(""));
     for (const paragraph of paragraphs) lines.push(...comment(paragraph, ""));
@@ -453,12 +463,13 @@ function headerLines(platform: NodeJS.Platform, choice: HarnessChoice): string[]
  * choice (install-harness-choice; `harness-choice.ts` builds and checks it), the chosen examples are
  * in effect under `agent_servers` (the default has none), and `default_agent_server` is the chosen
  * default; the shipped choice, or none, gives exactly what `acp-tui config --print-default` prints.
+ * `creator` is what the header says wrote a file with another choice.
  */
-export function commentedDefault(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice): string {
+export function commentedDefault(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice, creator: FileCreator = "install-cli"): string {
   const chosen = choice ?? shippedChoice();
   const ctx: Rendering = { choice: chosen, shipped: isShippedChoice(chosen) };
   const defaults = defaultConfig() as unknown as Record<SectionName, unknown>;
-  const lines: string[] = [...headerLines(platform, chosen), "{"];
+  const lines: string[] = [...headerLines(platform, chosen, creator), "{"];
   (Object.keys(SECTIONS) as SectionName[]).forEach((section, i) => {
     if (i > 0) lines.push("");
     lines.push(...setting(section, section, SECTIONS[section] as unknown as AnySchema, defaults[section], STEP, ctx));
