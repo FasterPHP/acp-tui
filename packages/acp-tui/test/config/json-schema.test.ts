@@ -40,6 +40,15 @@ describe("the configuration's JSON Schema", () => {
     expect(schema.properties.$schema.type).toBe("string");
   });
 
+  test("an agent_servers entry's paseo_start is an enumeration of paseo and direct, with no default and a description", () => {
+    const schema = JSON.parse(configJsonSchemaText());
+    const entry = schema.properties.agent_servers.additionalProperties;
+    expect(entry.properties.paseo_start).toMatchObject({ type: "string", enum: ["paseo", "direct"] });
+    expect(entry.properties.paseo_start.default).toBeUndefined();
+    expect(entry.properties.paseo_start.description).toContain("Only with paseo_provider");
+    expect(entry.required).toEqual(["command"]);
+  });
+
   test("no dash characters U+2013 or U+2014 in the generated files", () => {
     for (const file of SCHEMA_FILES) expect(jsonSchemaText(file.schema)).not.toMatch(new RegExp("[\\u2013\\u2014]"));
   });

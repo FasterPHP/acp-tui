@@ -173,6 +173,9 @@ function listed<S extends z.ZodType>(schema: S, list: ValueList): S {
   return described;
 }
 
+/** The values of an `agent_servers` entry's `paseo_start`. */
+export const PASEO_STARTS = ["paseo", "direct"] as const;
+
 // -- Sections -----------------------------------------------------------------------------------
 
 const AgentServer = z
@@ -202,8 +205,19 @@ const AgentServer = z
       .literal("direct")
       .optional()
       .describe("Only \"direct\", and only with paseo_provider: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly, and say so. This session is then not in Paseo. Without it acp-tui never runs the harness directly in place of Paseo."),
+    // Absent means "paseo", so every file written before the setting keeps its behaviour; no zod
+    // default, which would make the refine below fire on every entry without paseo_provider.
+    paseo_start: listed(z.enum(PASEO_STARTS).optional(), {
+      heading: "Only with paseo_provider: where this harness's new sessions start",
+      values: [
+        ["paseo", "through Paseo, by the bridge (the default when it is not set)"],
+        ["direct", "by this entry's own command and args, with no bridge; move to Paseo moves one there when you want it"],
+      ],
+      note: "A session reopens the way it was recorded, whichever this says.",
+    }),
   })
   .refine((entry) => entry.fallback === undefined || entry.paseo_provider !== undefined, { message: "needs paseo_provider", path: ["fallback"] })
+  .refine((entry) => entry.paseo_start === undefined || entry.paseo_provider !== undefined, { message: "needs paseo_provider", path: ["paseo_start"] })
   .describe("A harness in Zed's shape (Zed calls it an agent server): command, args and env; with paseo_provider, run through Paseo.");
 
 export const AgentServerSchema = AgentServer;

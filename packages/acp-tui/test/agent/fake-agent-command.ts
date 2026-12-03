@@ -5,7 +5,7 @@
 // agent).
 import { fileURLToPath } from "node:url";
 
-const FAKE_AGENT_MAIN = fileURLToPath(new URL("../../../fake-agent/src/main.ts", import.meta.url));
+export const FAKE_AGENT_MAIN = fileURLToPath(new URL("../../../fake-agent/src/main.ts", import.meta.url));
 
 export interface FakeAgentCommandOptions {
   readonly scenario: string;
