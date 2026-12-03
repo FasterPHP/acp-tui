@@ -53,6 +53,7 @@ import { openSessionIndex } from "./session/session-index.ts";
 import { startLaunch } from "./session/start.ts";
 import { SELECTION_HELP } from "./selection/help.ts";
 import type { PromptIo } from "./setup/prompt.ts";
+import type { KeyTerminal } from "./setup/keys/terminal.ts";
 import type { SetupContext, SetupIo } from "./setup/setup-command.ts";
 
 /** Which session to open: `--resume <id>` (`resume`), `--continue`, `--resume` without an ID (the
@@ -113,7 +114,7 @@ Usage:
   acp-tui [harness] [directory] [options] -- <command> [args...]
   acp-tui config --check|--print-default|--print-schema|--path|--diff-default
   acp-tui glyphs --test [set]
-  acp-tui setup [--harness <names>] [--default <name>] [--yes]
+  acp-tui setup [--harness <names>] [--default <name>] [--yes] [--plain]
 
 Harnesses:
   A harness is the coding agent program acp-tui launches and talks to over
@@ -501,6 +502,8 @@ export interface CliIo {
   readonly stdin?: { readonly isTTY: boolean | undefined };
   /** Opens the line reader the setup questions use; default `lineIo()` on the process's streams. */
   readonly prompt?: () => PromptIo & { close?(): void };
+  /** Opens raw input for the setup questions' keyboard list; default the process's own terminal. */
+  readonly keys?: () => KeyTerminal | null;
 }
 
 const PROCESS_IO: CliIo = { stdout: process.stdout, stderr: process.stderr, stdin: process.stdin };
@@ -513,7 +516,7 @@ export interface CliContext extends ParseContext, ResolveContext {
 
 /** The streams `acp-tui setup` and the first-launch prompt use. */
 function setupIo(io: CliIo): SetupIo {
-  return { stdout: io.stdout, stderr: io.stderr, ...(io.stdin ? { stdin: io.stdin } : {}), ...(io.prompt ? { prompt: io.prompt } : {}) };
+  return { stdout: io.stdout, stderr: io.stderr, ...(io.stdin ? { stdin: io.stdin } : {}), ...(io.prompt ? { prompt: io.prompt } : {}), ...(io.keys ? { keys: io.keys } : {}) };
 }
 
 /**

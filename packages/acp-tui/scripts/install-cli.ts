@@ -7,15 +7,22 @@
 // updates the command and nothing needs reinstalling; it is needed again only if the checkout
 // moves. A regular file also satisfies the PhpStorm "AI Agents" plugin's resolver.
 //
-//   bun run install-cli [--dir <path>] [--force] [--harness <name>[,<name>...] [--default <name>]]
+//   bun run install-cli [--dir <path>] [--force] [--harness <name>[,<name>...] [--default <name>]] [--plain]
 //                                                    install (default ~/.local/bin)
 //   bun run install-cli --uninstall [--dir <path>]   remove the stub it wrote
 //
 // On a terminal (stdin and stdout), with no `--harness` and no configuration file, it asks first
 // which harnesses to enable (harness-setup D8; the checklist and default question of
 // src/setup/prompt.ts, which import no OpenTUI): the answer is handed on as `--harness` and
-// `--default` would be, a cancel (`q` or end of input) writes nothing and exits 1, and Ctrl+C is the
-// terminal's SIGINT. `--harness` never asks, and an existing configuration is never asked about.
+// `--default` would be, a cancel (Esc, `q` or end of input) writes nothing and exits 1, and Ctrl+C
+// exits 130. The questions are a keyboard list (arrows, Space, Enter) unless the terminal refuses
+// raw input, `TERM` is `dumb`, `ACP_TUI_PROMPT=lines` is set or `--plain` is given, when they are
+// asked line by line (setup-paseo-and-npm D1 and D3). `--harness` never asks, and an existing
+// configuration is never asked about.
+//
+// What it prints after installing is blocks (setup-paseo-and-npm D4): a heading line, the values
+// indented by two spaces, a blank line between blocks, paths home-shortened; a warning is a block of
+// its own on stderr.
 //
 // It overwrites a file only if the file carries its own marker or is the phase-1a launcher
 // (recognised by its header); any other file is kept unless `--force`. `--uninstall` removes
@@ -71,7 +78,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { configDirectory, pathsFor, pathWithin, windowsProfile, type Platform } from "../src/platform/paths.ts";
+import { configDirectory, pathsFor, pathWithin, userHome, windowsProfile, type Platform } from "../src/platform/paths.ts";
 import { envValue } from "../src/agent/which.ts";
 import { renameOver } from "../src/platform/replace-file.ts";
 import type { HarnessChoice } from "../src/config/harness-choice.ts";
@@ -163,6 +170,8 @@ interface Parsed {
   /** Each `--harness` value as given (a name or a comma-separated list). */
   harness: string[];
   default?: string;
+  /** `--plain`: the questions line by line instead of the keyboard list. */
+  plain: boolean;
 }
 
 /**
@@ -175,7 +184,7 @@ export function defaultDirectory(env: Record<string, string | undefined>, platfo
 }
 
 function parse(argv: readonly string[], dir: string): Parsed {
-  const parsed: Parsed = { dir, force: false, uninstall: false, help: false, harness: [] };
+  const parsed: Parsed = { dir, force: false, uninstall: false, help: false, harness: [], plain: false };
   const value = (i: number, flag: string, what: string): string => {
     const next = argv[i];
     if (next === undefined || next === "" || next.startsWith("--")) throw new Error(`${flag} needs ${what}`);
@@ -184,6 +193,7 @@ function parse(argv: readonly string[], dir: string): Parsed {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === "--force") parsed.force = true;
+    else if (arg === "--plain") parsed.plain = true;
     else if (arg === "--harness") parsed.harness.push(value(++i, "--harness", "a harness name, or names separated by commas"));
     else if (arg.startsWith("--harness=")) parsed.harness.push(arg.slice("--harness=".length));
     else if (arg === "--default") parsed.default = value(++i, "--default", "a harness name");
@@ -207,7 +217,7 @@ function parse(argv: readonly string[], dir: string): Parsed {
   return parsed;
 }
 
-const HELP = `Usage: bun run install-cli [--dir <path>] [--force] [--harness <name>[,<name>...] [--default <name>]]
+const HELP = `Usage: bun run install-cli [--dir <path>] [--force] [--harness <name>[,<name>...] [--default <name>]] [--plain]
        bun run install-cli --uninstall [--dir <path>]
 
 Installs an \`acp-tui\` command (default directory ~/.local/bin) that runs this checkout's
@@ -225,7 +235,9 @@ a commented example, which you uncomment to enable. An existing configuration is
 replaced, not even with --force, and --uninstall leaves it alone.
 
 On a terminal, with no --harness and no configuration yet, it first asks which harnesses to
-enable (the ones found on your PATH are ticked); q cancels, and nothing is installed.
+enable (the ones found on your PATH are ticked): arrows move, Space ticks, Enter accepts, and
+Esc cancels, and nothing is installed. --plain (or ACP_TUI_PROMPT=lines) asks line by line
+instead, where you type numbers or names and q cancels.
 
 --harness claude,codex puts those harnesses in effect in the new configuration, and makes
 --default (else the first one named) the harness a plain \`acp-tui\` starts. It takes the names
@@ -325,10 +337,10 @@ export function distContent(version: string, commentedDefault: string): string {
 
 /**
  * Writes the dist file at `file` (design D4): a temporary file beside it (0600), then a rename over
- * the old one. Returns the line to print; anything wrong is a warning line instead, never a throw.
+ * the old one. Returns `ok`, or the reason it was not written (for a warning), never a throw.
  */
-export async function writeDistConfiguration(file: string): Promise<{ stdout?: string; stderr?: string }> {
-  const warn = (reason: string) => ({ stderr: `install-cli: warning: could not write ${file}: ${reason}\n` });
+export async function writeDistConfiguration(file: string): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const warn = (reason: string) => ({ ok: false as const, reason });
   const temporary = join(dirname(file), `.${DIST_FILE_NAME}.${process.pid}.tmp`);
   try {
     const existing = lstatOrNull(file);
@@ -340,7 +352,7 @@ export async function writeDistConfiguration(file: string): Promise<{ stdout?: s
     rmSync(temporary, { force: true });
     return warn(error instanceof Error ? error.message : String(error));
   }
-  return { stdout: `install-cli: wrote ${file}, the default configuration of this version, for comparison with your configuration\n` };
+  return { ok: true };
 }
 
 /** Removes the dist file when it is the one this script wrote (its first line starts as the header does). */
@@ -363,9 +375,34 @@ export interface Io {
    *  not given, so a caller that names neither never asks. */
   stdinIsTTY?: boolean;
   stdoutIsTTY?: boolean;
-  /** Where the checklist is written and answered; default the process's own streams, opened only
-   *  when the question is asked. */
+  /** Where the line prompt is written and answered; default the process's own streams, opened only
+   *  when a line question is asked. Given alone (no `keys`), the questions are asked line by line. */
   prompt?: import("../src/setup/prompt.ts").PromptIo & { close?(): void };
+  /** Opens raw input for the keyboard list; default the process's own terminal. `null` from it
+   *  means the terminal refused, and the line prompt is used. */
+  keys?: () => import("../src/setup/keys/terminal.ts").KeyTerminal | null;
+}
+
+/**
+ * Prints blocks (setup-paseo-and-npm D4): a heading line, then each value indented by two spaces,
+ * and a blank line before every block but the first, on the block's own stream.
+ */
+function blockPrinter(io: Io) {
+  let first = true;
+  const print = (write: (text: string) => void, heading: string, values: readonly string[]) => {
+    write(`${first ? "" : "\n"}${heading}\n${values.map((v) => `  ${v}\n`).join("")}`);
+    first = false;
+  };
+  return {
+    out: (heading: string, values: readonly string[] = []) => print(io.stdout, heading, values),
+    warn: (heading: string, values: readonly string[] = []) => print(io.stderr, `install-cli: warning: ${heading}`, values),
+    fail: (heading: string, values: readonly string[] = []) => print(io.stderr, `install-cli: ${heading}`, values),
+    /** Text that is not a block (a note of its own lines), after a blank line. */
+    text: (text: string) => {
+      io.stdout(`${first ? "" : "\n"}${text}`);
+      first = false;
+    },
+  };
 }
 
 /** The process's own `Io`: the streams, and whether they are terminals. */
@@ -383,14 +420,16 @@ function processIo(): Io {
  * the default question, when the install is on a terminal. The prompt modules import no OpenTUI
  * (the header's rule), and are loaded only when the question is asked.
  */
-async function askChoice(io: Io, env: Record<string, string | undefined>, platform: Platform): Promise<import("../src/setup/prompt.ts").PromptOutcome> {
+async function askChoice(io: Io, env: Record<string, string | undefined>, platform: Platform, plain: boolean): Promise<import("../src/setup/prompt.ts").PromptOutcome> {
   const { detectHarnesses } = await import("../src/setup/detect.ts");
-  const { askHarnessChoice, lineIo } = await import("../src/setup/prompt.ts");
-  const prompt = io.prompt ?? lineIo();
+  const { openPrompter, lineIo } = await import("../src/setup/prompt.ts");
+  // An injected line reader without `keys` (the tests' scripted user) means the line prompt.
+  const keys = io.keys ?? (io.prompt !== undefined ? () => null : undefined);
+  const prompter = openPrompter({ plain, env, ...(keys !== undefined ? { keys } : {}), lines: () => io.prompt ?? lineIo() });
   try {
-    return await askHarnessChoice(prompt, { detections: detectHarnesses({ env, platform }), platform });
+    return await prompter.harnessChoice({ detections: detectHarnesses({ env, platform }), platform, home: userHome(env, platform) });
   } finally {
-    prompt.close?.();
+    prompter.close();
   }
 }
 
@@ -476,7 +515,7 @@ export async function main(
   // The question comes before anything is written, so a cancel leaves nothing behind (harness-setup
   // D8). With a configuration already there the install never edits it, so it asks nothing.
   if (choice === undefined && io.stdinIsTTY === true && io.stdoutIsTTY === true && !lstatOrNull((await configModules()).userConfigFile(env))) {
-    const answer = await askChoice(io, env, platform);
+    const answer = await askChoice(io, env, platform, parsed.plain);
     if (answer.kind === "cancel") {
       io.stderr("install-cli: cancelled; nothing was installed\n");
       return 1;
@@ -492,48 +531,45 @@ export async function main(
   if (!windows) chmodSync(temporary, 0o755);
   renameSync(temporary, target);
 
+  const { withTilde } = await import("../src/agent/examples.ts");
+  const home = userHome(env, platform);
+  const short = (path: string) => withTilde(path, home, platform);
+  const blocks = blockPrinter(io);
   const what = replaced === "phase-1a" ? " (replacing the phase-1a launcher)" : replaced === "foreign" ? " (forced)" : "";
-  io.stdout(
-    windows
-      ? `install-cli: installed ${target}${what}, running ${required} with ${process.execPath}\n`
-      : `install-cli: installed ${target}${what}, running ${required}\n`,
-  );
+  blocks.out(`install-cli: installed the acp-tui command${what}`, [short(target), `runs ${short(required)}`, ...(windows ? [`with ${short(process.execPath)}`] : [])]);
   if (!onPath(parsed.dir, envValue(env, "PATH", platform), platform)) {
-    io.stderr(`install-cli: warning: ${parsed.dir} is not on your PATH, so \`acp-tui\` will not be found until you add it\n`);
+    blocks.warn(`${short(parsed.dir)} is not on your PATH`, ["so `acp-tui` will not be found until you add it"]);
   }
 
   let outcome: ConfigOutcome;
   try {
     outcome = await createConfiguration(env, choice);
   } catch (error) {
-    io.stderr(
-      `install-cli: the command is installed, but the configuration file was not created: ${error instanceof Error ? error.message : String(error)}\n` +
-        `Rerun \`bun run install-cli\` once that is fixed, or save the output of \`acp-tui config --print-default\` as your configuration file yourself.\n`,
-    );
+    blocks.fail("the command is installed, but the configuration file was not created", [
+      error instanceof Error ? error.message : String(error),
+      "Rerun `bun run install-cli` once that is fixed, or save the output of `acp-tui config --print-default` as your configuration file yourself.",
+    ]);
     return 1;
   }
-  const chosen = choice
-    ? `the ${harnessList(choice.enabled)} ${choice.enabled.length === 1 ? "harness" : `harnesses (${choice.defaultName} the default)`}`
-    : "no harness enabled";
-  if (outcome.created && !choice) {
-    io.stdout((await import("../src/agent/examples.ts")).installedWithNoHarness(outcome.file));
-  } else io.stdout(
-    outcome.created
-      ? `install-cli: created ${outcome.file}, with ${chosen} and every setting at its default; uncomment an example to add a harness (acp-tui config --check checks it)\n`
-      : `install-cli: kept the existing configuration ${outcome.file}\n`,
-  );
+  const file = short(outcome.file);
+  if (outcome.created) {
+    // The names in the file's order, whatever order they were given or ticked in.
+    const harnesses = choice ? [`harnesses  ${choice.enabled.join(", ")}`, `default    ${choice.defaultName}`] : [];
+    blocks.out("install-cli: created your configuration", [file, ...harnesses]);
+    if (!choice) blocks.text((await import("../src/agent/examples.ts")).noHarnessNote());
+  } else blocks.out("install-cli: kept your existing configuration", [file]);
   if (!outcome.created && choice) {
-    io.stderr(
-      `install-cli: warning: --harness was not applied, because a configuration already exists and is never replaced. ` +
-        `Run \`${setupLine(choice)}\` to apply it. ` +
-        `To use ${harnessList(choice.enabled)}, add ${choice.enabled.length === 1 ? "its entry" : "their entries"} under agent_servers in ${outcome.file} ` +
-        `(the lines are in ${DIST_FILE_NAME} beside it, or in acp-tui config --print-default) and set "default_agent_server": "${choice.defaultName}"; ` +
-        `or move the file away and run install-cli again\n`,
-    );
+    blocks.warn("--harness was not applied, because a configuration already exists and is never replaced", [
+      `Run \`${setupLine(choice)}\` to apply it.`,
+      `Or, to use ${harnessList(choice.enabled)}, add ${choice.enabled.length === 1 ? "its entry" : "their entries"} under agent_servers in ${file}`,
+      `(the lines are in ${DIST_FILE_NAME} beside it, or in acp-tui config --print-default) and set "default_agent_server": "${choice.defaultName}".`,
+      "Or move the file away and run install-cli again.",
+    ]);
   }
-  const dist = await writeDistConfiguration(join(dirname(outcome.file), DIST_FILE_NAME));
-  if (dist.stdout) io.stdout(dist.stdout);
-  if (dist.stderr) io.stderr(dist.stderr);
+  const distFile = join(dirname(outcome.file), DIST_FILE_NAME);
+  const dist = await writeDistConfiguration(distFile);
+  if (dist.ok) blocks.out("install-cli: wrote the default configuration of this version, for comparison", [short(distFile)]);
+  else blocks.warn(`could not write ${short(distFile)}`, [dist.reason]);
   return 0;
 }
 

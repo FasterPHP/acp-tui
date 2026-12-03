@@ -238,7 +238,7 @@ describe("cli --help text (task 5.1)", () => {
     expect(HELP_TEXT).not.toContain("are reserved for subcommands");
     expect(HELP_TEXT).toContain("docs/configuration.md");
     // harness-setup: the setup subcommand is named in the usage.
-    expect(HELP_TEXT).toContain("\n  acp-tui setup [--harness <names>] [--default <name>] [--yes]\n");
+    expect(HELP_TEXT).toContain("\n  acp-tui setup [--harness <names>] [--default <name>] [--yes] [--plain]\n");
     expect(HELP_TEXT.split("\n").length).toBeLessThanOrEqual(72);
     // Every line fits 78 columns, and no en or em dash.
     for (const line of HELP_TEXT.split("\n")) expect(line.length).toBeLessThanOrEqual(78);

@@ -10,6 +10,8 @@ import { commentedDefault } from "../../src/config/default-file.ts";
 import { runSetupCommand, type SetupContext, type SetupIo } from "../../src/setup/setup-command.ts";
 import { undoCommand } from "../../src/setup/write.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
+import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
+import { KEY, screen } from "./keys/screen.ts";
 import { main } from "../../src/cli.ts";
 import { WINDOWS } from "../windows.ts";
 
@@ -148,7 +150,7 @@ describe("Setup subcommand", () => {
     expect(await runSetupCommand([], io, h.context)).toBe(0);
     expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
     expect(io.out()).not.toContain("Write these changes");
-    expect(io.out()).toContain(`created ${SHORT}\n`);
+    expect(io.out()).toContain(`created your configuration\n  ${SHORT}\n`);
     expect(h.backups()).toEqual([]);
   });
 
@@ -289,23 +291,44 @@ describe("Setup reports its changes", () => {
     const bak = join(h.home, "config", "acp-tui", "config.jsonc.20261202-153012.bak");
     expect(io.out()).toBe(
       [
-        `enabled claude: uncommented its example (line ${entryLine})`,
-        `default_agent_server set to claude (line ${defaultLine})`,
-        `wrote ${SHORT}`,
-        `backup: ${SHORT}.20261202-153012.bak`,
-        `  to undo: ${undoCommand(bak, h.file, PLATFORM)}`,
+        "changed",
+        `  enabled claude: uncommented its example (line ${entryLine})`,
+        `  default_agent_server set to claude (line ${defaultLine})`,
+        "",
+        "wrote your configuration",
+        `  ${SHORT}`,
+        "",
+        "kept a backup of the previous file",
+        `  ${SHORT}.20261202-153012.bak`,
+        `    to undo: ${undoCommand(bak, h.file, PLATFORM)}`,
         "",
       ].join("\n"),
     );
     expect(readFileSync(bak, "utf8")).toBe(commentedDefault(PLATFORM));
   });
 
-  test("Chosen but not installed: the report adds Auggie's install line after enabled auggie; Claude Code not found is said without one", async () => {
+  test("Chosen but not installed: the report adds Auggie's install line after enabled auggie, in its own block; Claude Code not found is said without one", async () => {
     const h = setupHome(NO_ENTRIES);
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "auggie,claude"], io, h.context)).toBe(0);
-    expect(io.out()).toMatch(/enabled auggie: added under agent_servers \(line \d+\)\n {2}auggie is not installed: npm(?:\.cmd)? install -g @augmentcode\/auggie/);
-    expect(io.out()).toMatch(/enabled claude: added under agent_servers \(line \d+\)\n {2}claude \(Claude Code\) was not found on the PATH\n/);
+    const out = io.out();
+    expect(out).toMatch(/\n {2}enabled auggie: added under agent_servers \(line \d+\)\n/);
+    expect(out).toMatch(/\nnot installed yet\n {2}auggie is not installed: npm(?:\.cmd)? install -g @augmentcode\/auggie[^\n]*\n {2}claude \(Claude Code\) was not found on the PATH\n/);
+    expect(out.indexOf("auggie is not installed")).toBeGreaterThan(out.indexOf("enabled auggie"));
+  });
+
+  test("Blocks: claude and opencode enabled in an existing file with a backup; each block a heading and indented lines, one blank line between, the undo command indented under the backup", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude", "opencode"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude,opencode", "--default", "claude"], io, h.context)).toBe(0);
+    const blocks = io.out().trimEnd().split("\n\n").map((b) => b.split("\n"));
+    expect(blocks.map((b) => b[0])).toEqual(["changed", "wrote your configuration", "kept a backup of the previous file"]);
+    for (const block of blocks) for (const line of block.slice(1)) expect(line).toMatch(/^ {2}\S|^ {4}to undo: /);
+    expect(blocks[0]!.slice(1)).toEqual([expect.stringMatching(/^ {2}enabled claude: added under agent_servers \(line \d+\)$/), expect.stringMatching(/^ {2}enabled opencode: added under agent_servers \(line \d+\)$/), expect.stringMatching(/^ {2}default_agent_server set to claude \(line \d+\)$/)]);
+    expect(blocks[1]).toEqual(["wrote your configuration", `  ${SHORT}`]);
+    expect(blocks[2]![1]).toBe(`  ${SHORT}.20261202-153012.bak`);
+    expect(blocks[2]![2]).toStartWith("    to undo: ");
+    expect(blocks[2]).toHaveLength(3);
   });
 
   test("the problems the configuration check reports follow the report", async () => {
@@ -313,6 +336,66 @@ describe("Setup reports its changes", () => {
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
     expect(io.out()).toMatch(/config\.jsonc:\d+:\d+: error: mouse takes /);
+  });
+});
+
+describe("Setup's questions: keyboard list or lines", () => {
+  /** A raw terminal over a headless xterm, counting how often it is opened and restored. */
+  function keyed(s: ReturnType<typeof screen>) {
+    const record = { opened: 0, restored: 0 };
+    const keys = (): KeyTerminal => (record.opened++, { io: s.io, restore: () => void record.restored++, interrupt: () => {} });
+    return { keys, record };
+  }
+  const waitFor = async (s: ReturnType<typeof screen>, text: string) => {
+    for (let i = 0; i < 500 && !s.lines().some((l) => l.includes(text)); i++) await Bun.sleep(2);
+  };
+
+  test("Setup adds with keys: only the file's opencode ticked first, Space on the focused claude row ticks it, Enter and the confirmation write it", async () => {
+    const h = setupHome(OPENCODE_ONLY, ["claude", "opencode"]);
+    const s = screen({ cols: 160, rows: 40 });
+    const { keys, record } = keyed(s);
+    const io = { ...streams(true, ["y"]), keys };
+    const pending = runSetupCommand([], io, h.context);
+    await waitFor(s, "enter accept");
+    const first = s.lines().join("\n");
+    expect(first).toMatch(/> \[ \] 1 +claude/);
+    expect(first).toMatch(/\[x\] \d +opencode/);
+    await s.keys(KEY.space, KEY.enter);
+    await waitFor(s, "enter choose");
+    await s.keys(KEY.enter);
+    expect(await pending).toBe(0);
+    expect(record).toEqual({ opened: 1, restored: 1 });
+    expect(Object.keys(entries(h.text())).sort()).toEqual(["claude", "opencode"]);
+    expect(io.asked()).toBe(1);
+    expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
+    expect(io.closed()).toBe(true);
+  });
+
+  test("Plain option: --plain asks line by line and never opens raw input", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let opened = 0;
+    const io = { ...streams(true, ["1", "", "y"]), keys: (): KeyTerminal | null => (opened++, null) };
+    expect(await runSetupCommand(["--plain"], io, h.context)).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["claude"]);
+    expect(opened).toBe(0);
+    expect(io.out()).toContain("Type numbers or names to tick or untick");
+  });
+
+  test("Asked for lines: ACP_TUI_PROMPT=lines asks line by line, and 1 toggles the first harness", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let opened = 0;
+    const io = { ...streams(true, ["1", "", "y"]), keys: (): KeyTerminal | null => (opened++, null) };
+    const context = { ...h.context, env: { ...h.context.env, ACP_TUI_PROMPT: "lines" } };
+    expect(await runSetupCommand([], io, context)).toBe(0);
+    expect(opened).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["claude"]);
+  });
+
+  test("--help names --plain", async () => {
+    const io = streams(false);
+    expect(await runSetupCommand(["--help"], io, setupHome(null).context)).toBe(0);
+    expect(io.out()).toContain("[--yes] [--plain]");
+    expect(io.out()).toContain("  --plain ");
   });
 });
 
