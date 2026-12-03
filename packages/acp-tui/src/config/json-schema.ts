@@ -8,10 +8,11 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import { PACKAGE_DIR } from "../package-dir.ts";
 import { ConfigSchema, ThemeFileSchema } from "./schema.ts";
 
 /** Where the generated files live: `packages/acp-tui/schema/`. */
-export const SCHEMA_DIR = join(import.meta.dir, "../../schema");
+export const SCHEMA_DIR = join(PACKAGE_DIR, "schema");
 
 export interface SchemaFile {
   readonly name: string;
