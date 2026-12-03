@@ -2,6 +2,10 @@
 // "Keyboard checklist keys and marks"): one small widget for the setup questions, drawn below the
 // command line on the main screen, never on the alternate screen, with no OpenTUI.
 //
+// The heading and the notes are wrapped at word boundaries to the same width (a word longer than
+// the width is cut), so a question is never lost in a narrow pane; only a row's detail is cut. The
+// heading is part of the redrawn block, so a resize draws it again with the list.
+//
 // Two kinds: a `checklist`, where every row has a value from its own set (a tick box's two, or more,
 // as `setup paseo`'s three-way choice), and a `pick`, where one row is chosen. Drawing uses only CR,
 // `CSI <n> A` (up) and `CSI 2K` (erase the line): never `CSI s` and `CSI u` (JediTerm ignores them)
@@ -68,7 +72,7 @@ export interface ListRow {
 }
 
 interface ListCommon {
-  /** Lines printed once above the list (not redrawn). */
+  /** Lines above the rows, wrapped to the terminal's width and drawn again with the list. */
   readonly heading?: readonly string[];
   readonly rows: readonly ListRow[];
   /** Lines below the rows, redrawn with them (`no Paseo provider: …`). */
@@ -153,6 +157,43 @@ function cut(spans: readonly Span[], limit: number): Span[] {
   return out;
 }
 
+/** `text` wrapped at word boundaries to `limit` cells, a leading indent kept on every line; a word
+ *  longer than the line is cut. An empty text is one empty line. */
+export function wrap(text: string, limit: number): string[] {
+  if (width(text) <= limit) return [text];
+  const indent = text.match(/^ */)![0];
+  const room = Math.max(1, limit - indent.length);
+  const out: string[] = [];
+  let line = "";
+  const flush = (): void => {
+    out.push(indent + line);
+    line = "";
+  };
+  for (const word of text.trim().split(/ +/)) {
+    let w = word;
+    if (width(w) > room) {
+      if (line !== "") flush();
+      let piece = "";
+      for (const { segment } of graphemes.segment(w)) {
+        if (width(piece + segment) > room && piece !== "") {
+          out.push(indent + piece);
+          piece = "";
+        }
+        piece += segment;
+      }
+      line = piece;
+      continue;
+    }
+    if (line !== "" && width(line) + 1 + width(w) > room) flush();
+    line = line === "" ? w : `${line} ${w}`;
+  }
+  if (line !== "") flush();
+  return out.length > 0 ? out : [""];
+}
+
+/** The scrubbed heading or note lines, each wrapped to `limit` cells. */
+const wrapped = (lines: readonly string[] | undefined, limit: number): string[] => (lines ?? []).flatMap((l) => wrap(scrub(l), limit));
+
 function render(spans: readonly Span[], noColor: boolean): string {
   return spans
     .map((s) => {
@@ -190,21 +231,21 @@ function tickBoxes(spec: ListSpec): boolean {
 export const MIN_VISIBLE_ROWS = 3;
 
 /** The lines the live list takes besides its rows: the heading, the notes and the hint. */
-const chromeLines = (spec: ListSpec): number => (spec.heading?.length ?? 0) + (spec.notes?.length ?? 0) + 1;
+const chromeLines = (spec: ListSpec, limit: number): number => wrapped(spec.heading, limit).length + wrapped(spec.notes, limit).length + 1;
 
 /** How many slots the live list has for rows (markers included) in a terminal `height` lines high. */
-function windowSize(spec: ListSpec, height: number | undefined): number {
+function windowSize(spec: ListSpec, height: number | undefined, limit: number): number {
   const count = spec.rows.length;
   if (height === undefined) return count;
-  return Math.min(count, Math.max(1, height - 1 - chromeLines(spec)));
+  return Math.min(count, Math.max(1, height - 1 - chromeLines(spec, limit)));
 }
 
 /** Whether `spec` can be shown as a keyboard list in a terminal `height` lines high: its heading,
  *  notes, hint and at least `MIN_VISIBLE_ROWS` rows (or all, when there are fewer) within the
  *  height less one line. */
-export function listFits(spec: ListSpec, height: number | undefined): boolean {
+export function listFits(spec: ListSpec, height: number | undefined, columns?: number): boolean {
   if (height === undefined) return true;
-  return chromeLines(spec) + Math.min(MIN_VISIBLE_ROWS, spec.rows.length) <= height - 1;
+  return chromeLines(spec, Math.max(1, (columns ?? Number.MAX_SAFE_INTEGER) - 1)) + Math.min(MIN_VISIBLE_ROWS, spec.rows.length) <= height - 1;
 }
 
 /** Which rows a window of `size` slots shows: from `start`, with markers in the first and last slot
@@ -250,7 +291,7 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
   const w = live && window !== undefined ? window : { start: 0, size: n };
   const [first, last] = contentRange(n, w);
   const marker = (text: string): string => render(cut([{ text: `  ${text}`, style: noColor ? null : "dim" }], limit), noColor);
-  const out = rows.map((row, i) => {
+  const body = rows.map((row, i) => {
     if (i < w.start || i >= w.start + w.size) return null;
     if (i < first) return i === w.start ? marker(`↑ ${first} more`) : null;
     if (i > last) return i === w.start + w.size - 1 ? marker(`↓ ${n - 1 - last} more`) : null;
@@ -268,7 +309,8 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     spans.push({ text: rest.trimEnd(), style: row.fixed === true && !focused ? "dim" : null });
     return render(cut(spans, limit), noColor);
   }).filter((line): line is string => line !== null);
-  for (const note of spec.notes ?? []) out.push(render(cut([{ text: scrub(note), style: null }], limit), noColor));
+  const out = [...wrapped(spec.heading, limit).map((t) => render([{ text: t, style: null }], noColor)), ...body];
+  for (const note of wrapped(spec.notes, limit)) out.push(render([{ text: note, style: null }], noColor));
   if (live) out.push(render(cut([{ text: spec.hint ?? (spec.kind === "checklist" ? CHECKLIST_HINT : PICK_HINT), style: noColor ? null : "dim" }], limit), noColor));
   return out;
 }
@@ -302,9 +344,9 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
     };
     let drawnColumns = io.columns();
     let drawnHeight = io.rows?.();
-    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight) }, state.focus);
-    let drawnLines = 0;
     const limit = () => Math.max(1, drawnColumns - 1);
+    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight, limit()) }, state.focus);
+    let drawnLines = 0;
     const draw = (live: boolean, chosen?: number): void => {
       window = follow(rows.length, window, state.focus);
       const texts = lines(spec, state, limit(), noColor, live, window, chosen);
@@ -319,7 +361,7 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
     const redrawBelow = (): void => {
       drawnColumns = io.columns();
       drawnHeight = io.rows?.();
-      window = { start: window.start, size: windowSize(spec, drawnHeight) };
+      window = { start: window.start, size: windowSize(spec, drawnHeight, limit()) };
       // The cursor is on the empty line below the list: that becomes the blank line.
       io.write("\r\n");
       drawnLines = 0;
@@ -415,7 +457,6 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
     };
 
     try {
-      for (const line of spec.heading ?? []) io.write(`${render(cut([{ text: scrub(line), style: null }], limit()), noColor)}\r\n`);
       io.write(HIDE_CURSOR);
       draw(true);
       stops.push(io.onInput((data) => {

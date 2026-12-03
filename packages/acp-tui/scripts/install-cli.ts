@@ -387,8 +387,9 @@ export interface Io {
  * Prints blocks (setup-paseo-and-npm D4): a heading line, then each value indented by two spaces,
  * and a blank line before every block but the first, on the block's own stream.
  */
-function blockPrinter(io: Io) {
-  let first = true;
+function blockPrinter(io: Io, afterQuestion = false) {
+  // After a question the first block follows one blank line, as every later block does.
+  let first = !afterQuestion;
   const print = (write: (text: string) => void, heading: string, values: readonly string[]) => {
     write(`${first ? "" : "\n"}${heading}\n${values.map((v) => `  ${v}\n`).join("")}`);
     first = false;
@@ -514,6 +515,7 @@ export async function main(
 
   // The question comes before anything is written, so a cancel leaves nothing behind (harness-setup
   // D8). With a configuration already there the install never edits it, so it asks nothing.
+  let asked = false;
   if (choice === undefined && io.stdinIsTTY === true && io.stdoutIsTTY === true && !lstatOrNull((await configModules()).userConfigFile(env))) {
     const answer = await askChoice(io, env, platform, parsed.plain);
     if (answer.kind === "cancel") {
@@ -521,6 +523,7 @@ export async function main(
       return 1;
     }
     if (answer.kind === "choice") choice = answer.choice;
+    asked = true;
   }
 
   mkdirSync(parsed.dir, { recursive: true });
@@ -534,7 +537,7 @@ export async function main(
   const { withTilde } = await import("../src/agent/examples.ts");
   const home = userHome(env, platform);
   const short = (path: string) => withTilde(path, home, platform);
-  const blocks = blockPrinter(io);
+  const blocks = blockPrinter(io, asked);
   const what = replaced === "phase-1a" ? " (replacing the phase-1a launcher)" : replaced === "foreign" ? " (forced)" : "";
   blocks.out(`install-cli: installed the acp-tui command${what}`, [short(target), `runs ${short(required)}`, ...(windows ? [`with ${short(process.execPath)}`] : [])]);
   if (!onPath(parsed.dir, envValue(env, "PATH", platform), platform)) {

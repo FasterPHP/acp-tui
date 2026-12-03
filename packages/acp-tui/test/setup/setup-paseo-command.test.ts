@@ -183,7 +183,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
     expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude" and "fallback": "direct"; line 3)\n  default_agent_server set to codex (line 6)\n`);
-    expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] ");
+    expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nchanged\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
     expect(readFileSync(join(w.dir, "config.jsonc.20261203-153012.bak"), "utf8")).toBe(TWO);
     expect(out).toContain(

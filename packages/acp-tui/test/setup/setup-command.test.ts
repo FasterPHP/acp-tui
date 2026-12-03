@@ -119,6 +119,8 @@ describe("Setup subcommand", () => {
     expect(io.out()).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
     expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
     expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
+    // One blank line (the typed answer's own newline apart: scripted input echoes none) between the last question and the report.
+    expect(io.out()).toContain("? [Y/n] \nchanged\n");
     expect(io.asked()).toBe(4);
     expect(io.closed()).toBe(true);
     expect(io.err()).toBe("");

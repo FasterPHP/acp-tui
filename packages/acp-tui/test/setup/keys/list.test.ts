@@ -469,3 +469,61 @@ describe("Answering the checklist", () => {
     expect(listening).toBe(false);
   });
 });
+
+describe("Heading wrapping", () => {
+  const QUESTION = "No harness is enabled yet. Choose the harnesses acp-tui may start:";
+  const SPEC: ChecklistSpec = { kind: "checklist", heading: [QUESTION], rows: [{ id: "a", name: "claude" }, { id: "b", name: "codex" }, { id: "c", name: "auggie" }], notes: ["no Paseo provider for the harnesses that are listed here"] };
+
+  test("Heading wraps in a narrow terminal: the whole heading readable across lines, moving the focus leaves no stray lines", async () => {
+    const s = screen({ cols: 34 });
+    const pending = askList(s.io, SPEC);
+    await s.flush();
+    const lines = s.lines();
+    const headingLines = lines.slice(0, lines.findIndex((l) => l.startsWith("> ")));
+    expect(headingLines.length).toBeGreaterThan(1);
+    expect(headingLines.every((l) => l.length <= 33 && !l.includes("…"))).toBe(true);
+    expect(headingLines.join(" ")).toBe(QUESTION);
+    const count = lines.length;
+    for (const key of [KEY.down, KEY.down, KEY.up, KEY.up, KEY.space]) {
+      await s.keys(key);
+      expect(s.lines()).toHaveLength(count);
+    }
+    expect(s.lines().slice(0, headingLines.length)).toEqual(headingLines);
+    await s.keys(KEY.enter);
+    await pending;
+    await s.flush();
+    expect(s.lines().slice(0, headingLines.length)).toEqual(headingLines);
+  });
+
+  test("a word longer than the width is cut, not lost to a blank line", async () => {
+    const s = screen({ cols: 12 });
+    const pending = askList(s.io, { kind: "pick", heading: ["ab abcdefghijklmnopqrstuvwxyz"], rows: [{ id: "a", name: "a" }, { id: "b", name: "b" }] });
+    await s.flush();
+    expect(s.lines().slice(0, 4)).toEqual(["ab", "abcdefghijk", "lmnopqrstuv", "wxyz"]);
+    await s.keys("q");
+    await pending;
+  });
+
+  test("Heading kept after a resize: drawn again, wrapped for the new width, with the rows", async () => {
+    const s = screen({ cols: 80, rows: 20 });
+    const pending = askList(s.io, SPEC);
+    await s.keys(KEY.down);
+    await s.resize(34, true);
+    const view = s.lines();
+    const at = view.map((l, i) => (l.startsWith("No harness is enabled") ? i : -1)).filter((i) => i >= 0).at(-1)!;
+    expect(at).toBeGreaterThan(0);
+    const redrawn = view.slice(at, view.findIndex((l, i) => i > at && l.startsWith("  [ ] 1")));
+    expect(redrawn.length).toBeGreaterThan(1);
+    expect(redrawn.every((l) => l.length <= 33)).toBe(true);
+    expect(redrawn.join(" ")).toBe(QUESTION);
+    await s.keys(KEY.enter);
+    expect((await pending).kind).toBe("accept");
+  });
+
+  test("a wrapped heading counts in the window and listFits", () => {
+    const tall: ChecklistSpec = { ...SPEC, rows: Array.from({ length: 10 }, (_, i) => ({ id: `r${i}`, name: `row${i}` })) };
+    // Unwrapped: heading 1 + hint 1 + notes 1 + three rows = 6 lines, so a height of 7 fits.
+    expect(listFits(tall, 7)).toBe(true);
+    expect(listFits(tall, 7, 34)).toBe(false);
+  });
+});

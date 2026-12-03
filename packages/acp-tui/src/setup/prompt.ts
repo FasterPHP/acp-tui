@@ -421,7 +421,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       kind = "lines";
       return null;
     }
-    if (!listFits(spec, term.io.rows?.())) {
+    if (!listFits(spec, term.io.rows?.(), term.io.columns())) {
       term.restore();
       kind = "lines";
       return null;

@@ -187,6 +187,8 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
   const terminal = isTerminal(io);
 
   let choice: HarnessChoice;
+  // A question was answered on the terminal: one blank line then separates it from the report.
+  let asked = false;
   const prompter = setupPrompter(io, parsed.plain, context.env ?? process.env);
   try {
     if (parsed.harness.length > 0) {
@@ -220,6 +222,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
         return 1;
       }
       choice = outcome.choice;
+      asked = true;
     }
 
     const planned = planChoice(file, choice, context);
@@ -237,6 +240,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
         out(["Nothing was written."]);
         return 1;
       }
+      asked = true;
     }
     if (planned.kind === "create" && addedHarnesses(file, planned.choice).length === 0) {
       out(["No harness was chosen; nothing was written."]);
@@ -247,7 +251,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
       fail(committed.lines);
       return 1;
     }
-    out(committed.lines);
+    out(asked ? ["", ...committed.lines] : committed.lines);
     return 0;
   } finally {
     prompter.close();

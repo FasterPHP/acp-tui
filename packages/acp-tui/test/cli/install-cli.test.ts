@@ -913,6 +913,8 @@ describe("install-cli asks (harness-setup)", () => {
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "claude")));
     expect(out.join("")).toContain(`created your configuration\n  ${tilde(configFile(home), home)}\n  harnesses  claude, codex\n  default    claude\n`);
     expect(err.join("")).toBe("");
+    // A blank line between the last question and the report.
+    expect(out.join("").startsWith("\ninstall-cli: installed the acp-tui command")).toBe(true);
     const asked = shown.join("");
     expect(asked).toContain("[x] 1  claude");
     expect(asked).toContain("Which should acp-tui start by default?");
