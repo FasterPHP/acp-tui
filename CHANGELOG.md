@@ -5,7 +5,7 @@
 ### Installing
 
 - acp-tui is packaged for npm: `bun add -g acp-tui`, or `npm install -g acp-tui` with Bun on the `PATH` (acp-tui runs on Bun either way). Installing writes no configuration; the first plain `acp-tui` or `acp-tui setup` creates it, and `acp-tui config --print-default` takes the place of `config.dist.jsonc`. Update with `bun update -g acp-tui` or `npm update -g acp-tui`. A checkout with `bun run install-cli` works as before.
-- `acp-tui --version` prints `(package)` after the version for a package install, and the commit for a checkout. Messages and help that name `bun run install-cli` or `bun run update` name the package's commands for a package install.
+- `acp-tui --version` prints `(package)` after the version for a package install, and the commit for a checkout. For a package install, the messages for no harness enabled and for an unconfigured default name `acp-tui setup` and `acp-tui config --print-default` in place of the checkout's `bun run install-cli` and `config.dist.jsonc`, and `--help` shows the directory form below.
 - From a package, an agent command without an entry is written with the directory first, `acp-tui . -- <command>`, because a `--` directly after the command does not reach acp-tui; a word refused that way says so.
 - `NOTICE` covers the package as well as the checkout, and the package carries `THIRD-PARTY-NOTICES.md` with the licences of the libraries built into it.
 

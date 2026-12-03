@@ -3,8 +3,8 @@ Copyright 2026 Marcus Don
 
 This product is licensed under the Apache License, Version 2.0 (see LICENSE).
 
-It includes the following third-party material. Each licence text is kept next to the
-material it covers. Paths are given in the repository; the npm package holds the same
+It includes the following third-party material. Where each licence text is kept is given
+below. Paths are given in the repository; the npm package holds the same
 files under assets/ at its root, and the program built into its dist/ directory.
 
 Syntax grammars (compiled to WebAssembly, with their highlight queries), under

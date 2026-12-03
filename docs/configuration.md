@@ -332,7 +332,7 @@ Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo
 
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `agent_servers.<name>.paseo_provider` | string | unset | Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, such as `claude`), never inferred from the entry's name. acp-tui then starts `paseo.command` with `paseo.args` and `--provider <this>`, with the entry's `env` and start-up timeout, in place of the entry's `command` and `args` (which are kept for the fallback). The entry's name, and so the harness name in the session list and the index, stays yours. Read only from your own file. |
+| `agent_servers.<name>.paseo_provider` | string | unset | Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, such as `claude`), never inferred from the entry's name. acp-tui then starts `paseo.command` with `paseo.args` and `--provider <this>`, with the entry's `env` and start-up timeout, in place of the entry's `command` and `args` (which are kept for the fallback and for `"paseo_start": "direct"`). The entry's name, and so the harness name in the session list and the index, stays yours. Read only from your own file. |
 | `agent_servers.<name>.fallback` | `"direct"` | unset | Only with `paseo_provider`, and only for a session that starts through Paseo: run the entry's own `command` and `args` directly instead when the bridge is not installed, or when you choose `run <name> directly` on the "Paseo is not running" card. Without it such a session never runs directly. |
 | `agent_servers.<name>.paseo_start` | `"paseo"`, `"direct"` | `"paseo"` | Only with `paseo_provider`. Where the harness's new sessions start: `"paseo"` - through Paseo, by the bridge; `"direct"` - by the entry's own `command` and `args`, with no bridge, so the session is in Paseo only once you move it there ("Starting sessions directly" below). A session reopens the way it was recorded, whichever this says. Read only from your own file. |
 | `paseo.command` | array of strings | `["paseo-acp-bridge"]` | The bridge program and its leading arguments. The first is looked up on the `PATH` only, as any harness program is. Read only from your own file, never from a project file, because it names a program to run. |
@@ -1177,7 +1177,7 @@ No IDE terminal tells applications that its theme changed (neither PhpStorm nor 
 ```sh
 #!/bin/bash
 # make running acp-tui sessions re-read the terminal's colours
-pkill -USR2 -f 'bun [^ ]*(/packages/acp-tui/src/cli\.ts|/bin/acp-tui)( |$)' || true
+pkill -USR2 -f 'bun (.*/packages/acp-tui/src/cli\.ts|[^ ]*/bin/acp-tui( |$))' || true
 ```
 
 acp-tui runs as `bun <checkout>/packages/acp-tui/src/cli.ts` from a checkout, and as `bun <bin directory>/acp-tui` from a package, so its process is named `bun` and the pattern above matches its command line either way; it does not match the agent process or `bun test`. The hook only asks for a re-query: nothing changes on screen unless the terminal's answer did. (An `acp-tui config --check` that happens to be running at that instant has no handler for the signal and ends; nothing is lost.)

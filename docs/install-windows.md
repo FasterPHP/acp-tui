@@ -31,7 +31,7 @@ From release 0.8.0 acp-tui is published on npm as `acp-tui`:
 bun add -g acp-tui
 ```
 
-or, with Bun on your `PATH` (acp-tui runs on Bun either way), `npm.cmd install -g acp-tui`; type `acp-tui.cmd` rather than `acp-tui` after an npm install, for the reason given for Auggie in section 3. Open a new PowerShell window and check with `acp-tui --version`, whose first line ends in `(package)`. Installing writes no configuration: the first plain `acp-tui` in a terminal asks which harnesses to enable and creates the file, and `acp-tui setup --harness auggie` does it without questions. There is no `config.dist.jsonc` with a package install; `acp-tui config --print-default` prints the default configuration. To run an agent command without an entry, put the directory first: `acp-tui . -- <command>`.
+or, with Bun on your `PATH` (acp-tui runs on Bun either way), `npm.cmd install -g acp-tui`. Open a new PowerShell window and check with `acp-tui --version`, whose first line ends in `(package)`. Installing writes no configuration: the first plain `acp-tui` in a terminal asks which harnesses to enable and creates the file, and `acp-tui setup --harness auggie` does it without questions. There is no `config.dist.jsonc` with a package install; `acp-tui config --print-default` prints the default configuration. To run an agent command without an entry, put the directory first: `acp-tui . -- <command>`.
 
 Update with `bun update -g acp-tui` (or `npm.cmd update -g acp-tui`) and remove it with `bun remove -g acp-tui` (or `npm.cmd uninstall -g acp-tui`). If you also have a checkout's `acp-tui.cmd`, whichever comes first on your `PATH` runs (`acp-tui --version` shows `(package)` or the commit); uninstall the one you do not use. Then continue with section 3.
 
