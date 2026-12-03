@@ -5,7 +5,9 @@ import { describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
 import type { WhichFunction } from "../../src/agent/which.ts";
 import { detectHarnesses, type HarnessDetection } from "../../src/setup/detect.ts";
-import { askChecklist, askDefault, askHarnessChoice, checklistText, lineIo, type ChecklistOptions, type PromptIo } from "../../src/setup/prompt.ts";
+import { askChecklist, askChoices, askDefault, askHarnessChoice, checklistText, choicesText, lineIo, linesAsked, openPrompter, PROMPT_VAR, type ChecklistOptions, type ChoicesSpec, type PromptIo } from "../../src/setup/prompt.ts";
+import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
+import { KEY, screen, type Screen } from "./keys/screen.ts";
 
 const HOME = "/home/u";
 
@@ -261,3 +263,223 @@ describe("lineIo", () => {
     io.close();
   });
 });
+
+// The entry point that chooses the keyboard list or the line prompt (setup-paseo-and-npm, design D1
+// and D3; spec tui-harness-setup "Line prompt fallback", "Answering the checklist" and "Default
+// harness question"), with an injected raw terminal over a headless xterm.
+
+/** A raw terminal over `s`, recording restores and interrupts. */
+function fakeKeys(s: Screen) {
+  const record = { opened: 0, restored: 0, interrupted: 0 };
+  const open = (): KeyTerminal => {
+    record.opened++;
+    return { io: s.io, restore: () => void record.restored++, interrupt: () => void record.interrupted++ };
+  };
+  return { open, record };
+}
+
+/** Sends key groups one after another, each once the screen shows `marker` (the list is drawn). */
+async function answer(s: Screen, ...steps: [marker: string, keys: string[]][]): Promise<void> {
+  for (const [marker, keys] of steps) {
+    for (let i = 0; i < 200 && !s.lines().some((l) => l.includes(marker)); i++) await Bun.sleep(1);
+    await s.keys(...keys);
+  }
+}
+
+const TWO = () => detected({ claude: `${HOME}/.local/bin/claude`, codex: "/usr/local/bin/codex", "codex-acp": "/usr/local/bin/codex-acp" });
+
+describe("Prompt front end: the keyboard list", () => {
+  test("Ticking with keys: claude ticked and focused, Down, Space and Enter accept claude and codex; then the default question", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const keys = fakeKeys(s);
+    const prompter = openPrompter({ env: {}, keys: keys.open, lines: () => scripted([]) });
+    // Only claude found: claude starts ticked and focused.
+    const pending = prompter.harnessChoice(options(detected({ claude: `${HOME}/.local/bin/claude` })));
+    await answer(s, ["enter accept", [KEY.down, KEY.space, KEY.enter]], ["enter choose", [KEY.enter]]);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+    expect(prompter.kind).toBe("keys");
+    expect(keys.record).toEqual({ opened: 1, restored: 1, interrupted: 0 });
+    const lines = s.lines();
+    expect(lines[0]).toBe("No harness is enabled yet. Choose the harnesses acp-tui may start:");
+    expect(lines).toContain("  [x] 1  claude    Claude Code         found: ~/.local/bin/claude");
+    expect(lines).toContain("  [x] 2  codex     OpenAI Codex        not found");
+    expect(lines).toContain("Which should acp-tui start by default?");
+    expect(lines).toContain("  1 claude");
+  });
+
+  test("Picked with keys: the default question lists claude focused and codex, Down and Enter answer codex", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const keys = fakeKeys(s);
+    const prompter = openPrompter({ env: {}, keys: keys.open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(TWO()));
+    await answer(s, ["enter accept", [KEY.enter]], ["enter choose", [KEY.down, KEY.enter]]);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "codex" } });
+  });
+
+  test("the default question alone starts on the suggestion", async () => {
+    const s = screen();
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.defaultChoice(["claude", "codex", "opencode"], "opencode");
+    await answer(s, ["enter choose", [KEY.enter]]);
+    expect(await pending).toBe("opencode");
+  });
+
+  test("Setup adds with keys: only the file's entry ticked first, Space on the first row ticks claude; the fixed row stays", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(detected({ claude: `${HOME}/.local/bin/claude`, opencode: `${HOME}/.local/bin/opencode` }), { enabled: ["opencode"], preselectFound: false, currentDefault: "opencode" }));
+    for (let i = 0; i < 200 && !s.lines().some((l) => l.includes("enter accept")); i++) await Bun.sleep(1);
+    expect(s.lines().filter((l) => l.includes("[x]"))).toEqual(["  [x] 3  opencode  OpenCode            already enabled"]);
+    await s.keys(KEY.space);
+    expect(s.lines().filter((l) => l.includes("[x]")).length).toBe(2);
+    await s.keys("3", KEY.space, KEY.enter);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "opencode"], defaultName: "opencode" } });
+    expect(s.lines()).toContain("Harnesses already enabled in your file stay enabled; setup only adds.");
+  });
+
+  test("Cancelled: Esc in the keyboard list is cancel", async () => {
+    const s = screen();
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(TWO()));
+    await answer(s, ["enter accept", ["q"]]);
+    expect(await pending).toEqual({ kind: "cancel" });
+  });
+
+  test("Ctrl+C in the keyboard list: the terminal's interrupt runs (^C, restore, exit 130) and nothing is chosen", async () => {
+    const s = screen();
+    const keys = fakeKeys(s);
+    const prompter = openPrompter({ env: {}, keys: keys.open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(TWO()));
+    await answer(s, ["enter accept", [KEY.ctrlC]]);
+    expect(await pending).toEqual({ kind: "cancel" });
+    expect(keys.record.interrupted).toBe(1);
+    expect(keys.record.restored).toBe(1);
+  });
+
+  test("Three values with keys through choices", async () => {
+    const s = screen({ cols: 100 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.choices(PASEO);
+    await answer(s, ["enter accept", [KEY.space, KEY.down, KEY.space, KEY.space, KEY.enter]]);
+    expect(await pending).toEqual({ claude: "paseo", codex: "direct-start", auggie: "direct" });
+  });
+
+  test("the line reader for a confirmation is opened only when asked for, after the list", async () => {
+    const s = screen();
+    let opened = 0;
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => (opened++, scripted(["y"])) });
+    const pending = prompter.defaultChoice(["a", "b"]);
+    await answer(s, ["enter choose", [KEY.enter]]);
+    await pending;
+    expect(opened).toBe(0);
+    expect(await prompter.lines().readLine()).toBe("y");
+    expect(opened).toBe(1);
+  });
+});
+
+const PASEO: ChoicesSpec = {
+  heading: ["Choose how each harness uses Paseo:"],
+  values: [
+    { id: "direct", mark: "direct only", letter: "n", label: "direct only" },
+    { id: "paseo", mark: "Paseo: start in Paseo", letter: "p", label: "Paseo: start in Paseo" },
+    { id: "direct-start", mark: "Paseo: start direct, move when wanted", letter: "d", label: "Paseo: start direct, move when wanted" },
+  ],
+  rows: [
+    { id: "claude", name: "claude", detail: "provider claude" },
+    { id: "codex", name: "codex", detail: "provider codex" },
+    { id: "auggie", name: "auggie", detail: "no Paseo provider", fixed: true },
+  ],
+};
+
+describe("Line prompt fallback", () => {
+  test("Asked for lines: with ACP_TUI_PROMPT=lines the numbered line prompt is shown and 1 toggles the first harness; raw input is never tried", async () => {
+    const io = scripted(["1", ""]);
+    let tried = 0;
+    const prompter = openPrompter({ env: { [PROMPT_VAR]: "lines" }, keys: () => (tried++, null), lines: () => io });
+    const outcome = await prompter.harnessChoice(options(detected({ claude: `${HOME}/.local/bin/claude` }), { preselectFound: false }));
+    expect(tried).toBe(0);
+    expect(prompter.kind).toBe("lines");
+    expect(io.output()).toContain("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
+    expect(outcome).toEqual({ kind: "choice", choice: { enabled: ["claude"], defaultName: "claude" } });
+  });
+
+  test("Raw input refused: the line prompt is shown and the answers are the same as with the keyboard list", async () => {
+    const io = scripted(["2", "", "2"]);
+    let tried = 0;
+    const prompter = openPrompter({ env: {}, keys: () => (tried++, null), lines: () => io });
+    const outcome = await prompter.harnessChoice(options(detected({ claude: `${HOME}/.local/bin/claude` })));
+    expect(tried).toBe(1);
+    expect(prompter.kind).toBe("lines");
+    // The same answer as "Ticking with keys" and "Picked with keys" combined: claude and codex, codex the default.
+    expect(io.output()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
+    expect(outcome).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "codex" } });
+    // Later questions use the line prompt without trying raw input again.
+    expect(await openPrompterAgain(prompter)).toBeDefined();
+    expect(tried).toBe(1);
+  });
+
+  test("Terminal too short for the list: the keyboard list is restored unused and the line prompt asks, also for later questions", async () => {
+    // The harness checklist needs its two heading lines, the hint and three rows within the height
+    // less one: 7 lines. A 6-line terminal is too short.
+    const s = screen({ rows: 6 });
+    const keys = fakeKeys(s);
+    const io = scripted(["", ""]);
+    const prompter = openPrompter({ env: {}, keys: keys.open, lines: () => io });
+    const outcome = await prompter.harnessChoice(options(TWO()));
+    expect(keys.record).toEqual({ opened: 1, restored: 1, interrupted: 0 });
+    expect(prompter.kind).toBe("lines");
+    expect(s.output()).toBe("");
+    expect(io.output()).toContain("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
+    expect(outcome).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+    expect(await prompter.defaultChoice(["a", "b"])).toBeNull();
+    expect(keys.record.opened).toBe(1);
+  });
+
+  test("a terminal just tall enough keeps the keyboard list, scrolling it", async () => {
+    const s = screen({ rows: 7 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(TWO()));
+    await answer(s, ["enter accept", [KEY.end, KEY.enter]], ["enter choose", [KEY.enter]]);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+    expect(prompter.kind).toBe("keys");
+  });
+
+  test("Plain option and TERM=dumb ask for lines; nothing else does", () => {
+    expect(linesAsked({ plain: true, env: {} })).toBe(true);
+    expect(linesAsked({ env: { TERM: "dumb" } })).toBe(true);
+    expect(linesAsked({ env: { [PROMPT_VAR]: "lines" } })).toBe(true);
+    expect(linesAsked({ env: { TERM: "xterm-256color", [PROMPT_VAR]: "keys" } })).toBe(false);
+    expect(openPrompter({ plain: true, env: {}, keys: () => null }).kind).toBe("lines");
+  });
+
+  test("three-value line form: 2p, 2d and 1n set rows by number and letter, the legend shows the letters", async () => {
+    const io = scripted(["2p", "1d, 2d", ""]);
+    const values = await askChoices(io, PASEO);
+    expect(values).toEqual({ claude: "direct-start", codex: "direct-start", auggie: "direct" });
+    const out = io.output();
+    expect(out).toContain("Letters: n direct only, p Paseo: start in Paseo, d Paseo: start direct, move when wanted.");
+    expect(out).toContain("Type a row number and a letter to change it (such as 1n), Enter to accept, q to cancel.");
+    expect(out).toContain("  2 codex   [Paseo: start in Paseo]");
+  });
+
+  test("three-value line form: an unknown token, a missing letter, a fixed row: named, nothing changed; q cancels", async () => {
+    const io = scripted(["2x", "1p 9p", "3p", "nope", "q"]);
+    expect(await askChoices(io, PASEO)).toBeNull();
+    const out = io.output();
+    expect(out).toContain("'2x': codex has no value 'x'. Nothing was changed.");
+    expect(out).toContain("'9p' is not a row number from 1 to 3 followed by a letter. Nothing was changed.");
+    expect(out).toContain("'3p': auggie cannot be changed here. Nothing was changed.");
+    expect(out).toContain("'nope' is not a row number");
+    expect(choicesText(PASEO, { claude: "direct", codex: "direct", auggie: "direct" }).split("\n").filter((l) => l.includes("[direct only]"))).toHaveLength(3);
+  });
+
+  test("three-value line form through the prompter when lines are asked for", async () => {
+    const prompter = openPrompter({ plain: true, env: {}, keys: () => null, lines: () => scripted(["1p", ""]) });
+    expect(await prompter.choices(PASEO)).toEqual({ claude: "paseo", codex: "direct", auggie: "direct" });
+  });
+});
+
+async function openPrompterAgain(prompter: ReturnType<typeof openPrompter>): Promise<string | null> {
+  // The scripted reader's input has run out, so the line prompt answers null (a cancel).
+  return prompter.defaultChoice(["a", "b"]);
+}

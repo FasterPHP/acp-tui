@@ -13,6 +13,8 @@ import { createInterface } from "node:readline";
 import { withTilde } from "../agent/examples.ts";
 import { selectableHarnesses, type HarnessChoice } from "../config/harness-choice.ts";
 import type { HarnessDetection } from "./detect.ts";
+import { askList, listFits, type ChecklistSpec, type ListRow, type ListSpec, type ListValue, type PickSpec } from "./keys/list.ts";
+import { openKeyTerminal, type KeyTerminal } from "./keys/terminal.ts";
 
 /** Where the questions are written and their answers read: one line at a time, `null` at the end of
  *  input. Tests inject one; `lineIo` gives the process's own streams. */
@@ -210,6 +212,18 @@ export async function askDefault(io: PromptIo, names: readonly string[], suggest
  */
 export async function askHarnessChoice(io: PromptIo, options: ChecklistOptions): Promise<PromptOutcome> {
   const ticked = await askChecklist(io, options);
+  return choiceAfterChecklist(ticked, options, async (candidates, suggested) => {
+    io.write("\n");
+    return askDefault(io, candidates, suggested);
+  });
+}
+
+/**
+ * What follows the checklist in either front end: `cancel` for no ticks (`null`), `none` when
+ * nothing is enabled, else the choice, asking `askDefaultName` only when the default is not settled
+ * (more than one candidate and the file's own default not among them).
+ */
+async function choiceAfterChecklist(ticked: readonly string[] | null, options: ChecklistOptions, askDefaultName: (candidates: readonly string[], suggested: string | null | undefined) => Promise<string | null>): Promise<PromptOutcome> {
   if (ticked === null) return { kind: "cancel" };
   const enabled = selectableHarnesses().filter((n) => ticked.includes(n));
   const others = (options.enabled ?? []).filter((n) => !ticked.includes(n) && !options.detections.some((d) => d.name === n));
@@ -220,8 +234,270 @@ export async function askHarnessChoice(io: PromptIo, options: ChecklistOptions):
   const current = options.currentDefault ?? null;
   if (current !== null && candidates.includes(current)) return { kind: "choice", choice: { enabled, defaultName: current } };
   if (candidates.length === 1) return { kind: "choice", choice: { enabled, defaultName: candidates[0]! } };
-  io.write("\n");
-  const defaultName = await askDefault(io, candidates, options.previousDefault);
+  const defaultName = await askDefaultName(candidates, options.previousDefault);
   if (defaultName === null) return { kind: "cancel" };
   return { kind: "choice", choice: { enabled, defaultName } };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Several values per row, line by line (setup-paseo-and-npm, design D3): the line form of a
+// keyboard checklist whose rows take more than two values, such as `setup paseo`'s three-way
+// choice per harness. Each value has a letter; a row number and a letter (`2p`) set that row.
+
+export interface ChoicesSpec {
+  /** Lines printed above the list. */
+  readonly heading?: readonly string[];
+  /** The rows; each value needs a `letter` (unique within the row) and should have a `label`. */
+  readonly rows: readonly ListRow[];
+  /** The values of rows that name none. */
+  readonly values?: readonly ListValue[];
+  /** Lines below the rows. */
+  readonly notes?: readonly string[];
+  /** The keyboard list's hint row; default `CHECKLIST_HINT`. */
+  readonly hint?: string;
+}
+
+function choiceValues(spec: ChoicesSpec, row: ListRow): readonly ListValue[] {
+  const values = row.values ?? spec.values;
+  if (values === undefined || values.length < 2) throw new Error(`choices: row '${row.id}' needs two or more values`);
+  return values;
+}
+
+const valueText = (value: ListValue): string => plain(value.label ?? value.mark);
+
+/** The multi-value list as printed: the heading, a numbered row per entry with its current value,
+ *  the notes, and the legend of letters. Ends with a newline. */
+export function choicesText(spec: ChoicesSpec, current: Readonly<Record<string, string>>): string {
+  const rows = spec.rows;
+  const numberWidth = String(rows.length).length;
+  const nameWidth = Math.max(...rows.map((r) => plain(r.name).length));
+  const valueWidth = Math.max(...rows.flatMap((r) => choiceValues(spec, r).map((v) => valueText(v).length)));
+  const lines = [...(spec.heading ?? []).map(plain), ...(spec.heading !== undefined && spec.heading.length > 0 ? [""] : [])];
+  rows.forEach((row, i) => {
+    const value = choiceValues(spec, row).find((v) => v.id === current[row.id])!;
+    const columns = (row.columns ?? []).map((c) => `  ${plain(c)}`).join("");
+    const detail = row.detail !== undefined && row.detail !== "" ? `  ${plain(row.detail)}` : "";
+    const fixed = row.fixed === true ? "  (fixed)" : "";
+    lines.push(`  ${String(i + 1).padEnd(numberWidth)} ${plain(row.name).padEnd(nameWidth)}  ${`[${valueText(value)}]`.padEnd(valueWidth + 2)}${columns}${detail}${fixed}`.trimEnd());
+  });
+  lines.push("");
+  for (const note of spec.notes ?? []) lines.push(plain(note));
+  // The legend: every letter once, in the order the rows first offer them.
+  const legend = new Map<string, string>();
+  for (const row of rows) for (const v of choiceValues(spec, row)) if (v.letter !== undefined && !legend.has(v.letter)) legend.set(v.letter, valueText(v));
+  lines.push(`Letters: ${[...legend].map(([letter, label]) => `${letter} ${label}`).join(", ")}.`);
+  lines.push(`Type a row number and a letter to change it (such as 1${[...legend.keys()][0] ?? ""}), Enter to accept, q to cancel.`);
+  return `${lines.join("\n")}\n`;
+}
+
+/**
+ * The multi-value list line by line: each line of `<number><letter>` tokens (spaces or commas
+ * between them) sets those rows and shows the list again; an unknown token, a row number out of
+ * range, a letter the row does not offer or a fixed row is named and changes nothing; Enter alone
+ * accepts. Returns every row's value id, or `null` for `q` or the end of input.
+ */
+export async function askChoices(io: PromptIo, spec: ChoicesSpec): Promise<Record<string, string> | null> {
+  const rows = spec.rows;
+  const current: Record<string, string> = {};
+  for (const row of rows) {
+    const values = choiceValues(spec, row);
+    current[row.id] = row.value !== undefined && values.some((v) => v.id === row.value) ? row.value : values[0]!.id;
+  }
+  io.write(choicesText(spec, current));
+  for (;;) {
+    io.write("> ");
+    const line = await io.readLine();
+    if (line === null || isCancel(line)) return null;
+    const tokens = line.trim().split(/[\s,]+/).filter((t) => t !== "");
+    if (tokens.length === 0) return { ...current };
+    const changes: [string, string][] = [];
+    const problems: string[] = [];
+    for (const token of tokens) {
+      const match = /^(\d+)([a-z])$/i.exec(token);
+      const row = match !== null ? rows[Number(match[1]) - 1] : undefined;
+      if (match === null || row === undefined) {
+        problems.push(`'${plain(token)}' is not a row number from 1 to ${rows.length} followed by a letter`);
+        continue;
+      }
+      const value = choiceValues(spec, row).find((v) => v.letter === match[2]!.toLowerCase());
+      if (value === undefined) problems.push(`'${plain(token)}': ${plain(row.name)} has no value '${plain(match[2]!)}'`);
+      else if (row.fixed === true) problems.push(`'${plain(token)}': ${plain(row.name)} cannot be changed here`);
+      else changes.push([row.id, value.id]);
+    }
+    if (problems.length > 0) {
+      io.write(`${problems.join("; ")}. Nothing was changed.\n`);
+      continue;
+    }
+    for (const [id, value] of changes) current[id] = value;
+    io.write(`\n${choicesText(spec, current)}`);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// One entry point for both front ends (setup-paseo-and-npm, design D1 and D3; spec
+// tui-harness-setup "Questions only on a terminal" and "Line prompt fallback"). The keyboard list
+// is used unless the terminal refuses raw input, `TERM` is `dumb`, `ACP_TUI_PROMPT=lines` is set or
+// the caller passes `plain` (`--plain`); the line prompt then asks the same questions. Both return
+// the same outcomes, so callers do not know which ran. The caller has already checked that stdin and
+// stdout are terminals.
+
+/** The environment variable that asks for the line prompt (`ACP_TUI_PROMPT=lines`). */
+export const PROMPT_VAR = "ACP_TUI_PROMPT";
+
+export interface PrompterOptions {
+  /** `--plain`: the line prompt. */
+  readonly plain?: boolean;
+  readonly env?: Readonly<Record<string, string | undefined>>;
+  /** Opens raw input; default `openKeyTerminal()` over the process's streams. `null` means the
+   *  terminal refused it, so the line prompt is used. */
+  readonly keys?: () => KeyTerminal | null;
+  /** Opens the line reader, only when a question needs it (after any keyboard list has released
+   *  stdin); default `lineIo()`. */
+  readonly lines?: () => PromptIo & { close?(): void };
+}
+
+/** Whether the environment or the caller asks for the line prompt, before raw input is tried. */
+export function linesAsked(options: Pick<PrompterOptions, "plain" | "env"> = {}): boolean {
+  const env = options.env ?? process.env;
+  return options.plain === true || env.TERM === "dumb" || env[PROMPT_VAR] === "lines";
+}
+
+export interface Prompter {
+  /** Which front end the questions so far used: `keys` until raw input is refused. */
+  readonly kind: "keys" | "lines";
+  /** The harness checklist and, when needed, the default question (as `askHarnessChoice`). */
+  harnessChoice(options: ChecklistOptions): Promise<PromptOutcome>;
+  /** The default question alone (as `askDefault`): `null` for a cancel. */
+  defaultChoice(names: readonly string[], suggested?: string | null): Promise<string | null>;
+  /** A checklist whose rows take two or more values (as `askChoices`): `null` for a cancel. */
+  choices(spec: ChoicesSpec): Promise<Record<string, string> | null>;
+  /** The line reader, for the questions that stay line based (a `[Y/n]` confirmation). */
+  lines(): PromptIo;
+  /** Closes the line reader if it was opened. */
+  close(): void;
+}
+
+/** The question of the default, as the keyboard list puts it. */
+export const DEFAULT_QUESTION = "Which should acp-tui start by default?";
+
+/** The keyboard list's rows for the harness checklist: one line each, the status as the detail. */
+function harnessRows(options: ChecklistOptions, ticked: ReadonlySet<string>): ListRow[] {
+  const platform = options.platform ?? process.platform;
+  const fixed = new Set(options.enabled ?? []);
+  return options.detections.map((d) => ({
+    id: d.name,
+    name: d.name,
+    columns: [d.label],
+    detail: statusLines(d, fixed.has(d.name), options.home, platform).join(" "),
+    value: ticked.has(d.name) ? "on" : "off",
+    ...(fixed.has(d.name) ? { fixed: true } : {}),
+  }));
+}
+
+/**
+ * Opens the setup questions' front end. Each question tries the keyboard list first (unless
+ * `linesAsked`), entering raw input for that question only and restoring the terminal before it
+ * returns; Ctrl+C there prints `^C`, restores and exits 130. The line prompt is used instead when
+ * raw input is refused, and when the terminal is too short for the list's heading, notes, hint and
+ * three rows (`listFits`; a taller list scrolls within the terminal); from then on every later
+ * question uses the line prompt too.
+ */
+export function openPrompter(options: PrompterOptions = {}): Prompter {
+  let kind: "keys" | "lines" = linesAsked(options) ? "lines" : "keys";
+  const openKeys = options.keys ?? (() => openKeyTerminal(options.env !== undefined ? { env: options.env } : {}));
+  let reader: (PromptIo & { close?(): void }) | null = null;
+  const lines = (): PromptIo => (reader ??= (options.lines ?? (() => lineIo()))());
+
+  /** Runs `ask` on a raw terminal, or returns `null` when raw input is refused or the terminal is
+   *  too short for `spec`, the first list `ask` shows. */
+  const withKeys = async <T>(spec: ListSpec, ask: (term: KeyTerminal) => Promise<T>): Promise<{ value: T } | null> => {
+    if (kind === "lines") return null;
+    // A line reader left open would read stdin beside the raw listener: closed first, reopened by
+    // the next line question.
+    reader?.close?.();
+    reader = null;
+    const term = openKeys();
+    if (term === null) {
+      kind = "lines";
+      return null;
+    }
+    if (!listFits(spec, term.io.rows?.())) {
+      term.restore();
+      kind = "lines";
+      return null;
+    }
+    try {
+      return { value: await ask(term) };
+    } finally {
+      term.restore();
+    }
+  };
+  /** The pick of the default on a raw terminal: `undefined` after Ctrl+C (exited, or a test's exit
+   *  that returned). */
+  const pickSpec = (names: readonly string[], suggested: string | null | undefined): PickSpec => {
+    const focus = suggested !== undefined && suggested !== null && names.includes(suggested) ? suggested : names[0]!;
+    return { kind: "pick", heading: [DEFAULT_QUESTION], rows: names.map((n) => ({ id: n, name: n })), focus };
+  };
+  const pickDefault = async (term: KeyTerminal, names: readonly string[], suggested: string | null | undefined): Promise<string | null> => {
+    const outcome = await askList(term.io, pickSpec(names, suggested));
+    if (outcome.kind === "interrupt") {
+      term.interrupt();
+      return null;
+    }
+    return outcome.kind === "accept" ? outcome.picked : null;
+  };
+
+  return {
+    get kind() {
+      return kind;
+    },
+    harnessChoice: async (choiceOptions) => {
+      const names = choiceOptions.detections.map((d) => d.name);
+      const fixed = (choiceOptions.enabled ?? []).filter((n) => names.includes(n));
+      const found = choiceOptions.preselectFound === false ? [] : choiceOptions.detections.filter((d) => d.state === "installed").map((d) => d.name);
+      const notes: string[] = [];
+      if (choiceOptions.detections.every((d) => d.state === "not-found")) notes.push("No harness was found on the PATH.");
+      if (fixed.length > 0) notes.push("Harnesses already enabled in your file stay enabled; setup only adds.");
+      const checklist: ChecklistSpec = {
+        kind: "checklist",
+        heading: [choiceOptions.heading ?? DEFAULT_CHECKLIST_HEADING, ""],
+        rows: harnessRows(choiceOptions, new Set([...fixed, ...found])),
+        notes,
+      };
+      const asked = await withKeys(checklist, async (term) => {
+        const outcome = await askList(term.io, checklist);
+        if (outcome.kind === "interrupt") {
+          term.interrupt();
+          return { kind: "cancel" } as const;
+        }
+        const ticked = outcome.kind === "accept" ? names.filter((n) => outcome.values[n] === "on") : null;
+        return choiceAfterChecklist(ticked, choiceOptions, (candidates, suggested) => {
+          term.io.write("\r\n");
+          return pickDefault(term, candidates, suggested);
+        });
+      });
+      return asked !== null ? asked.value : askHarnessChoice(lines(), choiceOptions);
+    },
+    defaultChoice: async (names, suggested) => {
+      const asked = await withKeys(pickSpec(names, suggested), (term) => pickDefault(term, names, suggested));
+      return asked !== null ? asked.value : askDefault(lines(), names, suggested);
+    },
+    choices: async (spec) => {
+      const list: ChecklistSpec = { kind: "checklist", ...spec };
+      const asked = await withKeys(list, async (term) => {
+        const outcome = await askList(term.io, list);
+        if (outcome.kind === "interrupt") {
+          term.interrupt();
+          return null;
+        }
+        return outcome.kind === "accept" ? { ...outcome.values } : null;
+      });
+      return asked !== null ? asked.value : askChoices(lines(), spec);
+    },
+    lines,
+    close: () => {
+      reader?.close?.();
+      reader = null;
+    },
+  };
 }
