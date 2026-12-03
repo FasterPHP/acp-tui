@@ -1,0 +1,362 @@
+// `acp-tui setup` in process, with injected streams, a temporary XDG_CONFIG_HOME and an injected
+// PATH lookup (harness-setup, task 4.2; spec tui-harness-setup "Setup subcommand", "Setup from the
+// command line", "Setup never waits without a terminal" and "Setup reports its changes").
+import { describe, expect, test } from "bun:test";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { WhichFunction } from "../../src/agent/which.ts";
+import { commentedDefault } from "../../src/config/default-file.ts";
+import { runSetupCommand, type SetupContext, type SetupIo } from "../../src/setup/setup-command.ts";
+import { undoCommand } from "../../src/setup/write.ts";
+import type { PromptIo } from "../../src/setup/prompt.ts";
+import { main } from "../../src/cli.ts";
+import { WINDOWS } from "../windows.ts";
+
+/** The host's rules (on Windows every file reports mode 0666, so the POSIX writer check would refuse
+ *  it): the Windows writer check with the file owned by the user. */
+const PLATFORM = process.platform;
+const OWNED = () => ({ currentUserSid: () => "S-1-5-21-1", ownerSid: () => "S-1-5-21-1", accountName: () => null });
+/** The file's path as messages show it, home-shortened. */
+const SHORT = join("~", "config", "acp-tui", "config.jsonc");
+
+function temp(prefix: string): string {
+  return realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix)));
+}
+
+interface Home {
+  readonly home: string;
+  readonly file: string;
+  readonly context: SetupContext;
+  readonly text: () => string;
+  readonly backups: () => string[];
+}
+
+/** A temporary home with XDG_CONFIG_HOME inside it, the file written with `text` (none when null),
+ *  and the programs in `found` on the PATH. */
+function setupHome(text: string | null, found: readonly string[] = []): Home {
+  const home = temp("acp-tui-setup-");
+  const config = join(home, "config");
+  const dir = join(config, "acp-tui");
+  const file = join(dir, "config.jsonc");
+  if (text !== null) {
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    chmodSync(config, 0o700);
+    writeFileSync(file, text, { mode: 0o600 });
+  }
+  const which: WhichFunction = (name) => (found.includes(name) ? `/usr/local/bin/${name}` : null);
+  const env = { XDG_CONFIG_HOME: config, HOME: home, USERPROFILE: home, APPDATA: join(home, "AppData", "Roaming"), PATH: "/usr/local/bin" };
+  return {
+    home,
+    file,
+    context: { env, platform: PLATFORM, home, now: () => new Date(2026, 11, 2, 15, 30, 12), detect: { env, which, home }, ...(WINDOWS ? { writers: { ownerLookup: OWNED } } : {}) },
+    text: () => readFileSync(file, "utf8"),
+    backups: () => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".bak")) : []),
+  };
+}
+
+/** Streams: a terminal or not, with a scripted user answering each question. */
+function streams(terminal: boolean, answers: readonly string[] = []): SetupIo & { out: () => string; err: () => string; asked: () => number; closed: () => boolean } {
+  let out = "";
+  let err = "";
+  let asked = 0;
+  let closed = false;
+  const queue = [...answers];
+  const prompt = (): PromptIo & { close(): void } => ({
+    write: (text) => void (out += text),
+    readLine: async () => (asked++, queue.length > 0 ? queue.shift()! : null),
+    close: () => void (closed = true),
+  });
+  return {
+    stdout: { isTTY: terminal, write: (t: string) => void (out += t) },
+    stderr: { write: (t: string) => void (err += t) },
+    stdin: { isTTY: terminal },
+    prompt,
+    out: () => out,
+    err: () => err,
+    asked: () => asked,
+    closed: () => closed,
+  };
+}
+
+const NO_ENTRIES = `{
+  // My settings.
+  "mouse": "off"
+}
+`;
+
+const OPENCODE_ONLY = `{
+  "agent_servers": {
+    "opencode": { "command": "opencode", "args": ["acp"] }
+  }
+}
+`;
+
+const CLAUDE_ONLY = `{
+  "agent_servers": {
+    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"], "startup_timeout_seconds": 120 }
+  }
+}
+`;
+
+const entries = (text: string): Record<string, unknown> => {
+  // The file is JSONC; these fixtures and setup's lines have no comments inside agent_servers.
+  const parsed = Bun.JSONC.parse(text) as { agent_servers?: Record<string, unknown> };
+  return parsed.agent_servers ?? {};
+};
+const defaultOf = (text: string): unknown => (Bun.JSONC.parse(text) as { default_agent_server?: unknown }).default_agent_server;
+
+describe("Setup subcommand", () => {
+  test("Interactive setup: a file without entries, claude and codex-acp found; both ticked by name, Enter at the default question and y write both with claude the default", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude", "codex-acp"]);
+    const io = streams(true, ["claude codex", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["claude", "codex"]);
+    expect(defaultOf(h.text())).toBe("claude");
+    expect(h.text()).toContain("// My settings.\n");
+    expect(io.out()).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
+    expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
+    expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
+    expect(io.asked()).toBe(4);
+    expect(io.closed()).toBe(true);
+    expect(io.err()).toBe("");
+  });
+
+  test("Already enabled: --harness claude with the claude entry says so, writes nothing and exits 0", async () => {
+    const h = setupHome(CLAUDE_ONLY);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
+    expect(io.out()).toContain("claude is already enabled\n");
+    expect(io.out()).toContain(`Nothing to change; ${SHORT} was not written.\n`);
+    expect(h.text()).toBe(CLAUDE_ONLY);
+    expect(h.backups()).toEqual([]);
+  });
+
+  test("Already enabled interactively: accepting the checklist with only the file's entry changes nothing and writes no backup", async () => {
+    const h = setupHome(CLAUDE_ONLY);
+    const io = streams(true, [""]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    expect(io.out()).toContain(`${SHORT} enables claude. Choose the harnesses acp-tui may start:`);
+    expect(io.out()).toContain("already enabled");
+    expect(h.text()).toBe(CLAUDE_ONLY);
+    expect(h.backups()).toEqual([]);
+  });
+
+  test("No file: the file is created exactly as install-cli --harness writes it, with no confirmation", async () => {
+    const h = setupHome(null, ["claude", "opencode"]);
+    const io = streams(true, ["claude opencode", "", "2"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
+    expect(io.out()).not.toContain("Write these changes");
+    expect(io.out()).toContain(`created ${SHORT}\n`);
+    expect(h.backups()).toEqual([]);
+  });
+
+  test("Found harnesses start unticked: claude and codex-acp found, the file has opencode; only opencode is ticked, and typing claude's number adds it", async () => {
+    const h = setupHome(OPENCODE_ONLY, ["claude", "codex-acp", "opencode"]);
+    const io = streams(true, ["1", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    const first = io.out().split("> ")[0] ?? "";
+    expect(first).toMatch(/\[ \] 1 +claude /);
+    expect(first).toMatch(/\[ \] 2 +codex /);
+    expect(first).toMatch(/\[x\] 3 +opencode /);
+    expect(Object.keys(entries(h.text())).sort()).toEqual(["claude", "opencode"]);
+  });
+
+  test("Cancelled: q at the checklist writes nothing and exits 1", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(true, ["q"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(1);
+    expect(io.out()).toContain("Setup cancelled; nothing was written.");
+    expect(h.text()).toBe(NO_ENTRIES);
+  });
+
+  test("Nothing chosen with no file: nothing is created", async () => {
+    const h = setupHome(null);
+    const io = streams(true, [""]);
+    expect(await runSetupCommand([], io, h.context)).toBe(1);
+    expect(io.out()).toContain("No harness was chosen; nothing was written.");
+    expect(existsSync(h.file)).toBe(false);
+  });
+
+  test("n at the confirmation writes nothing and exits 1", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(true, ["claude", "", "n"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(1);
+    expect(io.out()).toContain(`Setup will change ${SHORT}:\n  enabled claude: added under agent_servers (line 3)\n  default_agent_server set to claude (line 5)\n`);
+    expect(io.out()).toContain("Nothing was written.");
+    expect(h.text()).toBe(NO_ENTRIES);
+    expect(h.backups()).toEqual([]);
+  });
+
+  test("--help prints the usage and exits 0", async () => {
+    const io = streams(false);
+    expect(await runSetupCommand(["--help"], io, setupHome(null).context)).toBe(0);
+    expect(io.out()).toStartWith("Usage: acp-tui setup [--harness <name>[,<name>...]] [--default <name>] [--yes]");
+  });
+});
+
+describe("Setup from the command line", () => {
+  test("Named on the command line: --harness opencode --yes without a terminal asks nothing, enables opencode and exits 0", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "opencode", "--yes"], io, h.context)).toBe(0);
+    expect(io.asked()).toBe(0);
+    expect(entries(h.text())).toEqual({ opencode: { command: "opencode", args: ["acp"] } });
+    expect(defaultOf(h.text())).toBe("opencode");
+  });
+
+  test("Implicit default kept: only the opencode entry, --harness claude --yes adds claude and writes opencode as the default", async () => {
+    const h = setupHome(OPENCODE_ONLY);
+    const io = streams(true);
+    expect(await runSetupCommand(["--harness", "claude", "--yes"], io, h.context)).toBe(0);
+    expect(io.asked()).toBe(0);
+    expect(Object.keys(entries(h.text())).sort()).toEqual(["claude", "opencode"]);
+    expect(defaultOf(h.text())).toBe("opencode");
+  });
+
+  test("Unknown name: --harness nope exits 2, naming nope and the names it takes, and writes nothing", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "nope"], io, h.context)).toBe(2);
+    expect(io.err()).toContain("acp-tui: setup: unknown harness 'nope'; --harness takes ");
+    expect(io.err()).toContain("claude");
+    expect(h.text()).toBe(NO_ENTRIES);
+  });
+
+  test("--default may name an entry the file has; one that is neither exits 2", async () => {
+    const h = setupHome(OPENCODE_ONLY);
+    expect(await runSetupCommand(["--harness", "claude", "--default", "opencode", "-y"], streams(false), h.context)).toBe(0);
+    expect(defaultOf(h.text())).toBe("opencode");
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "codex", "--default=ghost"], io, h.context)).toBe(2);
+    expect(io.err()).toContain("--default ghost is not among the harnesses given with --harness (codex) or an entry of the file (claude, opencode)");
+  });
+
+  test("--default changes the default to a harness given; bad arguments exit 2", async () => {
+    const h = setupHome(OPENCODE_ONLY);
+    expect(await runSetupCommand(["--harness=claude,codex", "--default", "codex", "--yes"], streams(false), h.context)).toBe(0);
+    expect(defaultOf(h.text())).toBe("codex");
+    for (const args of [["--default", "claude"], ["--harness"], ["--frob"], ["--harness", "claude,,codex"]]) expect(await runSetupCommand(args, streams(false), h.context)).toBe(2);
+  });
+
+  test("on a terminal without --yes, --harness asks only the confirmation", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(true, ["y"]);
+    expect(await runSetupCommand(["--harness", "auggie"], io, h.context)).toBe(0);
+    expect(io.asked()).toBe(1);
+    expect(io.out()).not.toContain("Choose the harnesses");
+    expect(Object.keys(entries(h.text()))).toEqual(["auggie"]);
+  });
+});
+
+describe("Setup never waits without a terminal", () => {
+  test("Not on a terminal without names: lists what it found, says to name harnesses with --harness, writes nothing and exits 1", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude", "opencode"]);
+    const io = streams(false);
+    expect(await runSetupCommand([], io, h.context)).toBe(1);
+    expect(io.asked()).toBe(0);
+    expect(io.out()).toContain("found: /usr/local/bin/claude");
+    expect(io.out()).toContain("acp-tui setup --harness claude,opencode\n");
+    expect(io.out()).not.toContain("Type numbers");
+    expect(h.text()).toBe(NO_ENTRIES);
+  });
+
+  test("stdout a terminal but stdin not: no question either", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = { ...streams(false), stdout: { isTTY: true, write: () => true } };
+    expect(await runSetupCommand([], io, h.context)).toBe(1);
+    expect(h.text()).toBe(NO_ENTRIES);
+  });
+
+  test("Not on a terminal with names: no confirmation, claude enabled, exit 0", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
+    expect(io.asked()).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["claude"]);
+  });
+});
+
+describe("Setup reports its changes", () => {
+  test("Report: claude's example uncommented and the default set, each with its line, the path, the backup with its undo line, and no problem", async () => {
+    const h = setupHome(commentedDefault(PLATFORM), ["claude"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
+    const lines = h.text().split("\n");
+    const entryLine = lines.findIndex((l) => l.startsWith('    "claude":')) + 1;
+    const defaultLine = lines.findIndex((l) => l.startsWith('  "default_agent_server": "claude"')) + 1;
+    const bak = join(h.home, "config", "acp-tui", "config.jsonc.20261202-153012.bak");
+    expect(io.out()).toBe(
+      [
+        `enabled claude: uncommented its example (line ${entryLine})`,
+        `default_agent_server set to claude (line ${defaultLine})`,
+        `wrote ${SHORT}`,
+        `backup: ${SHORT}.20261202-153012.bak`,
+        `  to undo: ${undoCommand(bak, h.file, PLATFORM)}`,
+        "",
+      ].join("\n"),
+    );
+    expect(readFileSync(bak, "utf8")).toBe(commentedDefault(PLATFORM));
+  });
+
+  test("Chosen but not installed: the report adds Auggie's install line after enabled auggie; Claude Code not found is said without one", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "auggie,claude"], io, h.context)).toBe(0);
+    expect(io.out()).toMatch(/enabled auggie: added under agent_servers \(line \d+\)\n {2}auggie is not installed: npm(?:\.cmd)? install -g @augmentcode\/auggie/);
+    expect(io.out()).toMatch(/enabled claude: added under agent_servers \(line \d+\)\n {2}claude \(Claude Code\) was not found on the PATH\n/);
+  });
+
+  test("the problems the configuration check reports follow the report", async () => {
+    const h = setupHome(`{ "mouse": "sideways" }\n`);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
+    expect(io.out()).toMatch(/config\.jsonc:\d+:\d+: error: mouse takes /);
+  });
+});
+
+describe("Setup refuses before it asks", () => {
+  test("File that does not parse: the line and column are named, nothing is asked or written, exit 1", async () => {
+    const broken = `{\n  "mouse": "off",\n  "agent_servers": {\n`;
+    const h = setupHome(broken, ["claude"]);
+    const io = streams(true, [""]);
+    expect(await runSetupCommand([], io, h.context)).toBe(1);
+    expect(io.asked()).toBe(0);
+    expect(io.err()).toMatch(/^acp-tui: setup: ~.config.acp-tui.config\.jsonc does not parse: \w+ at line \d+, column \d+/);
+    expect(h.text()).toBe(broken);
+  });
+
+  // Skipped on Windows: mode bits.
+  test.skipIf(WINDOWS)("Refused file: mode 0666 is refused as writable by other users, nothing written, exit 1", async () => {
+    const h = setupHome(NO_ENTRIES);
+    chmodSync(h.file, 0o666);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(1);
+    expect(io.err()).toContain("writable by other users");
+    expect(h.text()).toBe(NO_ENTRIES);
+  });
+
+  test("Check fails: with the edit broken by the test hook, nothing is written and the lines to add by hand are printed, exit 1", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, { ...h.context, fault: (text) => text.replace('"claude"', '"claud"') })).toBe(1);
+    expect(io.err()).toContain("did not check out");
+    expect(io.err()).toContain('To do it by hand, add under agent_servers:\n  "claude": { "command": "bunx"');
+    expect(io.err()).toContain('and at the top level:\n  "default_agent_server": "claude",\n');
+    expect(h.text()).toBe(NO_ENTRIES);
+    expect(h.backups()).toEqual([]);
+  });
+});
+
+describe("Setup subcommand on the command line", () => {
+  test("acp-tui setup runs the subcommand through main and starts nothing", async () => {
+    const h = setupHome(NO_ENTRIES);
+    let started = false;
+    const io = streams(false);
+    const code = await main(["setup", "--harness", "opencode"], io as never, async () => ((started = true), 0), { setup: h.context });
+    expect(code).toBe(0);
+    expect(started).toBe(false);
+    expect(Object.keys(entries(h.text()))).toEqual(["opencode"]);
+  });
+});

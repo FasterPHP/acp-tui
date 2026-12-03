@@ -64,6 +64,19 @@ describe("agent/launch (task 5.2)", () => {
     }
   });
 
+  test("Codex adapter missing: a PATH without codex-acp ends the message with the adapter's install line", () => {
+    try {
+      launchAgent(["codex-acp"], { harness: "codex", installHint: hintsFor("codex-acp", [], "linux").installHint, env: { PATH: "/usr/bin:/bin", HOME: "/nonexistent" } });
+      throw new Error("expected launchAgent to throw");
+    } catch (error) {
+      const failure = error as AgentLaunchError;
+      expect(failure).toBeInstanceOf(AgentLaunchError);
+      expect(failure.notFound).toBe(true);
+      expect(failure.message).toContain("harness 'codex' (command 'codex-acp')");
+      expect(failure.message).toEndWith("; codex-acp is not installed: install it with npm install -g @agentclientprotocol/codex-acp");
+    }
+  });
+
   test("without a hint (a configured entry) the message is the plain one", () => {
     try {
       launchAgent(["acp-tui-no-such-auggie"], { harness: "auggie", env: { PATH: "/usr/bin:/bin" } });

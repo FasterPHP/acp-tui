@@ -510,7 +510,7 @@ function agentNameProblem(name: string): string | null {
 
 /** The first command-line arguments that are subcommands (`RESERVED_SUBCOMMANDS` in cli.ts, which
  *  this module cannot import: a test keeps the two equal). */
-export const HARNESS_NAME_SUBCOMMANDS: readonly string[] = ["config", "glyphs"];
+export const HARNESS_NAME_SUBCOMMANDS: readonly string[] = ["config", "glyphs", "setup"];
 
 /** What is odd about a valid harness's name on the command line, if anything (day-two-feedback
  *  design D5): it can then be reached only with `--harness <name>`. */

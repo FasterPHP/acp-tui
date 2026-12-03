@@ -2,7 +2,7 @@
 // not installed" and "Harness needs a login"): the program is the command's base name, or the
 // Claude adapter's package among the arguments, whatever the entry is called.
 import { describe, expect, test } from "bun:test";
-import { AUGGIE_INSTALL_HINT, BUN_INSTALL_HINT, AGY_INSTALL_HINT, OPENCODE_INSTALL_HINT } from "../../src/agent/command.ts";
+import { AUGGIE_INSTALL_HINT, BUN_INSTALL_HINT, AGY_INSTALL_HINT, codexAcpInstallHint, OPENCODE_INSTALL_HINT } from "../../src/agent/command.ts";
 import { CLAUDE_ADAPTER_PACKAGE_NAME, commandBaseName, hintsFor, PROGRAM_HINTS, programHints, programOf } from "../../src/agent/hints.ts";
 
 describe("commandBaseName", () => {
@@ -85,6 +85,18 @@ describe("hintsFor", () => {
     const win = hintsFor("C:\\Users\\u\\AppData\\Local\\agy\\bin\\agy.exe", ["acp"], "win32");
     expect(win.installHint).toBe("irm https://antigravity.google/cli/install.ps1 | iex");
     expect(win.loginHint).toBe("agy acp --login");
+  });
+
+  test("codex-acp: the adapter's npm package as its install hint (npm.cmd on Windows), short name codex, login hint codex login", () => {
+    expect(hintsFor("codex-acp", [], "linux")).toEqual({ shortName: "codex", installHint: "npm install -g @agentclientprotocol/codex-acp", loginHint: "codex login" });
+    expect(hintsFor("C:\\Users\\u\\AppData\\Roaming\\npm\\codex-acp.cmd", [], "win32")).toEqual({ shortName: "codex", installHint: "npm.cmd install -g @agentclientprotocol/codex-acp", loginHint: "codex login" });
+    expect(codexAcpInstallHint("darwin")).toBe("npm install -g @agentclientprotocol/codex-acp");
+    expect(hintsFor("codex", [], "linux")).toEqual({});
+  });
+
+  test("cursor-agent: short name cursor, login hint cursor-agent login, no install hint", () => {
+    expect(hintsFor("cursor-agent", ["acp"], "linux")).toEqual({ shortName: "cursor", loginHint: "cursor-agent login" });
+    expect(hintsFor("C:\\Users\\u\\bin\\cursor-agent.cmd", ["acp"], "win32")).toEqual({ shortName: "cursor", loginHint: "cursor-agent login" });
   });
 
   test("an unknown program, or one only named like a known one, has none", () => {

@@ -15,7 +15,7 @@ Checked with `claude-agent-acp` 0.94.0, the version the `claude` entry pins.
 
 ## Codex
 
-Not yet checked. The `codex` entry runs `codex-acp` (`npm install -g @agentclientprotocol/codex-acp`).
+Checked with `codex-acp` 2.13. The `codex` entry runs `codex-acp`, the ACP adapter for Codex, which is installed on its own beside Codex and uses Codex's own login (`codex login`; acp-tui names it when Codex needs you to log in): `npm install -g @agentclientprotocol/codex-acp` (`npm.cmd` in PowerShell on Windows). When `codex-acp` is not on the `PATH`, acp-tui's error ends with that install line.
 
 ## OpenCode
 
@@ -32,4 +32,8 @@ Checked with Auggie 1.2.x and 0.37.x.
 
 ## Antigravity CLI
 
-Not yet checked. The `agy` entry runs `agy acp`. Install it with `curl -fsSL https://antigravity.google/cli/install.sh | bash` (macOS and Linux; the binary goes to `~/.local/bin/agy`; [install-windows.md](install-windows.md) has the Windows line). Sign in once with an interactive `agy` or with `agy acp --login`.
+Checked with Antigravity CLI 1.5, on a free personal Google account (its weekly limit is small, but a few prompts are fine). The `agy` entry runs `agy acp`. Install it with `curl -fsSL https://antigravity.google/cli/install.sh | bash` (macOS and Linux; the binary goes to `~/.local/bin/agy`; [install-windows.md](install-windows.md) has the Windows line). Sign in once with an interactive `agy` or with `agy acp --login`.
+
+## Cursor CLI
+
+Checked with Cursor CLI 2026.12.02, on the free Hobby plan. The `cursor` entry runs `cursor-agent acp`. Install Cursor's CLI as its documentation says and log in once with `cursor-agent login`; acp-tui names that command when Cursor needs you to log in. Cursor keeps its login in the system keyring, so run acp-tui where that keyring is reachable (a container or a sandbox that cannot reach it makes Cursor report that you are not logged in).

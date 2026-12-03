@@ -246,6 +246,35 @@ describe("Directory argument and agent command are told apart (tui-sessions)", (
     expect(test.started).toBe(false);
   });
 
+  test("Setup subcommand: with a directory named setup, setup --harness claude --yes is the subcommand and no session starts", async () => {
+    const dir = work();
+    mkdirSync(join(dir, "setup"));
+    expect(parseArgs(["setup", "--harness", "claude", "--yes"], { cwd: dir })).toMatchObject({
+      subcommand: { name: "setup", args: ["--harness", "claude", "--yes"] },
+      directory: null,
+      agentCommand: null,
+    });
+    // --help keeps the run to the subcommand's usage, so no configuration is written here.
+    const r = await run(["setup", "--help"], dir);
+    expect(r.code).toBe(0);
+    expect(r.started).toBe(false);
+    expect(r.stdout).toContain("Usage: acp-tui setup");
+  });
+
+  test("Harness named setup: setup is the subcommand even when agent_servers defines it; --harness setup launches the harness and ./setup is the directory", async () => {
+    const dir = work();
+    mkdirSync(join(dir, "setup"));
+    const harnesses = ["setup", "fake"];
+    expect(parseArgs(["setup"], { cwd: dir, harnesses })).toMatchObject({ subcommand: { name: "setup", args: [] }, agentName: null });
+    expect(parseArgs(["--harness", "setup"], { cwd: dir, harnesses })).toMatchObject({ subcommand: null, agentName: "setup" });
+    expect(parseArgs(["./setup"], { cwd: dir, harnesses })).toMatchObject({ subcommand: null, directory: join(dir, "setup") });
+    const config = JSON.stringify({ agent_servers: { setup: { command: "bun", args: ["setup.ts"] } } });
+    const startApp = mock(async (_options: StartAppOptions) => 0);
+    const io = { stdout: { isTTY: true, write: () => true }, stderr: { write: () => true } };
+    expect(await main(["--harness", "setup"], io, startApp, { cwd: dir, catalogue: () => buildAgentCatalogue(config, "/cfg/acp-tui/config.jsonc") })).toBe(0);
+    expect((startApp.mock.calls[0]?.[0] as StartAppOptions).launch.agentName).toBe("setup");
+  });
+
   test("a reserved name later on is no subcommand", () => {
     const dir = work();
     expect(parseArgs(["-a", "fake", "config"], { cwd: dir })).toMatchObject({ subcommand: null, directory: join(dir, "config") });

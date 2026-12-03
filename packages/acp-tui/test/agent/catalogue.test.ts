@@ -12,6 +12,8 @@ import { isAbsolute, join } from "node:path";
 import {
   AgentNameError,
   buildAgentCatalogue,
+  NoDefaultError,
+  NoHarnessError,
   configFilePath,
   findAgent,
   findDefaultAgent,
@@ -19,6 +21,7 @@ import {
 } from "../../src/agent/catalogue.ts";
 import { auggieInstallHint, auggieLoginCommand, CLAUDE_AGENT_PACKAGE, CLAUDE_EXAMPLE_COMMAND, opencodeInstallHint } from "../../src/agent/command.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
+import { noDefaultChosen, noHarnessEnabled } from "../../src/agent/examples.ts";
 import { launchAgent } from "../../src/agent/launch.ts";
 import { launchArgv } from "../../src/agent/resolve.ts";
 import { main, type StartAppOptions } from "../../src/cli.ts";
@@ -125,7 +128,7 @@ describe("Named agents (tui-sessions)", () => {
     expect(r.started).toBe(false);
     const file = shortenHome(join(home, "acp-tui", "config.jsonc"), userHome());
     expect(r.stderr).toStartWith("acp-tui: no harness is enabled yet.\n\n");
-    expect(r.stderr).toContain(`To enable one, uncomment its entry under agent_servers in:\n  ${file}\n\nHarnesses: claude, codex, opencode, auggie\n`);
+    expect(r.stderr).toContain(`To enable one, run:\n  acp-tui setup\nor uncomment its entry under agent_servers in:\n  ${file}\n\nHarnesses: claude, codex, opencode, auggie\n`);
     expect(r.stderr).not.toContain("install-cli");
   });
 
@@ -224,7 +227,7 @@ describe("Named agents (tui-sessions)", () => {
     expect(several.code).toBe(1);
     expect(several.started).toBe(false);
     expect(several.stderr).toBe(
-      `acp-tui: no default harness is set and 2 harnesses are configured.\n\nTo choose the one acp-tui starts, set default_agent_server in:\n  ${shortenHome(join(home, "acp-tui", "config.jsonc"), userHome())}\n\nHarnesses: other, fake\n\nOr name one for this run:\n  acp-tui other\n`,
+      `acp-tui: no default harness is set and 2 harnesses are configured.\n\nTo choose the one acp-tui starts, run:\n  acp-tui setup\nor set default_agent_server in:\n  ${shortenHome(join(home, "acp-tui", "config.jsonc"), userHome())}\n\nHarnesses: other, fake\n\nOr name one for this run:\n  acp-tui other\n`,
     );
     expect((await run(["fake"], home)).launch?.agentName).toBe("fake");
   });
@@ -244,6 +247,54 @@ describe("Named agents (tui-sessions)", () => {
     const r = await run(["--", "my-agent"], configHome("{ not json"));
     expect(r.launch?.problems).toEqual([]);
     expect(r.launch?.agentName).toBe("ad hoc");
+  });
+});
+
+describe("The errors findDefaultAgent throws (harness-setup design D4)", () => {
+  const caught = (catalogue: ReturnType<typeof buildAgentCatalogue>): unknown => {
+    try {
+      findDefaultAgent(catalogue);
+    } catch (error) {
+      return error;
+    }
+    return null;
+  };
+
+  test("No harness: NoHarnessError, an AgentNameError with the no-harness message and the catalogue", () => {
+    for (const [text, exists] of [[null, false], ['{ "mouse": "off" }', true]] as const) {
+      const catalogue = buildAgentCatalogue(text, "/home/u/.config/acp-tui/config.jsonc");
+      const error = caught(catalogue);
+      expect(error).toBeInstanceOf(NoHarnessError);
+      expect(error).toBeInstanceOf(AgentNameError);
+      expect((error as NoHarnessError).name).toBe("NoHarnessError");
+      expect((error as NoHarnessError).catalogue).toBe(catalogue);
+      expect((error as Error).message).toBe(noHarnessEnabled(catalogue.path, exists));
+    }
+  });
+
+  test("A refused file's reason comes first in the NoHarnessError's message", () => {
+    const catalogue = buildAgentCatalogue('{ "agent_servers": { "x": { "command": "x" } } }', "/c.jsonc", { refused: "/c.jsonc is writable by other users" });
+    const error = caught(catalogue);
+    expect(error).toBeInstanceOf(NoHarnessError);
+    expect((error as Error).message).toStartWith("harness commands are not read from a file other users can write (/c.jsonc is writable by other users)\nno harness is enabled yet.");
+  });
+
+  test("Several entries without a default: NoDefaultError, an AgentNameError with the several-entries message and the names", () => {
+    const catalogue = buildAgentCatalogue('{ "agent_servers": { "other": { "command": "other" }, "fake": { "command": "fake" } } }', "/c.jsonc");
+    const error = caught(catalogue);
+    expect(error).toBeInstanceOf(NoDefaultError);
+    expect(error).toBeInstanceOf(AgentNameError);
+    expect(error).not.toBeInstanceOf(NoHarnessError);
+    expect((error as NoDefaultError).names).toEqual(["other", "fake"]);
+    expect((error as NoDefaultError).catalogue).toBe(catalogue);
+    expect((error as Error).message).toBe(noDefaultChosen(["other", "fake"], "/c.jsonc"));
+  });
+
+  test("A default naming no entry is neither", () => {
+    const error = caught(buildAgentCatalogue('{ "default_agent_server": "ghost" }', "/c.jsonc"));
+    expect(error).toBeInstanceOf(AgentNameError);
+    expect(error).not.toBeInstanceOf(NoHarnessError);
+    expect(error).not.toBeInstanceOf(NoDefaultError);
   });
 });
 

@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- `setup` is now a subcommand, like `config` and `glyphs`: `acp-tui setup` no longer starts a harness named `setup`. Reach such a harness with `acp-tui --harness setup`, and a directory named `setup` as `./setup`.
+
+### Harness setup
+
+- `acp-tui setup` enables harnesses in your configuration file: it lists the example harnesses, marking those found on the `PATH`, asks which to enable (type a number or name to add one) and which to start by default, shows the changes with their line numbers and asks before writing. `--harness`, `--default` and `--yes` do it without questions, and it never waits without a terminal. It only adds entries and sets the default, keeps everything else in the file as it was, and keeps a timestamped backup beside the file with the command that undoes the change.
+- Plain `acp-tui` with no harness enabled asks the same questions in a terminal, below the command line, then writes your file and starts the harness you chose; with several harnesses and no default it asks only which to start. Elsewhere it prints the message as before, which now names `acp-tui setup` when you have a configuration file; `acp-tui config --check` does too.
+
+### Installing
+
+- `bun run install-cli` in a terminal, with no `--harness` and no configuration file, first asks which harnesses to enable (the ones found on your `PATH` are ticked) and which starts by default, then writes the file `--harness` would have written. `q` cancels and installs nothing; `--harness` and scripts never ask. With a configuration already there it asks nothing and says to run `acp-tui setup --harness <names>`; its note for a file with no harness enabled now names `acp-tui setup` first.
+
+### Other changes
+
+- The Cursor example runs `cursor-agent acp` instead of `agent acp`: installers such as mise and npm provide only `cursor-agent`. A file with the old commented example keeps that line, and `acp-tui setup` adds the new entry.
+- When the Codex adapter `codex-acp` is not installed, the error now ends with its install line, `npm install -g @agentclientprotocol/codex-acp`.
+- When Codex or Cursor needs a login, the error now says to run `codex login` or `cursor-agent login`.
+
 ## 0.6.0
 
 acp-tui runs a harness through Paseo: the session is one Paseo Desktop, the phone app and acp-tui all see, and any of them can carry on with it. It is opt-in per harness and needs the `paseo-acp-bridge` program on the `PATH` ([FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The settings and what to expect are in [docs/configuration.md](docs/configuration.md#paseo).

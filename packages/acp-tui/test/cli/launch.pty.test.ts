@@ -43,15 +43,31 @@ afterEach(async () => {
 });
 
 describe("Agent launch (tui-agent-session)", () => {
-  test("No harness by default (install-harness-choice): no configuration file and no arguments exit 1 with the explanation, and nothing is launched", async () => {
+  test("No harness by default (install-harness-choice): no configuration file and no arguments ask on a terminal (harness-setup); q exits 1 with the explanation, and nothing is launched", async () => {
     const cwd = temp("acp-tui-launch-");
     const out = join(cwd, "launch.json");
     session = startPty(["bun", STUB, "--"], { cols: 200, rows: 24, cwd, env: { ...xdg(), ACP_TUI_TEST_LAUNCH_OUT: out } });
+    await session.waitFor("Enter to accept, q to cancel.", 15000);
+    session.sendKeys({ text: "q" }, "Enter");
     expect(await session.wait(15000)).toBe(1);
     expect(existsSync(out)).toBe(false);
     const text = session.screenText().join(" ").replace(/\s+/g, " ");
     expect(text).toContain("acp-tui: no harness is enabled yet. To enable one, run this in the acp-tui checkout: bun run install-cli --harness <name>");
     expect(text).toContain("Harnesses: claude, codex, opencode, auggie (copilot, cursor, goose, qwen, agy and pi are examples in the file too)");
+  });
+
+  test("Existing file without entries (harness-setup): q at the prompt exits 1 with the message naming acp-tui setup and the file, not the install", async () => {
+    const cwd = temp("acp-tui-launch-");
+    const out = join(cwd, "launch.json");
+    const env = xdg(`{ "mouse": "off" }`);
+    session = startPty(["bun", STUB, "--"], { cols: 200, rows: 24, cwd, env: { ...env, ACP_TUI_TEST_LAUNCH_OUT: out } });
+    await session.waitFor("Enter to accept, q to cancel.", 15000);
+    session.sendKeys({ text: "q" }, "Enter");
+    expect(await session.wait(15000)).toBe(1);
+    expect(existsSync(out)).toBe(false);
+    const text = session.screenText().join(" ").replace(/\s+/g, " ");
+    expect(text).toContain("acp-tui: no harness is enabled yet. To enable one, run: acp-tui setup or uncomment its entry under agent_servers in:");
+    expect(text).not.toContain("install-cli");
   });
 
   test("One entry and no default_agent_server: no arguments resolve to that entry, auggie --acp", async () => {

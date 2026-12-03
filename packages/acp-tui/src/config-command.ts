@@ -106,13 +106,13 @@ export function harnessStateProblems(read: ConfigurationRead): ConfigProblem[] {
         ...at,
         severity: "notice",
         message: read.present.user
-          ? "has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers"
+          ? "has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup"
           : "has no entry, since there is no configuration file, so no harness is enabled and acp-tui starts only with -- and a command: run bun run install-cli --harness <name> in the acp-tui checkout to create one",
       },
     ];
   }
   if (names.length > 1 && !names.includes(LEGACY_DEFAULT_HARNESS)) {
-    return [{ ...at, severity: "warning", message: `has ${names.length} harnesses and default_agent_server is not set, so acp-tui without a harness name fails: set default_agent_server to one of ${names.join(", ")}` }];
+    return [{ ...at, severity: "warning", message: `has ${names.length} harnesses and default_agent_server is not set, so acp-tui without a harness name fails: set default_agent_server to one of ${names.join(", ")}, or run acp-tui setup` }];
   }
   return [];
 }

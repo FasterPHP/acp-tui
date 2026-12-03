@@ -613,7 +613,7 @@ describe("Harnesses come only from agent_servers (configured-harnesses, tui-conf
     expect(parsed.sections).toEqual({});
     expect(await w.run(["--check"])).toEqual({
       code: 0,
-      stdout: `${w.configFile}:1:1: notice: agent_servers has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers\n0 errors, 0 warnings\n`,
+      stdout: `${w.configFile}:1:1: notice: agent_servers has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup\n0 errors, 0 warnings\n`,
       stderr: "",
     });
   });
@@ -627,7 +627,7 @@ describe("Harnesses come only from agent_servers (configured-harnesses, tui-conf
     const w = world({ config: `{ "agent_servers": { "fake": { "command": "fake-agent" }, "other": { "command": "other" } } }` });
     const r = await w.run(["--check"]);
     expect(r.code).toBe(0);
-    expect(r.stdout).toBe(`${w.configFile}:1:1: warning: agent_servers has 2 harnesses and default_agent_server is not set, so acp-tui without a harness name fails: set default_agent_server to one of fake, other\n0 errors, 1 warning\n`);
+    expect(r.stdout).toBe(`${w.configFile}:1:1: warning: agent_servers has 2 harnesses and default_agent_server is not set, so acp-tui without a harness name fails: set default_agent_server to one of fake, other, or run acp-tui setup\n0 errors, 1 warning\n`);
     const old = world({ config: `{ "agent_servers": { "fake": { "command": "fake-agent" }, "auggie": { "command": "auggie", "args": ["--acp"] } } }` });
     expect(await old.run(["--check"])).toEqual({ code: 0, stdout: "no configuration problems\n", stderr: "" });
   });

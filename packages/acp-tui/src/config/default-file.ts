@@ -180,8 +180,9 @@ const ABSENT = "The default layout's value, shown commented out, applies while t
 
 export { AGENT_EXAMPLES };
 
-/** An agent example's entry as one JSONC line. */
-function agentLine(name: string, entry: AgentExample["entry"]): string {
+/** An agent example's entry as one JSONC line, with its trailing comma (also what `acp-tui setup`
+ *  looks for when it uncomments an example: src/setup/edit.ts). */
+export function agentLine(name: string, entry: AgentExample["entry"]): string {
   const env = entry.env ? `, "env": ${json(entry.env)}` : "";
   const list = (values: readonly string[]) => JSON.stringify(values).replace(/","/g, '", "');
   const directories = entry.additionalDirectoryArgs ? `, "additional_directory_args": ${list(entry.additionalDirectoryArgs)}` : "";
