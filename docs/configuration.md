@@ -1050,6 +1050,7 @@ When the first argument is `config`, `glyphs` or `setup`, acp-tui runs that subc
 | `acp-tui config --diff-default` | Prints a unified diff (three lines of context, no colour) from your `config.jsonc` to the current default, so the `+` lines are settings you lack or whose default or description changed, and the `-` lines are what you have that the default does not. Your file is read as text, so a file with a mistake in it still diffs. It exits 0 whether or not they differ (use `--check` in a script); identical files print `config.jsonc is the same as the default.`, and with no file it says so, names `--print-default` and exits 1. Useful after a `git pull` to see what is new; the diff also shows your own changes, which is the point of a comparison. |
 | `acp-tui glyphs --test [set]` | Prints each glyph set (or one) by name, a row per group, so you can see which glyphs your terminal's font draws. |
 | `acp-tui setup [--harness <names>] [--default <name>] [--yes] [--plain]` | Enables harnesses in your file, asking which ([below](#acp-tui-setup)). |
+| `acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]` | Checks Paseo and sets how each harness runs through it ([below](#acp-tui-setup-paseo)). |
 
 Run `--check` from the directory you start acp-tui in, since it finds the project file the way acp-tui does.
 
@@ -1090,9 +1091,53 @@ kept a backup of the previous file
 
 `changed` lists each change with its line number in the new file; `created your configuration` takes the place of `wrote your configuration` for a new file, and a new file has no backup; the `to undo:` line gives full paths, so it can be copied as it is. A `not installed yet` block follows with the install line of each harness you chose that is not on the `PATH`, and a `the configuration check reports` block with any problem `config --check` reports for your file. A running acp-tui reloads the file; a new harness applies from the next session.
 
+### `acp-tui setup paseo`
+
+`acp-tui setup paseo` sets up your harnesses to run through [Paseo](#paseo) without opening the file. It needs at least one harness in your file (otherwise it says to run `acp-tui setup` first and exits 1).
+
+```sh
+acp-tui setup paseo                                       # check, then ask, in a terminal
+acp-tui setup paseo --check                               # only the checks
+acp-tui setup paseo --harness claude=direct-start,codex=paseo --yes   # for scripts: never asks
+```
+
+**The checks.** First it checks three things and prints them as a block:
+
+```text
+Paseo
+  paseo     /usr/bin/paseo
+  bridge    ~/.bun/bin/paseo-acp-bridge
+  daemon    running at 127.0.0.1:6767
+  providers claude, codex, opencode, copilot, pi, antigravity, muse
+```
+
+- **Paseo**: the `paseo` command on the `PATH` (looked up, never run), or Paseo Desktop. When neither is found it gives the install lines: `npm install -g @getpaseo/cli`, or Paseo Desktop from https://paseo.sh/download.
+- **The bridge**: the first word of `paseo.command` (`paseo-acp-bridge` by default) on the `PATH`. Without it nothing is asked: setup paseo prints `paseo-acp-bridge is not installed; install it as below before setup can continue`, the install lines `bun add -g paseo-acp-bridge` and `npm install -g paseo-acp-bridge`, and `then run acp-tui setup paseo again`, and exits 1.
+- **The daemon**: setup paseo starts the bridge for a moment to ask Paseo's daemon whether it runs and which providers it has, and ends it again; after 10 seconds without an answer it stops waiting (`not checked: the bridge did not answer in 10 s`). When the daemon is not running the block says so with the command that starts it (`start it with: ...`, or `open Paseo Desktop`). Setup paseo carries on either way.
+
+It never installs or starts anything itself. `--check` prints the block and exits: 0 when Paseo, the bridge and the daemon are all there, else 1. Without a terminal and without `--harness`, setup paseo does the same, after saying how to name harnesses in a script.
+
+**The choice per harness.** Then, for each harness with a Paseo provider ([harnesses.md](harnesses.md#paseo-providers) lists them; an entry's own `paseo_provider` always counts), it asks how it runs. Each row shows the provider, `unavailable in Paseo` when the daemon lists it so, and `no fallback` for an entry that starts in Paseo without `fallback`; harnesses with no provider are named below the list (`no Paseo provider: auggie`). Each row starts at what the entry does now:
+
+| Value | In the list | `--harness` | The entry after writing |
+| --- | --- | --- | --- |
+| never through Paseo | `direct only` | `direct` | no `paseo_provider`, `fallback` or `paseo_start` |
+| new sessions in Paseo, run directly when the bridge is not installed | `Paseo: start in Paseo` | `paseo` | `paseo_provider` and `"fallback": "direct"`, no `paseo_start` |
+| new sessions directly, `Move this session to Paseo` moves one | `Paseo: start direct, move when wanted` | `direct-start` | `paseo_provider` and `"paseo_start": "direct"`, `fallback` as it was |
+
+In the keyboard list, Space and Right step the focused row to the next value and Left to the one before; in the line prompt type a row number and a letter, `n` for `direct only`, `p` for `Paseo: start in Paseo` and `d` for `Paseo: start direct, move when wanted` (`2p` sets row 2). With more than one harness in your file it then asks which acp-tui starts by default, the current default focused; choosing it changes nothing.
+
+`--harness <name>=<value>[,...]` (repeatable) and `--default <name>` answer the questions instead. A name that is not an entry of your file, or a bad value, exits 2; so does a harness with no Paseo provider (give its entry a `paseo_provider` by hand). `--check` takes neither.
+
+**What it writes.** Only the rows you changed are touched, and in them only `paseo_provider`, `fallback` and `paseo_start`, plus `default_agent_server` as [`acp-tui setup`](#acp-tui-setup) sets it. An entry written on one line stays on one line; in an entry over several lines each new key gets a line of its own at the entry's indentation. A removal that would take a comment with it is refused: nothing is written, and setup paseo prints the keys to change by hand. With nothing to change it says `Nothing needs changing` and writes nothing.
+
+Before writing it shows the changes (`Setup will change <path>:`, then `claude: Paseo: start direct, move when wanted (set "paseo_provider": "claude" and "paseo_start": "direct"; line 120)` for each row) and asks `Write these changes to <path>? [Y/n]` (in a terminal, not with `--yes`). A change to `direct only` for a harness whose sessions acp-tui recorded through Paseo adds a line such as `claude has 3 sessions recorded through Paseo; acp-tui cannot reopen them without paseo_provider, Paseo's apps still can`. The result is checked, the file is backed up and written as `acp-tui setup` does, and the report has the blocks `changed`, `wrote your configuration`, `kept a backup of the previous file` (with `to undo:`), `sessions left in Paseo` and `the configuration check reports`.
+
+Exit status: 0 when it wrote, when nothing needed changing, or for a check with everything present; 1 when something is missing, it was cancelled or it refused; 2 for a bad argument.
+
 ### The keyboard list and the line prompt
 
-`install-cli`, the first launch, and `acp-tui setup` ask their questions (which harnesses, which is the default) below the command line, never on the full screen, so the questions and your answers stay in the scrollback.
+`install-cli`, the first launch, `acp-tui setup` and `acp-tui setup paseo` ask their questions (which harnesses, how each runs, which is the default) below the command line, never on the full screen, so the questions and your answers stay in the scrollback.
 
 In a terminal they are asked in a keyboard list: each harness on a row, the focused row marked with `>` and drawn in reverse video (`>` alone under `NO_COLOR`), and a hint row naming the keys.
 
@@ -1111,7 +1156,7 @@ A harness your file already enables is drawn muted, and Space leaves it as it is
 
 The line prompt asks the same questions as numbered lines: type numbers or names (separated by spaces or commas) to tick or untick, Enter to accept, `q` to cancel; for the default, a number or a name. In `acp-tui setup`, where only the file's own entries start ticked, a number you type adds that harness. It is used:
 
-- with `--plain`, which `install-cli` and `acp-tui setup` take;
+- with `--plain`, which `install-cli`, `acp-tui setup` and `acp-tui setup paseo` take;
 - when the environment variable `ACP_TUI_PROMPT` is `lines` (the first launch has no option of its own, so this is its switch: `ACP_TUI_PROMPT=lines acp-tui`);
 - when `TERM` is `dumb`, or the terminal refuses raw input;
 - when the terminal is too short for the list's heading, three rows and the hint; then for that question and the ones after it.

@@ -37,3 +37,18 @@ Checked with Antigravity CLI 1.5, on a free personal Google account (its weekly 
 ## Cursor CLI
 
 Checked with Cursor CLI 2026.12.02, on the free Hobby plan. The `cursor` entry runs `cursor-agent acp`. Install Cursor's CLI as its documentation says and log in once with `cursor-agent login`; acp-tui names that command when Cursor needs you to log in. Cursor keeps its login in the system keyring, so run acp-tui where that keyring is reachable (a container or a sandbox that cannot reach it makes Cursor report that you are not logged in).
+
+## Paseo providers
+
+A harness can run through [Paseo](configuration.md#paseo) when Paseo has a provider for it. `acp-tui setup paseo` offers these harnesses, with Paseo's own provider names:
+
+| Harness | Paseo provider |
+| --- | --- |
+| `claude` | `claude` |
+| `codex` | `codex` |
+| `opencode` | `opencode` |
+| `copilot` | `copilot` |
+| `pi` | `pi` |
+| `agy` | `antigravity` |
+
+Auggie, Cursor CLI, Goose and Qwen Code have no Paseo provider. When Paseo's daemon answers, its own list of providers wins: a provider it does not list is not offered, and an entry whose name is a provider it lists is offered with that provider. An entry's own `paseo_provider` always wins, listed or not, so a provider you configured in Paseo yourself works too.

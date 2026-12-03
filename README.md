@@ -89,6 +89,16 @@ acp-tui starts a session in the directory you launched it from, so choose the di
 
 If the harness is not installed, or you have not logged in, acp-tui says so and what to run. If no harness is enabled yet, plain `acp-tui` asks which to enable (in a terminal; elsewhere it says how); if your configuration file names a default harness that has no entry, it says so and where to copy the entry from.
 
+## Using Paseo
+
+[Paseo](https://paseo.sh) runs coding agents and shares their sessions between Paseo Desktop, the phone app and acp-tui, so a session started in one can be carried on in another. To run a harness through it (Linux and macOS; Claude Code, Codex, OpenCode, Copilot, pi and Antigravity CLI have a Paseo provider):
+
+1. Install Paseo: `npm install -g @getpaseo/cli`, or Paseo Desktop from https://paseo.sh/download.
+2. Install the bridge, [paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge), from its release 0.2.0: `bun add -g paseo-acp-bridge` (or `npm install -g paseo-acp-bridge`).
+3. Run `acp-tui setup paseo`. It checks Paseo, the bridge and the daemon, then asks for each harness whether it runs directly only, starts its sessions in Paseo, or starts them directly and moves one to Paseo when you want (`Move this session to Paseo`), and writes your choice to your configuration file after a backup.
+
+[docs/configuration.md](docs/configuration.md#paseo) describes the settings and what to expect.
+
 ## Updating
 
 From the package, with the tool you installed it with:
