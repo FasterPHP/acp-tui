@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { withTilde } from "../agent/examples.ts";
 import { selectableHarnesses, type HarnessChoice } from "../config/harness-choice.ts";
 import type { HarnessDetection } from "./detect.ts";
-import { askList, type ListRow, type ListValue } from "./keys/list.ts";
+import { askList, listFits, type ChecklistSpec, type ListRow, type ListSpec, type ListValue, type PickSpec } from "./keys/list.ts";
 import { openKeyTerminal, type KeyTerminal } from "./keys/terminal.ts";
 
 /** Where the questions are written and their answers read: one line at a time, `null` at the end of
@@ -397,8 +397,10 @@ function harnessRows(options: ChecklistOptions, ticked: ReadonlySet<string>): Li
 /**
  * Opens the setup questions' front end. Each question tries the keyboard list first (unless
  * `linesAsked`), entering raw input for that question only and restoring the terminal before it
- * returns; Ctrl+C there prints `^C`, restores and exits 130. Once raw input is refused, every later
- * question uses the line prompt.
+ * returns; Ctrl+C there prints `^C`, restores and exits 130. The line prompt is used instead when
+ * raw input is refused, and when the terminal is too short for the list's heading, notes, hint and
+ * three rows (`listFits`; a taller list scrolls within the terminal); from then on every later
+ * question uses the line prompt too.
  */
 export function openPrompter(options: PrompterOptions = {}): Prompter {
   let kind: "keys" | "lines" = linesAsked(options) ? "lines" : "keys";
@@ -406,8 +408,9 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
   let reader: (PromptIo & { close?(): void }) | null = null;
   const lines = (): PromptIo => (reader ??= (options.lines ?? (() => lineIo()))());
 
-  /** Runs `ask` on a raw terminal, or returns `null` when raw input is refused. */
-  const withKeys = async <T>(ask: (term: KeyTerminal) => Promise<T>): Promise<{ value: T } | null> => {
+  /** Runs `ask` on a raw terminal, or returns `null` when raw input is refused or the terminal is
+   *  too short for `spec`, the first list `ask` shows. */
+  const withKeys = async <T>(spec: ListSpec, ask: (term: KeyTerminal) => Promise<T>): Promise<{ value: T } | null> => {
     if (kind === "lines") return null;
     // A line reader left open would read stdin beside the raw listener: closed first, reopened by
     // the next line question.
@@ -415,6 +418,11 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
     reader = null;
     const term = openKeys();
     if (term === null) {
+      kind = "lines";
+      return null;
+    }
+    if (!listFits(spec, term.io.rows?.())) {
+      term.restore();
       kind = "lines";
       return null;
     }
@@ -426,9 +434,12 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
   };
   /** The pick of the default on a raw terminal: `undefined` after Ctrl+C (exited, or a test's exit
    *  that returned). */
-  const pickDefault = async (term: KeyTerminal, names: readonly string[], suggested: string | null | undefined): Promise<string | null> => {
+  const pickSpec = (names: readonly string[], suggested: string | null | undefined): PickSpec => {
     const focus = suggested !== undefined && suggested !== null && names.includes(suggested) ? suggested : names[0]!;
-    const outcome = await askList(term.io, { kind: "pick", heading: [DEFAULT_QUESTION], rows: names.map((n) => ({ id: n, name: n })), focus });
+    return { kind: "pick", heading: [DEFAULT_QUESTION], rows: names.map((n) => ({ id: n, name: n })), focus };
+  };
+  const pickDefault = async (term: KeyTerminal, names: readonly string[], suggested: string | null | undefined): Promise<string | null> => {
+    const outcome = await askList(term.io, pickSpec(names, suggested));
     if (outcome.kind === "interrupt") {
       term.interrupt();
       return null;
@@ -441,19 +452,20 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       return kind;
     },
     harnessChoice: async (choiceOptions) => {
-      const asked = await withKeys(async (term) => {
-        const names = choiceOptions.detections.map((d) => d.name);
-        const fixed = (choiceOptions.enabled ?? []).filter((n) => names.includes(n));
-        const found = choiceOptions.preselectFound === false ? [] : choiceOptions.detections.filter((d) => d.state === "installed").map((d) => d.name);
-        const notes: string[] = [];
-        if (choiceOptions.detections.every((d) => d.state === "not-found")) notes.push("No harness was found on the PATH.");
-        if (fixed.length > 0) notes.push("Harnesses already enabled in your file stay enabled; setup only adds.");
-        const outcome = await askList(term.io, {
-          kind: "checklist",
-          heading: [choiceOptions.heading ?? DEFAULT_CHECKLIST_HEADING, ""],
-          rows: harnessRows(choiceOptions, new Set([...fixed, ...found])),
-          notes,
-        });
+      const names = choiceOptions.detections.map((d) => d.name);
+      const fixed = (choiceOptions.enabled ?? []).filter((n) => names.includes(n));
+      const found = choiceOptions.preselectFound === false ? [] : choiceOptions.detections.filter((d) => d.state === "installed").map((d) => d.name);
+      const notes: string[] = [];
+      if (choiceOptions.detections.every((d) => d.state === "not-found")) notes.push("No harness was found on the PATH.");
+      if (fixed.length > 0) notes.push("Harnesses already enabled in your file stay enabled; setup only adds.");
+      const checklist: ChecklistSpec = {
+        kind: "checklist",
+        heading: [choiceOptions.heading ?? DEFAULT_CHECKLIST_HEADING, ""],
+        rows: harnessRows(choiceOptions, new Set([...fixed, ...found])),
+        notes,
+      };
+      const asked = await withKeys(checklist, async (term) => {
+        const outcome = await askList(term.io, checklist);
         if (outcome.kind === "interrupt") {
           term.interrupt();
           return { kind: "cancel" } as const;
@@ -467,12 +479,13 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       return asked !== null ? asked.value : askHarnessChoice(lines(), choiceOptions);
     },
     defaultChoice: async (names, suggested) => {
-      const asked = await withKeys((term) => pickDefault(term, names, suggested));
+      const asked = await withKeys(pickSpec(names, suggested), (term) => pickDefault(term, names, suggested));
       return asked !== null ? asked.value : askDefault(lines(), names, suggested);
     },
     choices: async (spec) => {
-      const asked = await withKeys(async (term) => {
-        const outcome = await askList(term.io, { kind: "checklist", ...spec });
+      const list: ChecklistSpec = { kind: "checklist", ...spec };
+      const asked = await withKeys(list, async (term) => {
+        const outcome = await askList(term.io, list);
         if (outcome.kind === "interrupt") {
           term.interrupt();
           return null;

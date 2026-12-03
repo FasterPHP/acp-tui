@@ -418,6 +418,32 @@ describe("Line prompt fallback", () => {
     expect(tried).toBe(1);
   });
 
+  test("Terminal too short for the list: the keyboard list is restored unused and the line prompt asks, also for later questions", async () => {
+    // The harness checklist needs its two heading lines, the hint and three rows within the height
+    // less one: 7 lines. A 6-line terminal is too short.
+    const s = screen({ rows: 6 });
+    const keys = fakeKeys(s);
+    const io = scripted(["", ""]);
+    const prompter = openPrompter({ env: {}, keys: keys.open, lines: () => io });
+    const outcome = await prompter.harnessChoice(options(TWO()));
+    expect(keys.record).toEqual({ opened: 1, restored: 1, interrupted: 0 });
+    expect(prompter.kind).toBe("lines");
+    expect(s.output()).toBe("");
+    expect(io.output()).toContain("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
+    expect(outcome).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+    expect(await prompter.defaultChoice(["a", "b"])).toBeNull();
+    expect(keys.record.opened).toBe(1);
+  });
+
+  test("a terminal just tall enough keeps the keyboard list, scrolling it", async () => {
+    const s = screen({ rows: 7 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(TWO()));
+    await answer(s, ["enter accept", [KEY.end, KEY.enter]], ["enter choose", [KEY.enter]]);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+    expect(prompter.kind).toBe("keys");
+  });
+
   test("Plain option and TERM=dumb ask for lines; nothing else does", () => {
     expect(linesAsked({ plain: true, env: {} })).toBe(true);
     expect(linesAsked({ env: { TERM: "dumb" } })).toBe(true);

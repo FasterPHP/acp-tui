@@ -197,6 +197,8 @@ describe("Terminal restored after the keyboard list", () => {
   test("on Windows (injected): no resize event and no SIGHUP handler; the list polls the width per key", () => {
     const w = open("win32");
     expect(w.term!.io.onResize).toBeUndefined();
+    expect(w.term!.io.columns()).toBe(80);
+    expect(w.term!.io.rows!()).toBe(24);
     expect(w.stdout.resizeListeners).toBe(0);
     expect(w.proc.count("SIGHUP")).toBe(0);
     expect(w.proc.count("SIGTERM")).toBe(1);

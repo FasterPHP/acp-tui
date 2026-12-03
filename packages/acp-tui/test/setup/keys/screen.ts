@@ -16,8 +16,8 @@ export interface Screen {
   flush(): Promise<void>;
   /** The buffer's lines (scrollback and screen), right-trimmed, trailing empty lines dropped. */
   lines(): string[];
-  /** Resizes the emulator; with `notify`, fires the resize event. */
-  resize(cols: number, notify?: boolean): Promise<void>;
+  /** Resizes the emulator (the height kept unless given); with `notify`, fires the resize event. */
+  resize(cols: number, notify?: boolean, rows?: number): Promise<void>;
   /** Whether the cursor is shown (the last of `CSI ? 25 h` and `CSI ? 25 l`). */
   cursorShown(): boolean;
 }
@@ -51,6 +51,7 @@ export function screen(options: { cols?: number; rows?: number; noColor?: boolea
   const io: KeyIo = {
     write,
     columns: () => term.cols,
+    rows: () => term.rows,
     onInput: (listener) => {
       input = listener;
       return () => {
@@ -93,9 +94,9 @@ export function screen(options: { cols?: number; rows?: number; noColor?: boolea
       while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
       return lines;
     },
-    resize: async (cols, notify = true) => {
+    resize: async (cols, notify = true, rows) => {
       await flush();
-      term.resize(cols, term.rows);
+      term.resize(cols, rows ?? term.rows);
       if (notify) for (const r of [...resizers]) r();
       await flush();
     },

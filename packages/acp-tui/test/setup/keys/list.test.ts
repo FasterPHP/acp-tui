@@ -3,7 +3,7 @@
 // drawn on a headless xterm through an injected KeyIo.
 import { describe, expect, test } from "bun:test";
 import { ESC_DELAY_MS } from "../../../src/setup/keys/decode.ts";
-import { askList, CHECKLIST_HINT, PICK_HINT, type ChecklistSpec, type ListValue } from "../../../src/setup/keys/list.ts";
+import { askList, CHECKLIST_HINT, listFits, PICK_HINT, type ChecklistSpec, type ListValue } from "../../../src/setup/keys/list.ts";
 import { KEY, screen, type Screen } from "./screen.ts";
 
 const HARNESSES: ChecklistSpec = {
@@ -158,6 +158,95 @@ describe("Keyboard checklist", () => {
     // The cursor waits at the start of the line below the list, where the next output goes.
     expect(s.term.buffer.active.cursorX).toBe(0);
     expect(s.term.buffer.active.baseY + s.term.buffer.active.cursorY).toBe(7);
+  });
+});
+
+describe("Short terminal", () => {
+  const TEN: ChecklistSpec = { kind: "checklist", heading: ["Choose:"], rows: Array.from({ length: 10 }, (_, i) => ({ id: `r${i + 1}`, name: `row${i + 1}` })) };
+
+  /** The live list's lines on the viewport: from the heading down. */
+  function viewport(s: Screen): string[] {
+    const b = s.term.buffer.active;
+    const out: string[] = [];
+    for (let y = 0; y < s.term.rows; y++) out.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? "");
+    return out;
+  }
+
+  test("Short terminal: 10 rows in an 8-row terminal; Down through every row leaves no stray rows, the focused row always visible, the final drawing holds all rows", async () => {
+    const s = screen({ rows: 8 });
+    const pending = askList(s.io, TEN);
+    await s.flush();
+    // Heading, five slots, hint: 7 lines, the eighth holds the cursor.
+    expect(viewport(s)).toEqual(["Choose:", "> [ ] 1  row1", "  [ ] 2  row2", "  [ ] 3  row3", "  [ ] 4  row4", "  ↓ 6 more", CHECKLIST_HINT, ""]);
+    for (let focus = 2; focus <= 10; focus++) {
+      await s.keys(KEY.down);
+      const lines = s.lines();
+      // Nothing left behind: the buffer is the heading, five slots and the hint, as at the start.
+      expect(lines).toHaveLength(7);
+      expect(lines[0]).toBe("Choose:");
+      expect(lines[6]).toBe(CHECKLIST_HINT);
+      expect(lines.filter((l) => l.startsWith(">"))).toEqual([`> [ ] ${String(focus).padEnd(2)} row${focus}`]);
+    }
+    expect(viewport(s).slice(1, 6)).toEqual(["  ↑ 6 more", "  [ ] 7  row7", "  [ ] 8  row8", "  [ ] 9  row9", "> [ ] 10 row10"]);
+    await s.keys(KEY.up, KEY.up, KEY.up, KEY.up);
+    expect(viewport(s).slice(1, 6)).toEqual(["  ↑ 5 more", "> [ ] 6  row6", "  [ ] 7  row7", "  [ ] 8  row8", "  ↓ 2 more"]);
+    await s.keys(KEY.space, KEY.enter);
+    const outcome = await pending;
+    expect(outcome.kind).toBe("accept");
+    await s.flush();
+    const all = s.lines().filter((l) => /^  \[[ x]\] /.test(l));
+    expect(all).toHaveLength(10);
+    expect(all[5]).toBe("  [x] 6  row6");
+    expect(s.lines().some((l) => l.includes("more"))).toBe(false);
+    expect(s.output()).not.toMatch(FORBIDDEN);
+  });
+
+  test("a digit keeps the focus in view; Home and End too", async () => {
+    const s = screen({ rows: 8 });
+    const pending = askList(s.io, TEN);
+    await s.keys("8");
+    expect(viewport(s).slice(1, 6)).toEqual(["  ↑ 5 more", "  [ ] 6  row6", "  [ ] 7  row7", "> [ ] 8  row8", "  ↓ 2 more"]);
+    await s.keys("2");
+    expect(viewport(s).slice(1, 6)).toEqual(["  [ ] 1  row1", "> [ ] 2  row2", "  [ ] 3  row3", "  [ ] 4  row4", "  ↓ 6 more"]);
+    await s.keys(KEY.end);
+    expect(viewport(s)[5]).toBe("> [ ] 10 row10");
+    await s.keys(KEY.home);
+    expect(viewport(s)[1]).toBe("> [ ] 1  row1");
+    expect(s.lines()).toHaveLength(7);
+    await s.keys("q");
+    await pending;
+  });
+
+  test("the live drawing never exceeds the height less one line, the hint and notes included", async () => {
+    for (const rows of [6, 7, 9, 12]) {
+      const s = screen({ rows });
+      const pending = askList(s.io, { ...TEN, notes: ["a note"] });
+      for (let i = 0; i < 10; i++) {
+        await s.keys(KEY.down);
+        expect(s.lines().length).toBeLessThanOrEqual(rows - 1);
+      }
+      await s.keys("q");
+      await pending;
+    }
+  });
+
+  test("a resize to fewer lines redraws below with the new window, focus and values unchanged", async () => {
+    const s = screen({ rows: 20 });
+    const pending = askList(s.io, TEN);
+    await s.keys("5", KEY.space);
+    await s.resize(80, true, 8);
+    const view = viewport(s);
+    const hint = view.lastIndexOf(CHECKLIST_HINT);
+    expect(view.slice(hint - 5, hint)).toEqual(["  ↑ 2 more", "  [ ] 3  row3", "  [ ] 4  row4", "> [x] 5  row5", "  ↓ 5 more"]);
+    await s.keys(KEY.enter);
+    expect((await pending).kind).toBe("accept");
+  });
+
+  test("listFits: heading, notes, hint and three rows within the height less one", () => {
+    expect(listFits(TEN, 6)).toBe(true);
+    expect(listFits(TEN, 5)).toBe(false);
+    expect(listFits({ ...TEN, rows: TEN.rows.slice(0, 2) }, 5)).toBe(true);
+    expect(listFits(TEN, undefined)).toBe(true);
   });
 });
 

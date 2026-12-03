@@ -10,7 +10,8 @@
 // signal raised again with its default action). In raw mode Ctrl+C is the byte 3, not `SIGINT`:
 // `interrupt()` prints `^C`, restores and exits with status 130, as the cooked prompt's Ctrl+C does.
 //
-// On Windows no resize event is used: the list polls the width on each key (`KeyIo.columns`).
+// On Windows no resize event is used: the list polls the size on each key (`KeyIo.columns` and
+// `KeyIo.rows`).
 //
 // No OpenTUI here (test/setup/import-graph.test.ts).
 import { realClock, type Clock } from "./decode.ts";
@@ -28,6 +29,7 @@ export interface RawInput {
 export interface RawOutput {
   readonly isTTY?: boolean | undefined;
   readonly columns?: number | undefined;
+  readonly rows?: number | undefined;
   write(text: string): unknown;
   on?(event: "resize", listener: () => void): unknown;
   removeListener?(event: "resize", listener: () => void): unknown;
@@ -131,6 +133,7 @@ export function openKeyTerminal(options: KeyTerminalOptions = {}): KeyTerminal |
   const io: KeyIo = {
     write: (text) => void stdout.write(text),
     columns: () => stdout.columns ?? 80,
+    rows: () => stdout.rows ?? 24,
     onInput: (listener) => {
       input = listener;
       return () => {
