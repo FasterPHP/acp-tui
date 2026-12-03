@@ -25,10 +25,10 @@ Install your harness and log in to it first:
 | Harness | Install | Name to pass | Checked |
 | --- | --- | --- | --- |
 | Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash`, then run `claude` and sign in (`/login`); the ACP adapter (`claude-agent-acp`) is fetched automatically on first run | `claude` | yes (adapter 0.94.0) |
-| Codex | `npm install -g @agentclientprotocol/codex-acp` | `codex` | not yet |
+| Codex | Codex itself, logged in with `codex login`, then its ACP adapter: `npm install -g @agentclientprotocol/codex-acp` | `codex` | yes (adapter 2.13) |
 | OpenCode | `npm install -g @opencode/cli`, then `opencode auth login` | `opencode` | yes (1.19) |
 | Auggie | `npm install -g @augmentcode/auggie` (Node 20.6 or later), then `auggie auth login` | `auggie` | yes (1.2 and 0.37) |
-| Antigravity CLI | `curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then sign in with `agy acp --login` | `agy` | not yet |
+| Antigravity CLI | `curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then sign in with `agy acp --login` | `agy` | yes (1.5) |
 
 Then install acp-tui. In a terminal, `bun run install-cli` asks which harnesses to enable (the ones it finds on your `PATH` are ticked) and which should start by default. For scripts and CI, name them instead:
 
