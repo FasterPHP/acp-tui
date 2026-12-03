@@ -28,16 +28,20 @@ TypeScript modules under packages/acp-tui/src/render, and built into dist/ in th
   Emoji names (src/render/emoji/emoji-names.ts): generated from Unicode's emoji-test.txt,
   Emoji 18.0 (https://www.unicode.org/Public/18.0.0/emoji/emoji-test.txt), distributed under
   the Unicode License v3 (https://www.unicode.org/license.txt), Copyright (c) 1991-2026
-  Unicode, Inc. The licence text is in the generated module in the repository.
+  Unicode, Inc.
 
   LaTeX to Unicode symbols (src/render/math/latex-symbols.ts): generated from the npm
   package unicode2latex 7.0.35 (https://github.com/retorquere/unicode2latex), ISC licence,
-  by Emiliano Heyns. The licence text is in the generated module in the repository.
+  by Emiliano Heyns.
+
+  The licence texts are in the generated modules in the repository, and in
+  THIRD-PARTY-NOTICES.md in the npm package.
 
 Libraries. In a checkout, the libraries acp-tui depends on (OpenTUI, Solid, web-tree-sitter,
 marked and others) are installed by "bun install" from their own packages and keep their own
 licences; they are not part of this repository. The npm package builds some of them into its
 dist/ directory (the Solid runtime and the OpenTUI packages that use it, among others): those
-are listed, each with its licence text, in THIRD-PARTY-NOTICES.md, which the package build
+are listed, each with its licence text, together with the generated tables above, in
+THIRD-PARTY-NOTICES.md, which the package build
 (scripts/pack.ts) generates. The package's dependencies are installed from their own packages
 by Bun or npm and keep their own licences.
