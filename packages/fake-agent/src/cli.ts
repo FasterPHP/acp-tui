@@ -1,5 +1,5 @@
 // Argument and environment parsing for fake-agent's CLI.
-import { DEFAULT_PASEO_OPTIONS, type PaseoImportFailure, type PaseoOptions } from "./scenarios/paseo.ts";
+import { DEFAULT_PASEO_OPTIONS, type PaseoImportFailure, type PaseoListedProvider, type PaseoOptions } from "./scenarios/paseo.ts";
 
 export interface FakeAgentCliOptions {
   readonly scenario: string;
@@ -112,6 +112,16 @@ function parseDelayScale(raw: string | undefined): number {
     throw new Error(`--delay-scale must be a non-negative number, got '${raw}'`);
   }
   return parsed;
+}
+
+/** `--paseo-providers id[:label[:status]],...`: the label defaults to the ID, the status to `ready`. */
+function parsePaseoProviders(raw: string): PaseoListedProvider[] {
+  const statuses = ["ready", "loading", "error", "unavailable"];
+  return raw.split(",").map((item) => {
+    const [id = "", label, status = "ready"] = item.split(":");
+    if (id === "" || !statuses.includes(status)) throw new Error(`--paseo-providers takes id[:label[:status]] with status ${statuses.join(", ")}, got '${item}'`);
+    return { id, label: label === undefined || label === "" ? id : label, status };
+  });
 }
 
 function parsePositiveInteger(flag: string, raw: string): number {
@@ -357,6 +367,10 @@ export function parseArgs(
         break;
       case "--paseo-no-projects":
         setPaseo(arg, { noProjects: true });
+        break;
+      case "--paseo-providers":
+        setPaseo(arg, { providers: parsePaseoProviders(requireValue(arg, argv, i)) });
+        i += 1;
         break;
       case "--paseo-import-fail":
       case "--paseo-import-fail=session_open":

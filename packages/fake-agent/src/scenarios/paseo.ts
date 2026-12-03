@@ -82,6 +82,17 @@ export interface PaseoOptions {
   /** `--paseo-no-projects`: workspaces without `kind`, `status`, `activityAt` and `project` (a bridge older than
    *  projects), and no project without workspaces. */
   readonly noProjects?: boolean;
+  /** `--paseo-providers id[:label[:status]],...`: what `_paseo/providers/list` answers (default `fake` and `fake2`, both
+   *  `ready`, with their models). */
+  readonly providers?: readonly PaseoListedProvider[];
+}
+
+/** One provider as `_paseo/providers/list` gives it (the bridge's shape). */
+export interface PaseoListedProvider {
+  readonly id: string;
+  readonly label: string;
+  /** Paseo's provider status: `ready`, `loading`, `error` or `unavailable`. */
+  readonly status: string;
 }
 
 export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
@@ -329,6 +340,17 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       entries.push({ value: runtime.provider, name: runtime.label, models: runtime.model ? [{ value: runtime.model, name: runtime.model, description: "" }] : [] });
     }
     return entries;
+  }
+
+  /** `_paseo/providers/list`'s answer, in the bridge's shape: models only for a `ready` provider, `default` on the
+   *  bridge's default provider (the runtime's). */
+  function listedProviders(): Record<string, unknown>[] {
+    const listed: readonly PaseoListedProvider[] = options.providers ?? PASEO_PROVIDERS.map((p) => ({ id: p.value, label: p.name, status: "ready" }));
+    return listed.map((p) => {
+      const known = PASEO_PROVIDERS.find((k) => k.value === p.id);
+      const models = p.status === "ready" && known ? known.models.map((m, i) => ({ id: m.value, label: m.name, isDefault: i === 0 })) : [];
+      return { id: p.id, label: p.label, status: p.status, models, ...(!options.noRuntime && p.id === runtime.provider ? { default: true } : {}) };
+    });
   }
 
   /** The `Provider` option and, with a provider chosen, its `Model` option, as the bridge builds them: `""` named
@@ -674,6 +696,11 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
 
     async extMethod(method, params) {
       const h = requireHost();
+      if (method === "_paseo/providers/list" && has("providers")) {
+        h.log(method, params);
+        guard(method);
+        return { providers: listedProviders() };
+      }
       if (method === "_paseo/workspaces/list" && has("workspaces")) {
         h.log(method, params);
         guard(method);
