@@ -24,6 +24,7 @@
 // The description carries what later work needs: the agent's name (or
 // `ad hoc`) for the session index and the resume line, which session option
 // was given, and how the agent and directory were chosen.
+import type { InstallKind } from "../install-kind.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import type { CliOptions, SessionOption } from "../cli.ts";
 import type { Platform } from "../platform/paths.ts";
@@ -209,6 +210,8 @@ export interface ResolveContext {
   readonly configDirectories?: (directory: string) => ConfigDirectories;
   /** Whether the Paseo bridge's program is found (src/agent/transport.ts); default the `PATH` lookup. */
   readonly programExists?: ProgramExists;
+  /** How acp-tui was installed, for the no-harness message; default detected. */
+  readonly installKind?: InstallKind;
 }
 
 /** What the configuration says about additional directories. */
@@ -337,7 +340,7 @@ function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentComman
       };
     }
   }
-  const entry = options.agentName !== null ? findAgent(catalogue, options.agentName) : findDefaultAgent(catalogue);
+  const entry = options.agentName !== null ? findAgent(catalogue, options.agentName) : findDefaultAgent(catalogue, context.installKind);
   const indexed = fromIndex(entry.name);
   const run = entryRun(entry, catalogue, { ...(indexed.indexed ? { recorded: indexed.indexed.transport ?? "direct", sessionId: indexed.indexed.sessionId } : {}), ...exists });
   return {

@@ -22,6 +22,7 @@
 // Install and login hints follow the program an entry runs, whatever it is called
 // (src/agent/hints.ts). Agents never come from a per-project `.acp-tui.jsonc` (design 6.10) or from
 // the session index: this module reads one file, the user's own.
+import type { InstallKind } from "../install-kind.ts";
 import { sanitise } from "acp-model";
 import { parseConfigText, type ParsedSource } from "../config/load.ts";
 import { formatProblem } from "../config/problems.ts";
@@ -263,17 +264,17 @@ export function defaultAgentName(catalogue: AgentCatalogue): string | null {
  *  was refused or has a problem), with which to set when several are and none is the default
  *  (`NoDefaultError`), and
  *  as `findAgent` does for an invalid entry. */
-export function findDefaultAgent(catalogue: AgentCatalogue): AgentEntry {
+export function findDefaultAgent(catalogue: AgentCatalogue, kind?: InstallKind): AgentEntry {
   const name = defaultAgentName(catalogue);
   if (name === null) {
     const names = [...catalogue.agents.keys(), ...catalogue.invalid.keys()];
     if (names.length > 1) throw new NoDefaultError(noDefaultChosen(names, catalogue.path), catalogue, names);
     const why = whyNone(catalogue);
-    const message = noHarnessEnabled(catalogue.path, catalogue.fileExists ?? true);
+    const message = noHarnessEnabled(catalogue.path, catalogue.fileExists ?? true, kind);
     throw new NoHarnessError(why === "" ? message : `${why}\n${message}`, catalogue);
   }
   if (!catalogue.agents.has(name) && !catalogue.invalid.has(name) && !catalogue.refused && !catalogue.fileProblem) {
-    throw new AgentNameError(defaultNotConfigured(name, catalogue.path));
+    throw new AgentNameError(defaultNotConfigured(name, catalogue.path, kind));
   }
   return findAgent(catalogue, name);
 }

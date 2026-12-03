@@ -21,7 +21,7 @@ import {
 } from "../../src/agent/catalogue.ts";
 import { auggieInstallHint, auggieLoginCommand, CLAUDE_AGENT_PACKAGE, CLAUDE_EXAMPLE_COMMAND, opencodeInstallHint } from "../../src/agent/command.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
-import { noDefaultChosen, noHarnessEnabled } from "../../src/agent/examples.ts";
+import { defaultNotConfigured, exampleRefusal, noDefaultChosen, noHarnessEnabled, type ExampleHarness } from "../../src/agent/examples.ts";
 import { launchAgent } from "../../src/agent/launch.ts";
 import { launchArgv } from "../../src/agent/resolve.ts";
 import { main, type StartAppOptions } from "../../src/cli.ts";
@@ -107,6 +107,34 @@ describe("Named agents (tui-sessions)", () => {
         "Harnesses: claude, codex, opencode, auggie\n  (copilot, cursor, goose, qwen, agy and pi are examples in the file too)\n\n" +
         "To run an ACP agent that has no entry, put the command that\nstarts it in ACP mode after --, for example:\n  acp-tui -- my-agent --acp\n",
     );
+  });
+
+  test("No harness from a package install (tui-package): with no configuration file and stdout not a terminal, the message names acp-tui setup and the directory form, not bun run install-cli", async () => {
+    const home = configHome(null);
+    const stderr: string[] = [];
+    const io = { stdout: { isTTY: false, write: () => true }, stderr: { write: (t: string) => stderr.push(t) } };
+    const startApp = mock(async (_options: StartAppOptions) => 0);
+    const code = await main([], io, startApp, { cwd: temp("acp-tui-launch-"), installKind: "package", catalogue: () => loadAgentCatalogue({ env: { XDG_CONFIG_HOME: home } }) });
+    expect(code).toBe(1);
+    expect(startApp).not.toHaveBeenCalled();
+    const text = stderr.join("");
+    expect(text).toStartWith("acp-tui: no harness is enabled yet.\n\nTo enable one, run:\n  acp-tui setup\n\n");
+    expect(text).toContain("  acp-tui . -- my-agent --acp\n");
+    expect(text).not.toContain("install-cli");
+    expect(text).not.toContain("acp-tui -- ");
+  });
+
+  test("Checkout unchanged (tui-package): from a checkout the no-harness message is the one above", () => {
+    const path = "/nowhere/acp-tui/config.jsonc";
+    expect(noHarnessEnabled(path, false, "checkout")).toBe(noHarnessEnabled(path, false));
+    expect(noHarnessEnabled(path, false, "checkout")).toContain("To enable one, run this in the acp-tui checkout:\n  bun run install-cli --harness <name>");
+    expect(noHarnessEnabled(path, false, "checkout")).toContain("\n  acp-tui -- my-agent --acp");
+    // With a file, both kinds already name acp-tui setup.
+    expect(noHarnessEnabled(path, true, "package")).toContain("To enable one, run:\n  acp-tui setup\nor uncomment its entry");
+    expect(exampleRefusal({ name: "pi", commandLine: "pi --acp" } as ExampleHarness, path, "package")).toContain(", or run acp-tui . -- pi --acp");
+    expect(defaultNotConfigured("x", path, "checkout")).toEndWith("(see config.dist.jsonc or acp-tui config --print-default)");
+    expect(defaultNotConfigured("x", path, "package")).toEndWith("(see acp-tui config --print-default)");
+    expect(exampleRefusal({ name: "pi", commandLine: "pi --acp" } as ExampleHarness, path, "checkout")).toContain(", or run acp-tui -- pi --acp");
   });
 
   test("The auggie entry, once enabled: its command, template and hints", () => {

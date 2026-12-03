@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { buildAgentCatalogue } from "../../src/agent/catalogue.ts";
 import { CLAUDE_AGENT_PACKAGE } from "../../src/agent/command.ts";
 import { launchArgv } from "../../src/agent/resolve.ts";
-import { CliArgumentError, HELP_TEXT, main, OBSOLETE_SPIKE_NOTICE, parseArgs, type CliContext, type StartAppOptions } from "../../src/cli.ts";
+import { CliArgumentError, HELP_TEXT, helpText, main, OBSOLETE_SPIKE_NOTICE, OBSOLETE_SPIKE_NOTICE_PACKAGE, parseArgs, type CliContext, type StartAppOptions } from "../../src/cli.ts";
 import { SELECTION_HELP } from "../../src/selection/help.ts";
 import { NULL_LOGGER } from "../../src/log.ts";
 import { DEFAULT_SCREEN_OPTIONS } from "../../src/renderer/options.ts";
@@ -59,6 +59,36 @@ describe("cli parseArgs (task 5.1)", () => {
     expect(() => parseArgs(["my-agent", "--flag"], { cwd })).toThrow("'my-agent' is not a configured harness");
     // The command after a -- is the command; options before it are acp-tui's.
     expect(parseArgs(["-h", "--", "my-agent", "-x"], { cwd })).toMatchObject({ agentCommand: ["my-agent", "-x"], help: true, screen: DEFAULT_SCREEN_OPTIONS });
+  });
+
+  test("Leading separator lost (tui-package): from a package, acp-tui -- some-agent arrives as some-agent; the refusal names it and gives the directory form, not the bare -- form", () => {
+    const cwd = tempDir();
+    let message = "";
+    try {
+      parseArgs(["some-agent"], { cwd, installKind: "package", harnesses: ["claude"] });
+    } catch (error) {
+      expect(error).toBeInstanceOf(CliArgumentError);
+      message = (error as Error).message;
+    }
+    expect(message).toBe("'some-agent' is not a configured harness (claude) or a directory; to run a command, write acp-tui . -- <command>");
+    expect(message).not.toContain("acp-tui -- ");
+    // From a checkout the refusal is as before.
+    expect(() => parseArgs(["some-agent"], { cwd, installKind: "checkout" })).toThrow("'some-agent' is not a configured harness or a directory; an ad hoc command goes after --, as in acp-tui -- some-agent");
+    // The directory form keeps its separator, so the command is the agent command.
+    expect(parseArgs([".", "--", "some-agent", "--acp"], { cwd, installKind: "package" })).toMatchObject({ agentCommand: ["some-agent", "--acp"] });
+  });
+
+  test("from a package, the --spike notice and the help name the package's update and the directory form", async () => {
+    expect(parseArgs(["--spike"], { installKind: "package" }).notices).toEqual([OBSOLETE_SPIKE_NOTICE_PACKAGE]);
+    expect(OBSOLETE_SPIKE_NOTICE_PACKAGE).not.toContain("install-cli");
+    expect(OBSOLETE_SPIKE_NOTICE_PACKAGE).toContain("bun update -g acp-tui");
+    expect(helpText("package")).toContain('"acp-tui . -- <command>"');
+    expect(helpText("checkout")).toBe(HELP_TEXT);
+    expect(HELP_TEXT).not.toContain("acp-tui . --");
+    const out: string[] = [];
+    const io = { stdout: { isTTY: false, write: (t: string) => out.push(t) }, stderr: { write: () => true } };
+    expect(await main(["--help"], io, async () => 0, { installKind: "package" })).toBe(0);
+    expect(out.join("")).toBe(helpText("package"));
   });
 
   test("-- with nothing after it is an error", () => {
