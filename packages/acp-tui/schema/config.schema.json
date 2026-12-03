@@ -75,6 +75,14 @@
             "description": "Only \"direct\", and only with paseo_provider: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly, and say so. This session is then not in Paseo. Without it acp-tui never runs the harness directly in place of Paseo.",
             "type": "string",
             "const": "direct"
+          },
+          "paseo_start": {
+            "description": "Only with paseo_provider: where this harness's new sessions start: \"paseo\" - through Paseo, by the bridge (the default when it is not set); \"direct\" - by this entry's own command and args, with no bridge; move to Paseo moves one there when you want it. A session reopens the way it was recorded, whichever this says.",
+            "type": "string",
+            "enum": [
+              "paseo",
+              "direct"
+            ]
           }
         },
         "required": [

@@ -925,10 +925,12 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     if (again) return refuse(again);
     if (state !== using) return "cancelled";
 
-    // 2. The bridge, beside the running harness: the entry's Paseo launch.
+    // 2. The bridge, beside the running harness: the entry's Paseo launch, looked up here whatever
+    // the entry's `paseo_start` (a direct-start entry never looked for it before); a missing bridge
+    // refuses the move with the harness still running.
     let run: EntryRun;
     try {
-      run = entryRun(found, catalogue, {});
+      run = entryRun(found, catalogue, { start: "paseo" });
     } catch (error) {
       return refuse(moveEnded(message(error)));
     }

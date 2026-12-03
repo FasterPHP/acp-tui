@@ -223,7 +223,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
     return [
       ...comment(describeOf(schema) ?? "", indent),
       ...comment("Each entry takes:", indent),
-      ...(["command", "args", "env", "additional_directory_args", "additional_directories", "paseo_provider", "fallback"] as const).flatMap((field) => fieldLines(field, fields[field]!, indent)),
+      ...(["command", "args", "env", "additional_directory_args", "additional_directories", "paseo_provider", "fallback", "paseo_start"] as const).flatMap((field) => fieldLines(field, fields[field]!, indent)),
       ...comment('The harness runs in the session directory, so give paths in "command" and "args" as absolute paths.', indent),
       ...comment(
         ctx.shipped

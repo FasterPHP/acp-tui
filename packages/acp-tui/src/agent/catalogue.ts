@@ -53,6 +53,8 @@ export interface AgentEntry {
   readonly paseoProvider?: string;
   /** The entry's `fallback`: with `direct`, its own command runs when the bridge cannot. */
   readonly fallback?: "direct";
+  /** The entry's `paseo_start`: with `direct`, new sessions run its own command (absent: `paseo`). */
+  readonly paseoStart?: "paseo" | "direct";
 }
 
 /** The `paseo` section: the bridge's command and the arguments added for every Paseo harness. */
@@ -166,6 +168,7 @@ export function catalogueFromSource(source: ParsedSource, options: { refused?: s
       ...(entry.additional_directories !== undefined && entry.additional_directories.length > 0 ? { harnessDirectories: entry.additional_directories } : {}),
       ...(entry.paseo_provider !== undefined ? { paseoProvider: entry.paseo_provider } : {}),
       ...(entry.fallback !== undefined ? { fallback: entry.fallback } : {}),
+      ...(entry.paseo_start !== undefined ? { paseoStart: entry.paseo_start } : {}),
     });
   }
   const invalid = new Map(Object.entries(source.invalidAgents));
