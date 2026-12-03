@@ -170,6 +170,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
         detections,
         ...(heading !== undefined ? { heading } : {}),
         enabled: file.entries,
+        preselectFound: false,
         currentDefault: file.currentDefault,
         previousDefault: file.previousDefault,
         platform,

@@ -8,7 +8,7 @@
 
 ### Harness setup
 
-- `acp-tui setup` enables harnesses in your configuration file: it lists the example harnesses with those found on the `PATH` ticked, asks which to enable and which to start by default, shows the changes with their line numbers and asks before writing. `--harness`, `--default` and `--yes` do it without questions, and it never waits without a terminal. It only adds entries and sets the default, keeps everything else in the file as it was, and keeps a timestamped backup beside the file with the command that undoes the change.
+- `acp-tui setup` enables harnesses in your configuration file: it lists the example harnesses, marking those found on the `PATH`, asks which to enable (type a number or name to add one) and which to start by default, shows the changes with their line numbers and asks before writing. `--harness`, `--default` and `--yes` do it without questions, and it never waits without a terminal. It only adds entries and sets the default, keeps everything else in the file as it was, and keeps a timestamped backup beside the file with the command that undoes the change.
 - Plain `acp-tui` with no harness enabled asks the same questions in a terminal, below the command line, then writes your file and starts the harness you chose; with several harnesses and no default it asks only which to start. Elsewhere it prints the message as before, which now names `acp-tui setup` when you have a configuration file; `acp-tui config --check` does too.
 
 ### Installing

@@ -56,11 +56,13 @@ const NO_ENTRIES = `{\n  // My own settings.\n  "mouse": "off"\n}\n`;
 // Setup on Windows is covered in process (test/setup/setup-command.test.ts, write.test.ts, edit.test.ts).
 // Skipped on Windows: #!/bin/sh stubs and mode bits.
 describe.skipIf(WINDOWS)("Setup subcommand under a PTY", () => {
-  test("Interactive setup: Enter at the checklist, Enter at the default question and y write claude and codex with claude the default; config --check is clean and only the expected lines changed", async () => {
+  test("Interactive setup: claude and codex ticked by name at the checklist, Enter at the default question and y write claude and codex with claude the default; config --check is clean and only the expected lines changed", async () => {
     const w = world(NO_ENTRIES, ["claude", "codex-acp"]);
     const s = start([BUN, CLI, "setup"], w.home, w.env);
     await s.waitFor("Enter to accept, q to cancel.", 20000);
-    expect(s.screenText().join("\n")).toMatch(/\[x\] 2 +codex/);
+    expect(s.screenText().join("\n")).toMatch(/\[ \] 2 +codex/);
+    s.sendKeys({ text: "claude codex" }, "Enter");
+    await s.waitFor("[x] 2", 20000);
     s.sendKeys("Enter");
     await s.waitFor("Which should acp-tui start by default? 1 claude, 2 codex [1]:", 5000);
     s.sendKeys("Enter");

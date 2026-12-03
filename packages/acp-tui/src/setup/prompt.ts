@@ -67,6 +67,11 @@ export interface ChecklistOptions {
   /** The harness plain `acp-tui` started before (an implicit default, such as the only entry): the
    *  default question's answer to Enter alone, when it is among the candidates. */
   readonly previousDefault?: string | null;
+  /** Whether the harnesses found on the `PATH` start ticked (default true: at install and on the
+   *  first launch nobody has chosen yet). `acp-tui setup` passes false, so that a number typed there
+   *  always adds a harness instead of unticking one detection pre-ticked; only the file's own
+   *  entries start ticked. */
+  readonly preselectFound?: boolean;
   /** For home-shortened paths; default the user's home. */
   readonly home?: string | null;
   readonly platform?: NodeJS.Platform;
@@ -130,7 +135,8 @@ function isCancel(line: string): boolean {
 }
 
 /**
- * The checklist: the detected harnesses and those already enabled start ticked; each line of
+ * The checklist: the detected harnesses (unless `preselectFound` is false) and those already
+ * enabled start ticked; each line of
  * numbers or names (spaces or commas between them) toggles them and shows the list again; an
  * unknown entry is named and changes nothing; Enter alone accepts. Returns the ticked names in the
  * list's order, or `null` for `q` or the end of input.
@@ -138,7 +144,8 @@ function isCancel(line: string): boolean {
 export async function askChecklist(io: PromptIo, options: ChecklistOptions): Promise<string[] | null> {
   const names = options.detections.map((d) => d.name);
   const fixed = new Set((options.enabled ?? []).filter((n) => names.includes(n)));
-  const ticked = new Set([...fixed, ...options.detections.filter((d) => d.state === "installed").map((d) => d.name)]);
+  const found = options.preselectFound === false ? [] : options.detections.filter((d) => d.state === "installed").map((d) => d.name);
+  const ticked = new Set([...fixed, ...found]);
   io.write(checklistText(options, ticked));
   for (;;) {
     io.write("> ");

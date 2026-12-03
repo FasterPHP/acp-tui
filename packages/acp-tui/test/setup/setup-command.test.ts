@@ -107,9 +107,9 @@ const entries = (text: string): Record<string, unknown> => {
 const defaultOf = (text: string): unknown => (Bun.JSONC.parse(text) as { default_agent_server?: unknown }).default_agent_server;
 
 describe("Setup subcommand", () => {
-  test("Interactive setup: a file without entries, claude and codex-acp found; the checklist accepted, Enter at the default question and y write both with claude the default", async () => {
+  test("Interactive setup: a file without entries, claude and codex-acp found; both ticked by name, Enter at the default question and y write both with claude the default", async () => {
     const h = setupHome(NO_ENTRIES, ["claude", "codex-acp"]);
-    const io = streams(true, ["", "", "y"]);
+    const io = streams(true, ["claude codex", "", "", "y"]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
     expect(Object.keys(entries(h.text()))).toEqual(["claude", "codex"]);
     expect(defaultOf(h.text())).toBe("claude");
@@ -117,7 +117,7 @@ describe("Setup subcommand", () => {
     expect(io.out()).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
     expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
     expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
-    expect(io.asked()).toBe(3);
+    expect(io.asked()).toBe(4);
     expect(io.closed()).toBe(true);
     expect(io.err()).toBe("");
   });
@@ -144,12 +144,23 @@ describe("Setup subcommand", () => {
 
   test("No file: the file is created exactly as install-cli --harness writes it, with no confirmation", async () => {
     const h = setupHome(null, ["claude", "opencode"]);
-    const io = streams(true, ["", "2"]);
+    const io = streams(true, ["claude opencode", "", "2"]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
     expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
     expect(io.out()).not.toContain("Write these changes");
     expect(io.out()).toContain(`created ${SHORT}\n`);
     expect(h.backups()).toEqual([]);
+  });
+
+  test("Found harnesses start unticked: claude and codex-acp found, the file has opencode; only opencode is ticked, and typing claude's number adds it", async () => {
+    const h = setupHome(OPENCODE_ONLY, ["claude", "codex-acp", "opencode"]);
+    const io = streams(true, ["1", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    const first = io.out().split("> ")[0] ?? "";
+    expect(first).toMatch(/\[ \] 1 +claude /);
+    expect(first).toMatch(/\[ \] 2 +codex /);
+    expect(first).toMatch(/\[x\] 3 +opencode /);
+    expect(Object.keys(entries(h.text())).sort()).toEqual(["claude", "opencode"]);
   });
 
   test("Cancelled: q at the checklist writes nothing and exits 1", async () => {
@@ -170,7 +181,7 @@ describe("Setup subcommand", () => {
 
   test("n at the confirmation writes nothing and exits 1", async () => {
     const h = setupHome(NO_ENTRIES, ["claude"]);
-    const io = streams(true, ["", "n"]);
+    const io = streams(true, ["claude", "", "n"]);
     expect(await runSetupCommand([], io, h.context)).toBe(1);
     expect(io.out()).toContain(`Setup will change ${SHORT}:\n  enabled claude: added under agent_servers (line 3)\n  default_agent_server set to claude (line 5)\n`);
     expect(io.out()).toContain("Nothing was written.");

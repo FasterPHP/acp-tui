@@ -1031,7 +1031,7 @@ Run `--check` from the directory you start acp-tui in, since it finds the projec
 
 ### `acp-tui setup`
 
-`acp-tui setup` enables harnesses in your configuration file without opening it. In a terminal it lists every example harness, numbered, with those it finds on the `PATH` ticked and where it found them (it only looks the programs up; it runs nothing). Type numbers or names to tick or untick, Enter to accept, `q` to cancel; Ctrl+C stops it with nothing written. Entries your file already has are shown as enabled and stay so. With more than one harness enabled and no default among them, it asks which acp-tui starts by default, offering the one plain `acp-tui` started before. Then it lists the changes with their line numbers and asks `Write these changes to <path>? [Y/n]`.
+`acp-tui setup` enables harnesses in your configuration file without opening it. In a terminal it lists every example harness, numbered, with where it found those on the `PATH` (it only looks the programs up; it runs nothing). Unlike `install-cli` and the first launch, setup ticks only the entries your file already has, so a number you type always adds that harness. Type numbers or names to tick or untick, Enter to accept, `q` to cancel; Ctrl+C stops it with nothing written. Entries your file already has are shown as enabled and stay so. With more than one harness enabled and no default among them, it asks which acp-tui starts by default, offering the one plain `acp-tui` started before. Then it lists the changes with their line numbers and asks `Write these changes to <path>? [Y/n]`.
 
 ```sh
 acp-tui setup                                   # ask, in a terminal
