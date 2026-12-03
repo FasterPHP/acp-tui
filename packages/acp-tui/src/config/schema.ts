@@ -204,7 +204,7 @@ const AgentServer = z
     fallback: z
       .literal("direct")
       .optional()
-      .describe("Only \"direct\", and only with paseo_provider: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly, and say so. This session is then not in Paseo. Without it acp-tui never runs the harness directly in place of Paseo."),
+      .describe("Only \"direct\", and only with paseo_provider, for a session that starts through Paseo: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly instead, and say so. Without it such a session never runs directly."),
     // Absent means "paseo", so every file written before the setting keeps its behaviour; no zod
     // default, which would make the refine below fire on every entry without paseo_provider.
     paseo_start: listed(z.enum(PASEO_STARTS).optional(), {

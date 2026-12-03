@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Installing
+
+- acp-tui is packaged for npm: `bun add -g acp-tui`, or `npm install -g acp-tui` with Bun on the `PATH` (acp-tui runs on Bun either way). Installing writes no configuration; the first plain `acp-tui` or `acp-tui setup` creates it, and `acp-tui config --print-default` takes the place of `config.dist.jsonc`. Update with `bun update -g acp-tui` or `npm update -g acp-tui`. A checkout with `bun run install-cli` works as before.
+- `acp-tui --version` prints `(package)` after the version for a package install, and the commit for a checkout. For a package install, the messages for no harness enabled and for an unconfigured default name `acp-tui setup` and `acp-tui config --print-default` in place of the checkout's `bun run install-cli` and `config.dist.jsonc`, and `--help` shows the directory form below.
+- From a package, an agent command without an entry is written with the directory first, `acp-tui . -- <command>`, because a `--` directly after the command does not reach acp-tui; a word refused that way says so.
+- `NOTICE` covers the package as well as the checkout, and the package carries `THIRD-PARTY-NOTICES.md` with the licences of the libraries built into it.
+
+### Paseo
+
+- `"paseo_start": "direct"` on an `agent_servers` entry with `paseo_provider` starts the harness's new sessions by its own command, without the bridge, and keeps `Move this session to Paseo` for when you want one in Paseo. Sessions recorded through Paseo still reopen through it, and `-r` and `-c` list them beside the harness's own; sessions that only Paseo knows (started on the phone or in Paseo Desktop) are not listed for such an entry. Absent, or `"paseo"`, keeps today's behaviour. Like `fallback`, it needs `paseo_provider`.
+- The move to Paseo looks for the bridge itself, and when it is not installed refuses with the reason and leaves the session running directly.
+
+### Harness setup
+
+- `bun run install-cli`, the first plain `acp-tui` with no harness enabled, and `acp-tui setup` ask their questions in a keyboard list below the command line, in place of typing numbers or names: the arrow keys (or `k` and `j`) move, Space ticks, Enter accepts, Esc or `q` cancels, and a digit moves to that row. The terminal is always put back as it was, also after Ctrl+C or an error. In a terminal too short for the whole list, a window follows the focus with `↑ n more` and `↓ n more`.
+- The line prompt stays: `--plain` on `install-cli` and `acp-tui setup`, or `ACP_TUI_PROMPT=lines` (the first launch's switch), asks line by line as before, and it is used by itself when `TERM` is `dumb`, the terminal refuses raw input or is too short even for a window of the list.
+- `install-cli`, `acp-tui setup` and the first launch report what they did in short blocks, a heading with its values indented below it and paths shortened with `~` (`install-cli: created your configuration`, then the path, `harnesses` and `default`; setup's `changed`, `wrote your configuration`, `kept a backup of the previous file` with the command that undoes it). Warnings have blocks of their own.
+
 ## 0.7.0
 
 acp-tui finds the harnesses installed on your `PATH` and asks which to enable: when you install it, on the first plain `acp-tui` with none enabled, and whenever you run the new `acp-tui setup`, which adds harnesses to an existing configuration file without rewriting it and keeps a backup. Codex, Antigravity CLI and Cursor CLI are now checked.
