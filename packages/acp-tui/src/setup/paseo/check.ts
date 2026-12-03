@@ -15,7 +15,8 @@
 //   answer in time is reported so and treated as a daemon that does not answer.
 //
 // Every lookup takes its environment and platform from the options, so tests never see the host's
-// Paseo. Nothing here loads OpenTUI or Solid (test/setup/import-graph.test.ts).
+// Paseo. The bridge itself is started as for a session: resolved on the options' `PATH`, it runs with
+// acp-tui's own environment. Nothing here loads OpenTUI or Solid (test/setup/import-graph.test.ts).
 import { existsSync, readdirSync } from "node:fs";
 import { delimiter, join, posix } from "node:path";
 import { parsePaseoAgentMeta, type PaseoDaemonInfo } from "acp-model";
@@ -25,6 +26,7 @@ import { killProcessTree } from "../../agent/kill-tree.ts";
 import { launchAgent, type LaunchedAgent } from "../../agent/launch.ts";
 import { isPathCommand, resolveProgram, type Env, type WhichFunction } from "../../agent/which.ts";
 import { paseoRunOf } from "../../agent/transport.ts";
+import { oneLine } from "../../session/session-index.ts";
 
 /** How long the daemon check may take, from the bridge's start to its end. */
 export const DAEMON_CHECK_MS = 10_000;
@@ -122,16 +124,20 @@ function findProgram(command: string, options: PaseoCheckOptions): string | null
   return resolveProgram(command, { env: options.env ?? process.env, platform, ...(options.home !== undefined ? { home: options.home } : {}), ...(options.which ? { which: options.which } : {}) });
 }
 
-/** The providers of a `_paseo/providers/list` answer; null when it is not one. */
+/** The providers of a `_paseo/providers/list` answer, each text sanitised and held on one line (it
+ *  is the daemon's: drawn in the block and the list, and an ID may be written to the file); null when
+ *  it is not one. */
 function providersOf(answer: unknown): DaemonProvider[] | null {
   const list = (answer as { providers?: unknown } | null)?.providers;
   if (!Array.isArray(list)) return null;
   const out: DaemonProvider[] = [];
   for (const item of list) {
     if (item === null || typeof item !== "object") continue;
-    const { id, label, status } = item as { id?: unknown; label?: unknown; status?: unknown };
-    if (typeof id !== "string" || id === "") continue;
-    out.push({ id, label: typeof label === "string" && label !== "" ? label : id, status: typeof status === "string" ? status : "ready" });
+    const raw = item as { id?: unknown; label?: unknown; status?: unknown };
+    const id = typeof raw.id === "string" ? oneLine(raw.id).trim() : "";
+    if (id === "" || out.some((p) => p.id === id)) continue;
+    const label = typeof raw.label === "string" ? oneLine(raw.label).trim() : "";
+    out.push({ id, label: label !== "" ? label : id, status: typeof raw.status === "string" ? oneLine(raw.status).trim() : "ready" });
   }
   return out;
 }
@@ -145,7 +151,7 @@ const NO_CLIENT = (): AcpClient => ({
 /** The reason in a failure, on one line. */
 function reasonOf(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error);
-  return text.split("\n")[0]!.trim();
+  return oneLine(text.split("\n")[0]!).trim();
 }
 
 /** Ends the bridge as acp-tui ends a harness on exit: its stdin closed, then, if it is still running
@@ -296,9 +302,9 @@ export function checkBlock(check: PaseoCheck, options: BlockOptions = {}): strin
   return [CHECK_HEADING, ...rows.map((r) => `  ${r}`)];
 }
 
-/** What follows the block when the bridge is missing (design D5 step 3, Marcus's condition): that
- *  it must be installed first, how, and to run setup again. */
+/** What follows the block when the bridge is missing (design D5 step 3): that it must be installed
+ *  first, so the exit reads as a prerequisite, how, and to run setup again. */
 export function bridgeMissingLines(check: Pick<PaseoCheck, "bridgeCommand">): string[] {
   const name = check.bridgeCommand === DEFAULT_PASEO_BRIDGE.command[0] ? "paseo-acp-bridge" : `${check.bridgeCommand} (paseo.command)`;
-  return [`${name} is not installed; install it as below before setup can continue:`, ...BRIDGE_INSTALL_LINES.map((l) => `  ${l}`), "then run acp-tui setup paseo again"];
+  return [`${name} is not installed; install it as below before setup can continue`, ...BRIDGE_INSTALL_LINES.map((l) => `  ${l}`), "then run acp-tui setup paseo again"];
 }

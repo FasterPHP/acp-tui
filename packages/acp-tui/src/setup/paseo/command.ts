@@ -199,7 +199,9 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   }
   const present = everythingPresent(check);
   if (parsed.check) return present ? 0 : 1;
-  if (!terminal && parsed.harness.size === 0) {
+  // `--harness` or `--default` answer the questions instead of asking them.
+  const named = parsed.harness.size > 0 || parsed.defaultName !== null;
+  if (!terminal && !named) {
     out(["", "acp-tui setup paseo asks how each harness runs only on a terminal; in a script name them, for example:", `  acp-tui setup paseo --harness ${file.entries[0]}=paseo`, "Nothing was written."]);
     return present ? 0 : 1;
   }
@@ -220,7 +222,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   const suggested = file.currentDefault ?? file.previousDefault;
   const prompter = setupPrompter(io, parsed.plain, env);
   try {
-    if (parsed.harness.size > 0) {
+    if (named) {
       const without = [...parsed.harness.keys()].filter((n) => !start.has(n));
       if (without.length > 0) {
         fail([`${without.join(", ")} ${without.length === 1 ? "has" : "have"} no Paseo provider; set paseo_provider in ${without.length === 1 ? "its entry" : "their entries"} by hand. Nothing was written.`]);

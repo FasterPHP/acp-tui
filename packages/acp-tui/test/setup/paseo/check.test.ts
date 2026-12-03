@@ -55,6 +55,16 @@ describe.skipIf(WINDOWS)("Paseo checks", () => {
     expect(checkBlock(check)).toContain("  providers claude, opencode (unavailable)");
   });
 
+  test("the daemon's provider names are sanitised before they are shown: an escape sequence in a label or ID reaches neither the block nor the result", async () => {
+    const w = paseoWorld();
+    w.bridge(["--paseo-providers", "claude:Cla\u001b[31mude,co\u001b]0;x\u0007dex"]);
+    const check = await checkPaseo({ env: w.env, platform: "linux" });
+    if (check.daemon.state !== "connected") throw new Error(check.daemon.state);
+    const text = JSON.stringify(check.daemon.providers) + checkBlock(check).join("\n");
+    expect(text).not.toContain("\u001b");
+    expect(text).not.toContain("\u0007");
+  });
+
   test("Daemon down: Paseo is not running with the bridge's start command; the providers are not asked", async () => {
     const w = paseoWorld();
     w.bridge(["--paseo-daemon", "down", "--paseo-start-command", "paseo daemon start --home /tmp/x"]);
@@ -96,7 +106,7 @@ describe.skipIf(WINDOWS)("Paseo checks", () => {
     expect(check.daemon.state).toBe("not-checked");
     expect(checkBlock(check)).toContain("  bridge    paseo-acp-bridge not found on the PATH");
     expect(bridgeMissingLines(check)).toEqual([
-      "paseo-acp-bridge is not installed; install it as below before setup can continue:",
+      "paseo-acp-bridge is not installed; install it as below before setup can continue",
       "  bun add -g paseo-acp-bridge",
       "  npm install -g paseo-acp-bridge",
       "then run acp-tui setup paseo again",

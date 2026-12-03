@@ -103,7 +103,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const out = io.out();
     expect(out).toContain("  bridge    paseo-acp-bridge not found on the PATH\n");
     expect(out).toContain(
-      "\npaseo-acp-bridge is not installed; install it as below before setup can continue:\n  bun add -g paseo-acp-bridge\n  npm install -g paseo-acp-bridge\nthen run acp-tui setup paseo again\n",
+      "\npaseo-acp-bridge is not installed; install it as below before setup can continue\n  bun add -g paseo-acp-bridge\n  npm install -g paseo-acp-bridge\nthen run acp-tui setup paseo again\n",
     );
     expect(out.indexOf("not found on the PATH")).toBeLessThan(out.indexOf("is not installed; install it"));
     expect(io.asked()).toBe(0);
@@ -232,6 +232,29 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--harness=codex=direct", "--yes"], io, context(w))).toBe(0);
     expect(io.out()).toContain("sessions left in Paseo\n  codex has 1 session recorded through Paseo; acp-tui cannot reopen it without paseo_provider, Paseo's apps still can\n");
+  });
+
+  test("--default alone answers the questions too: on a terminal nothing is asked about the rows, the default is set and the rows stay", async () => {
+    const w = world(TWO);
+    const io = streams(true, ["y"]);
+    expect(await runSetupCommand(["paseo", "--default", "codex"], io, context(w))).toBe(0);
+    expect(io.out()).not.toContain("How should each harness");
+    expect(io.out()).toContain("Setup will change ~/config/acp-tui/config.jsonc:\n  default_agent_server set to codex (line 6)\n");
+    const text = readFileSync(w.file, "utf8");
+    expect(Bun.JSONC.parse(text)).toMatchObject({ default_agent_server: "codex" });
+    expect(text.replace(`"default_agent_server": "codex"`, `"default_agent_server": "claude"`)).toBe(TWO);
+  });
+
+  test("Bridge hangs: with the bound given in the context, the block says the bridge did not answer and the questions use the built-in provider names (agy offers antigravity)", async () => {
+    const w = paseoWorld("acp-tui-setup-paseo-");
+    w.writeConfig(`{\n  "agent_servers": {\n    "agy": { "command": "agy", "args": ["acp"] },\n  },\n}\n`);
+    w.stub("paseo");
+    w.bridge([], { hang: true });
+    const io = streams(true, ["q"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { paseo: { timeoutMs: 1000 } }))).toBe(1);
+    expect(io.out()).toContain("  daemon    not checked: the bridge did not answer in 1 s\n");
+    expect(io.out()).toMatch(/1 agy +\[direct only\] +provider antigravity\n/);
+    expect(w.bridgeAlive()).toBe(false);
   });
 
   test("a harness without a Paseo provider named with --harness exits 2", async () => {
