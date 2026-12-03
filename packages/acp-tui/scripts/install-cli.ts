@@ -553,8 +553,8 @@ export async function main(
   }
   const file = short(outcome.file);
   if (outcome.created) {
-    // The names in alphabetical order, whatever order they were given or ticked in.
-    const harnesses = choice ? [`harnesses  ${[...choice.enabled].sort().join(", ")}`, `default    ${choice.defaultName}`] : [];
+    // The names in the file's order, whatever order they were given or ticked in.
+    const harnesses = choice ? [`harnesses  ${choice.enabled.join(", ")}`, `default    ${choice.defaultName}`] : [];
     blocks.out("install-cli: created your configuration", [file, ...harnesses]);
     if (!choice) blocks.text((await import("../src/agent/examples.ts")).noHarnessNote());
   } else blocks.out("install-cli: kept your existing configuration", [file]);

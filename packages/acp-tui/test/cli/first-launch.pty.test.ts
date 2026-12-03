@@ -59,7 +59,7 @@ const KEYS = { ACP_TUI_PROMPT: undefined };
 // The prompt on Windows is covered in process (test/cli/first-launch.test.ts).
 // Skipped on Windows: #!/bin/sh stubs and main-screen snapshots of a stream ConPTY rewrites.
 describe.skipIf(WINDOWS)("First-launch harness prompt (tui-harness-setup)", () => {
-  test("First run with Claude Code installed: Down, Space and Enter tick codex beside claude, Enter picks claude; the session opens, the first key reaches the prompt box, and the list and report stay in the scrollback", async () => {
+  test("Into the session after the first-launch prompt: with Claude Code installed, Down, Space and Enter tick codex beside claude, Enter picks claude; the session opens, the first key reaches the prompt box, and the list and report stay in the scrollback", async () => {
     const w = world();
     session = startPty([BUN, CLI], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ...KEYS }, prefill: `${PREFILL}\r\n` });
     const s = session;
