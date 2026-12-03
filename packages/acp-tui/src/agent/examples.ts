@@ -7,6 +7,7 @@
 import { shortenHome } from "../layout/segments.ts";
 import { userHome, type Platform } from "../platform/paths.ts";
 import { AUGGIE_INSTALL_HINT, CLAUDE_EXAMPLE_COMMAND, CLAUDE_STARTUP_TIMEOUT_SECONDS, AGY_INSTALL_HINT, OPENCODE_INSTALL_HINT } from "./command.ts";
+import { adHocCommand, installKind, type InstallKind } from "../install-kind.ts";
 
 /** An example's `agent_servers` entry, as the default file writes it (the setting names in camel case). */
 export interface AgentExampleEntry {
@@ -194,8 +195,8 @@ export const DEFAULT_ENTRIES_HINT = "(see config.dist.jsonc or acp-tui config --
 
 /** The refusal for an example's name: the entry to uncomment, and for an example of a command and
  *  arguments alone the `--` command that runs it. */
-export function exampleRefusal(example: ExampleHarness, configPath: string): string {
-  const alternative = example.commandLine !== null ? `, or run acp-tui -- ${example.commandLine}` : "";
+export function exampleRefusal(example: ExampleHarness, configPath: string, kind: InstallKind = installKind()): string {
+  const alternative = example.commandLine !== null ? `, or run ${adHocCommand(example.commandLine, kind)}` : "";
   return `harness '${example.name}' is not configured; uncomment its entry in ${withTilde(configPath)}${alternative}`;
 }
 
@@ -248,11 +249,14 @@ function harnessLines(more: "in the file too" | "in the file"): string[] {
  * a terminal the first-launch prompt asks instead (src/setup/first-launch.ts); this is what is
  * printed where it does not.
  */
-export function noHarnessEnabled(configPath: string, fileExists: boolean): string {
+export function noHarnessEnabled(configPath: string, fileExists: boolean, kind: InstallKind = installKind()): string {
+  // A package install has no checkout to run install-cli in: `acp-tui setup` creates the file.
   const how = fileExists
     ? ["To enable one, run:", "  acp-tui setup", "or uncomment its entry under agent_servers in:", `  ${withTilde(configPath)}`]
-    : ["To enable one, run this in the acp-tui checkout:", "  bun run install-cli --harness <name>"];
-  return ["no harness is enabled yet.", "", ...how, "", ...harnessLines("in the file too"), "", "To run an ACP agent that has no entry, put the command that", "starts it in ACP mode after --, for example:", "  acp-tui -- my-agent --acp"].join("\n");
+    : kind === "package"
+      ? ["To enable one, run:", "  acp-tui setup"]
+      : ["To enable one, run this in the acp-tui checkout:", "  bun run install-cli --harness <name>"];
+  return ["no harness is enabled yet.", "", ...how, "", ...harnessLines("in the file too"), "", "To run an ACP agent that has no entry, put the command that", "starts it in ACP mode after --, for example:", `  ${adHocCommand("my-agent --acp", kind)}`].join("\n");
 }
 
 /** What the install prints after creating a configuration with no harness enabled (no

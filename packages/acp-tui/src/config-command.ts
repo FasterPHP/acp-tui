@@ -32,6 +32,7 @@ import { readConfiguration, type ConfigurationRead } from "./config/read.ts";
 import { type Env, userConfigFile } from "./config/sources.ts";
 import { keyCheckProblems } from "./keys/from-config.ts";
 import { LEGACY_DEFAULT_HARNESS } from "./agent/command.ts";
+import { installKind, type InstallKind } from "./install-kind.ts";
 import { checkTheme } from "./theme/configured.ts";
 
 export interface ConfigCommandIo {
@@ -94,7 +95,7 @@ export function checkProblems(read: ConfigurationRead): ConfigProblem[] {
  * name fails. Nothing when the loader has already reported a problem with `agent_servers` or the
  * file, which explains the state better.
  */
-export function harnessStateProblems(read: ConfigurationRead): ConfigProblem[] {
+export function harnessStateProblems(read: ConfigurationRead, kind: InstallKind = installKind()): ConfigProblem[] {
   const { config, files } = read;
   if (config.default_agent_server !== undefined) return [];
   if (read.problems.some((p) => p.file === files.user && (p.path === "" || p.path === "agent_servers" || p.path.startsWith("agent_servers.")))) return [];
@@ -107,7 +108,9 @@ export function harnessStateProblems(read: ConfigurationRead): ConfigProblem[] {
         severity: "notice",
         message: read.present.user
           ? "has no entry, so no harness is enabled and acp-tui starts only with -- and a command: uncomment the entry of the harness you use under agent_servers, or run acp-tui setup"
-          : "has no entry, since there is no configuration file, so no harness is enabled and acp-tui starts only with -- and a command: run bun run install-cli --harness <name> in the acp-tui checkout to create one",
+          : kind === "package"
+            ? "has no entry, since there is no configuration file, so no harness is enabled and acp-tui starts only with a command after . --: run acp-tui setup to create one"
+            : "has no entry, since there is no configuration file, so no harness is enabled and acp-tui starts only with -- and a command: run bun run install-cli --harness <name> in the acp-tui checkout to create one",
       },
     ];
   }

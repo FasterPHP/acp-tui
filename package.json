@@ -21,6 +21,7 @@
     "bench:find": "bun packages/acp-tui/bench/find.ts",
     "test:windows": "bun scripts/test-windows.ts",
     "install-cli": "bun packages/acp-tui/scripts/install-cli.ts",
+    "pack": "bun scripts/pack.ts",
     "typecheck": "tsc --noEmit -p packages/acp-model/tsconfig.json && tsc --noEmit -p packages/acp-tui/tsconfig.json && tsc --noEmit -p packages/fake-agent/tsconfig.json",
     "update": "bun scripts/update.ts"
   },
