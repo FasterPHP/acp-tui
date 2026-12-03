@@ -51,6 +51,12 @@ describe("Harness checklist", () => {
     expect(text).toContain("Claude Code");
     expect(text).toContain("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
     expect(text).not.toContain("No harness was found on the PATH.");
+    expect(text).not.toContain("stay enabled");
+  });
+
+  test("with entries already in the file, the hint says they stay enabled", () => {
+    const text = checklistText(options(detected({ claude: `${HOME}/.local/bin/claude`, opencode: `${HOME}/.local/bin/opencode` }), { enabled: ["opencode"] }), new Set(["opencode"]));
+    expect(text).toContain("Harnesses already enabled in your file stay enabled; setup only adds.\nType numbers or names to tick or untick");
   });
 
   test("the rows are numbered 1 to 10 with their names, labels and status in aligned columns", () => {

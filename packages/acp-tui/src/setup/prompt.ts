@@ -125,6 +125,8 @@ export function checklistText(options: ChecklistOptions, ticked: ReadonlySet<str
   // Said only when every row is "not found": beside a harness found without its adapter it would
   // contradict that row.
   if (detections.every((d) => d.state === "not-found")) lines.push("No harness was found on the PATH.", "");
+  // Setup only adds: an entry the file already has cannot be unticked, so the hint says so.
+  if (detections.some((d) => fixed.has(d.name))) lines.push("Harnesses already enabled in your file stay enabled; setup only adds.");
   lines.push("Type numbers or names to tick or untick, Enter to accept, q to cancel.");
   return `${lines.join("\n")}\n`;
 }
