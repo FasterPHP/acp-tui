@@ -255,12 +255,10 @@ export function noHarnessEnabled(configPath: string, fileExists: boolean): strin
   return ["no harness is enabled yet.", "", ...how, "", ...harnessLines("in the file too"), "", "To run an ACP agent that has no entry, put the command that", "starts it in ACP mode after --, for example:", "  acp-tui -- my-agent --acp"].join("\n");
 }
 
-/** What the install prints after creating a configuration with no harness enabled (no
- *  `--harness`), in place of its usual "created" line. */
-export function installedWithNoHarness(file: string): string {
+/** What the install prints after its block for a configuration created with no harness enabled
+ *  (no `--harness`, nothing ticked). */
+export function noHarnessNote(): string {
   return [
-    `install-cli: created ${file}`,
-    "",
     "No harness is enabled yet. To enable one, either:",
     "  - run: acp-tui setup, or",
     "  - uncomment its entry under agent_servers in that file, or",

@@ -2,8 +2,10 @@
 // subcommand", "Setup from the command line", "Setup never waits without a terminal" and "Setup
 // reports its changes"). Plain lines on the main screen: no renderer, no agent.
 //
-// - On a terminal (stdin and stdout) without `--harness`: the checklist and the default question,
-//   then, for an existing file, the change list and `Write these changes to <path>? [Y/n]`.
+// - On a terminal (stdin and stdout) without `--harness`: the checklist and the default question
+//   (a keyboard list, or line by line with `--plain`, `ACP_TUI_PROMPT=lines`, `TERM=dumb` or a
+//   terminal that refuses raw input; setup-paseo-and-npm D1 and D3), then, for an existing file,
+//   the change list and `Write these changes to <path>? [Y/n]`.
 // - `--harness <names>` (repeatable, commas allowed) and `--default <name>` instead of the
 //   questions; `--default` may name an entry the file already has. Without `--default`, what plain
 //   `acp-tui` started before stays the default and is written explicitly; with nothing before, the
@@ -15,14 +17,19 @@
 import { harnessChoice, splitHarnessNames, type HarnessChoice } from "../config/harness-choice.ts";
 import { addedHarnesses, changeLines, commitChoice, planChoice, readSetupFile, shortPath, type ApplyOptions, type SetupFile } from "./apply.ts";
 import { detectHarnesses, installedHarnesses, type DetectOptions, type HarnessDetection } from "./detect.ts";
-import { askHarnessChoice, checklistText, lineIo, type PromptIo } from "./prompt.ts";
+import type { KeyTerminal } from "./keys/terminal.ts";
+import { checklistText, lineIo, openPrompter, type PromptIo } from "./prompt.ts";
 
 export interface SetupIo {
   readonly stdout: { readonly isTTY?: boolean | undefined; write(text: string): unknown };
   readonly stderr: { write(text: string): unknown };
   readonly stdin?: { readonly isTTY?: boolean | undefined };
-  /** Opens the line reader the questions use; default `lineIo()` on the process's streams. */
+  /** Opens the line reader the line questions use; default `lineIo()` on the process's streams.
+   *  Given alone (no `keys`), every question is asked line by line. */
   readonly prompt?: () => PromptIo & { close?(): void };
+  /** Opens raw input for the keyboard list; default the process's own terminal. `null` from it
+   *  means the terminal refused, and the line prompt is used. */
+  readonly keys?: () => KeyTerminal | null;
 }
 
 export interface SetupContext extends ApplyOptions {
@@ -30,13 +37,14 @@ export interface SetupContext extends ApplyOptions {
   readonly detect?: DetectOptions;
 }
 
-export const SETUP_HELP = `Usage: acp-tui setup [--harness <name>[,<name>...]] [--default <name>] [--yes]
+export const SETUP_HELP = `Usage: acp-tui setup [--harness <name>[,<name>...]] [--default <name>] [--yes] [--plain]
 
 Enables harnesses in your configuration file. Without --harness it lists
-the harnesses (those found on the PATH ticked), asks which to enable and,
-with more than one, which acp-tui starts by default. It only adds entries
-and sets the default; it never removes or changes an entry. Before it
-changes an existing file it shows the changes, asks, and keeps a backup.
+the harnesses (those your file enables ticked), asks which to enable and,
+with more than one, which acp-tui starts by default: arrows move, Space
+ticks, Enter accepts and Esc cancels. It only adds entries and sets the
+default; it never removes or changes an entry. Before it changes an
+existing file it shows the changes, asks, and keeps a backup.
 
   --harness <names>  Enable these example harnesses without asking
                      (repeatable; commas between names).
@@ -44,6 +52,9 @@ changes an existing file it shows the changes, asks, and keeps a backup.
                      an entry the file has). Without it, the harness
                      acp-tui started before stays the default.
   --yes, -y          Do not ask before writing.
+  --plain            Ask line by line (type numbers or names) instead of
+                     with the arrow keys; ACP_TUI_PROMPT=lines does the
+                     same.
 `;
 
 interface SetupArgs {
@@ -51,6 +62,7 @@ interface SetupArgs {
   readonly defaultName: string | null;
   readonly yes: boolean;
   readonly help: boolean;
+  readonly plain: boolean;
 }
 
 class SetupArgumentError extends Error {}
@@ -60,10 +72,12 @@ function parseSetupArgs(args: readonly string[]): SetupArgs {
   let defaultName: string | null = null;
   let yes = false;
   let help = false;
+  let plain = false;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
     if (arg === "--help" || arg === "-h") help = true;
     else if (arg === "--yes" || arg === "-y") yes = true;
+    else if (arg === "--plain") plain = true;
     else {
       const eq = arg.indexOf("=");
       const name = eq > 0 ? arg.slice(0, eq) : arg;
@@ -79,7 +93,7 @@ function parseSetupArgs(args: readonly string[]): SetupArgs {
     }
   }
   if (defaultName !== null && harness.length === 0) throw new SetupArgumentError("--default needs --harness (on a terminal, setup without arguments asks for both)");
-  return { harness, defaultName, yes, help };
+  return { harness, defaultName, yes, help, plain };
 }
 
 const isTerminal = (io: SetupIo): boolean => io.stdin?.isTTY === true && io.stdout.isTTY === true;
@@ -147,8 +161,9 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
   const terminal = isTerminal(io);
 
   let choice: HarnessChoice;
-  const opened: { prompt: (PromptIo & { close?(): void }) | null } = { prompt: null };
-  const openPrompt = (): PromptIo => (opened.prompt ??= (io.prompt ?? (() => lineIo()))());
+  // An injected line reader without `keys` (the tests' scripted user) means the line prompt.
+  const keys = io.keys ?? (io.prompt !== undefined ? () => null : undefined);
+  const prompter = openPrompter({ plain: parsed.plain, env: context.env ?? process.env, ...(keys !== undefined ? { keys } : {}), lines: io.prompt ?? (() => lineIo()) });
   try {
     if (parsed.harness.length > 0) {
       try {
@@ -166,7 +181,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
         return 1;
       }
       const heading = file.entries.length === 0 ? undefined : `${path} enables ${file.entries.join(", ")}. Choose the harnesses acp-tui may start:`;
-      const outcome = await askHarnessChoice(openPrompt(), {
+      const outcome = await prompter.harnessChoice({
         detections,
         ...(heading !== undefined ? { heading } : {}),
         enabled: file.entries,
@@ -194,7 +209,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
     }
     if (planned.kind === "edit" && terminal && !parsed.yes) {
       out(["", `Setup will change ${path}:`, ...changeLines(planned.plan.changes).map((l) => `  ${l}`)]);
-      if (!(await confirm(openPrompt(), path))) {
+      if (!(await confirm(prompter.lines(), path))) {
         out(["Nothing was written."]);
         return 1;
       }
@@ -211,6 +226,6 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
     out(committed.lines);
     return 0;
   } finally {
-    opened.prompt?.close?.();
+    prompter.close();
   }
 }

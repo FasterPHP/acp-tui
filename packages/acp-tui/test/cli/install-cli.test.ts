@@ -44,6 +44,8 @@ import { WINDOWS } from "../windows.ts";
 import { withoutHarnessNotice } from "../config/harness-notice.ts";
 import { selectableHarnesses } from "../../src/config/harness-choice.ts";
 import { mergeEnvironment } from "../../src/agent/which.ts";
+import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
+import { KEY, screen } from "../setup/keys/screen.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const SCRIPT = join(ROOT, "packages/acp-tui/scripts/install-cli.ts");
@@ -104,6 +106,9 @@ function install(
   return run(["bun", opts.script ?? SCRIPT, ...args], { cwd: opts.cwd, env: { HOME: home, PATH: path, ...opts.env } });
 }
 
+/** `path` home-shortened against `home`, as the install's blocks print it. */
+const tilde = (path: string, home: string): string => (path.startsWith(home) ? `~${path.slice(home.length)}` : path);
+
 /** The configuration file acp-tui reads under a HOME with no XDG_CONFIG_HOME. */
 const configIn = (home: string): string => join(home, ".config/acp-tui/config.jsonc");
 
@@ -114,7 +119,7 @@ describe("install-cli", () => {
     const bin = join(home, "bin");
     const result = await run(["bun", "run", "install-cli", "--dir", bin], { cwd: ROOT, env: { HOME: home } });
     expect(result.code).toBe(0);
-    expect(result.stdout).toContain(`installed ${join(bin, "acp-tui")}`);
+    expect(result.stdout).toContain(`install-cli: installed the acp-tui command\n  ${tilde(join(bin, "acp-tui"), home)}\n  runs `);
 
     const stub = join(bin, "acp-tui");
     expect(lstatSync(stub).isFile()).toBe(true);
@@ -314,7 +319,7 @@ describe("install-cli", () => {
     expect(readFileSync(file, "utf8")).toBe(commentedDefault());
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(statSync(join(home, ".config/acp-tui")).mode & 0o777).toBe(0o700);
-    expect(result.stdout).toContain(`created ${file}`);
+    expect(result.stdout).toContain(`install-cli: created your configuration\n  ${tilde(file, home)}\n`);
 
     // What it wrote is what `acp-tui config --print-default` prints, and it checks clean.
     const printed = await run([join(bin, "acp-tui"), "config", "--print-default"], { env: { HOME: home } });
@@ -330,7 +335,7 @@ describe("install-cli", () => {
     const absolute = await install(["--dir", join(home, "bin")], home, { env: { XDG_CONFIG_HOME: xdg } });
     expect(absolute.code).toBe(0);
     expect(readFileSync(join(xdg, "acp-tui/config.jsonc"), "utf8")).toBe(commentedDefault());
-    expect(absolute.stdout).toContain(`created ${join(xdg, "acp-tui/config.jsonc")}`);
+    expect(absolute.stdout).toContain(`install-cli: created your configuration\n  ${join(xdg, "acp-tui/config.jsonc")}\n`);
     expect(existsSync(join(home, ".config"))).toBe(false);
 
     const relative = await install(["--dir", join(home, "bin")], home, { env: { XDG_CONFIG_HOME: "relative/config" } });
@@ -349,7 +354,7 @@ describe("install-cli", () => {
     for (const args of [["--dir", bin], ["--dir", bin, "--force"]]) {
       const result = await install(args, home);
       expect(result.code).toBe(0);
-      expect(result.stdout).toContain(`kept the existing configuration ${file}`);
+      expect(result.stdout).toContain(`install-cli: kept your existing configuration\n  ${tilde(file, home)}\n`);
       expect(readFileSync(file, "utf8")).toBe('{ "mouse": "off" }\n');
     }
 
@@ -360,7 +365,7 @@ describe("install-cli", () => {
     symlinkSync(destination, configIn(other));
     const linked = await install(["--dir", join(other, "bin")], other);
     expect(linked.code).toBe(0);
-    expect(linked.stdout).toContain("kept the existing configuration");
+    expect(linked.stdout).toContain("kept your existing configuration");
     expect(existsSync(destination)).toBe(false);
   }, 30000);
 
@@ -405,7 +410,7 @@ describe("install-cli", () => {
         commentedDefault(),
     );
     expect(statSync(dist).mode & 0o777).toBe(0o600);
-    expect(result.stdout).toContain(`install-cli: wrote ${dist}, the default configuration of this version, for comparison with your configuration\n`);
+    expect(result.stdout).toContain(`\ninstall-cli: wrote the default configuration of this version, for comparison\n  ${tilde(dist, home)}\n`);
   }, 30000);
 
   // Skipped on Windows: it installs or runs the POSIX sh stub, or checks real mode bits; the Windows .cmd stub is tested below with the platform injected.
@@ -453,7 +458,7 @@ describe("install-cli", () => {
     writeFileSync(join(dist, "keep"), "mine\n");
     const result = await install(["--dir", bin], home);
     expect(result.code).toBe(0);
-    expect(result.stderr).toContain(`install-cli: warning: could not write ${dist}: `);
+    expect(result.stderr).toContain(`install-cli: warning: could not write ${tilde(dist, home)}\n  `);
     expect(result.stdout).not.toContain("wrote");
     expect(lstatSync(dist).isDirectory()).toBe(true);
     expect(readFileSync(join(dist, "keep"), "utf8")).toBe("mine\n");
@@ -587,8 +592,8 @@ describe("install-cli on Windows (platform injected)", () => {
     const text = readFileSync(target, "utf8");
     expect(text).toBe(renderCmdStub(ROOT, process.execPath));
     expect(classify(text)).toBe("stub");
-    expect(out.join("")).toContain(`installed ${target}`);
-    expect(out.join("")).toContain("created");
+    expect(out.join("")).toContain(`installed the acp-tui command\n  ${tilde(target, home)}\n  runs ${join(ROOT, "packages/acp-tui/src/cli.ts")}\n  with ${process.execPath}\n`);
+    expect(out.join("")).toContain("created your configuration");
     expect(err.join("")).toBe("");
     expect(readFileSync(join(home, "config/acp-tui/config.jsonc"), "utf8")).toBe(commentedDefault());
     // Nothing is left beside it.
@@ -675,7 +680,7 @@ describe("install-cli on Windows (platform injected)", () => {
     expect(await installMain(["--dir", bin], first.io, env, "win32")).toBe(0);
     const dist = join(home, "config/acp-tui", DIST_FILE_NAME);
     expect(readFileSync(dist, "utf8").endsWith(commentedDefault())).toBe(true);
-    expect(first.out.join("")).toContain(`install-cli: wrote ${dist}, the default configuration of this version`);
+    expect(first.out.join("")).toContain(`install-cli: wrote the default configuration of this version, for comparison\n  ${tilde(dist, home)}\n`);
     const removed = collect();
     expect(await installMain(["--uninstall", "--dir", bin], removed.io, winEnv(home), "win32")).toBe(0);
     expect(existsSync(dist)).toBe(false);
@@ -705,7 +710,7 @@ describe("install-cli --harness", () => {
     const file = configIn(home);
     expect(readFileSync(file, "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "codex")));
     expect(statSync(file).mode & 0o777).toBe(0o600);
-    expect(result.stdout).toContain(`created ${file}, with the claude and codex harnesses (codex the default) and every setting at its default`);
+    expect(result.stdout).toContain(`install-cli: created your configuration\n  ${tilde(file, home)}\n  harnesses  claude, codex\n  default    codex\n`);
     expect(readFileSync(join(dirname(file), DIST_FILE_NAME), "utf8")).toBe(distContent(JSON.parse(readFileSync(join(ROOT, "packages/acp-tui/package.json"), "utf8")).version, commentedDefault()));
     const checked = await run([join(bin, "acp-tui"), "config", "--check"], { cwd: home, env: { HOME: home } });
     expect(checked.code).toBe(0);
@@ -717,7 +722,7 @@ describe("install-cli --harness", () => {
     const { io, out, err } = collect();
     expect(await installMain(["--dir", bin, "--harness=claude"], io, envOf(home, bin))).toBe(0);
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude"])));
-    expect(out.join("")).toContain("with the claude harness and every setting at its default");
+    expect(out.join("")).toContain("  harnesses  claude\n  default    claude\n");
     expect(err.join("")).toBe("");
   });
 
@@ -742,13 +747,13 @@ describe("install-cli --harness", () => {
     expect(readFileSync(file, "utf8")).toBe(commentedDefault());
     const said = out.join("");
     expect(said).toContain(
-      `install-cli: created ${file}\n\nNo harness is enabled yet. To enable one, either:\n  - run: acp-tui setup, or\n  - uncomment its entry under agent_servers in that file, or\n  - delete the file and run: bun run install-cli --harness <name>\n\nHarnesses: claude, codex, opencode, auggie (more examples in the file)\n`,
+      `install-cli: created your configuration\n  ${tilde(file, home)}\n\nNo harness is enabled yet. To enable one, either:\n  - run: acp-tui setup, or\n  - uncomment its entry under agent_servers in that file, or\n  - delete the file and run: bun run install-cli --harness <name>\n\nHarnesses: claude, codex, opencode, auggie (more examples in the file)\n`,
     );
     expect(err.join("")).toBe("");
     // A second install keeps the file and says nothing more about harnesses: the file is the user's now.
     const again = collect();
     expect(await installMain(["--dir", bin], again.io, envOf(home, bin))).toBe(0);
-    expect(again.out.join("")).toContain(`kept the existing configuration ${file}`);
+    expect(again.out.join("")).toContain(`kept your existing configuration\n  ${tilde(file, home)}\n`);
     expect(again.out.join("")).not.toContain("note:");
   });
 
@@ -802,10 +807,10 @@ describe("install-cli --harness", () => {
     expect(await installMain(["--dir", bin, "--harness", "claude,codex"], io, envOf(home, bin))).toBe(0);
     expect(readFileSync(configFile(home), "utf8")).toBe("{}\n");
     expect(classify(readFileSync(stubIn(bin), "utf8"))).toBe("stub");
-    expect(out.join("")).toContain(`kept the existing configuration ${configFile(home)}`);
+    expect(out.join("")).toContain(`kept your existing configuration\n  ${tilde(configFile(home), home)}\n`);
     const warning = err.join("");
-    expect(warning).toContain("--harness was not applied, because a configuration already exists and is never replaced");
-    expect(warning).toContain(`To use claude and codex, add their entries under agent_servers in ${configFile(home)}`);
+    expect(warning).toContain("install-cli: warning: --harness was not applied, because a configuration already exists and is never replaced\n  Run `acp-tui setup");
+    expect(warning).toContain(`to use claude and codex, add their entries under agent_servers in ${tilde(configFile(home), home)}`);
     expect(warning).toContain(`(the lines are in ${DIST_FILE_NAME} beside it`);
     expect(warning).toContain('set "default_agent_server": "claude"');
   });
@@ -817,13 +822,43 @@ describe("install-cli --harness", () => {
     expect(await installMain(["--dir", bin, "--harness", "claude"], io, { USERPROFILE: home, XDG_CONFIG_HOME: join(home, "config"), Path: bin }, "win32")).toBe(0);
     expect(classify(readFileSync(join(bin, "acp-tui.cmd"), "utf8"))).toBe("stub");
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude"])));
-    expect(out.join("")).toContain("with the claude harness");
+    expect(out.join("")).toContain("  harnesses  claude\n  default    claude\n");
+  });
+
+  test("Confirmation with several harnesses: blocks for the command, the configuration (path, harnesses, default) and config.dist.jsonc, blank lines between, one path a line", async () => {
+    const home = scratch();
+    const bin = join(home, "bin");
+    const { io, out, err } = collect();
+    expect(await installMain(["--dir", bin, "--harness", "auggie,claude,opencode", "--default", "claude"], io, envOf(home, bin))).toBe(0);
+    expect(err.join("")).toBe("");
+    const text = out.join("");
+    const short = (path: string) => tilde(path, home);
+    const runs = `runs ${WINDOWS ? join(ROOT, "packages/acp-tui/src/cli.ts") : join(ROOT, "packages/acp-tui/bin/acp-tui")}`;
+    expect(text).toBe(
+      [
+        "install-cli: installed the acp-tui command",
+        `  ${short(stubIn(bin))}`,
+        `  ${runs}`,
+        ...(WINDOWS ? [`  with ${process.execPath}`] : []),
+        "",
+        "install-cli: created your configuration",
+        `  ${short(configFile(home))}`,
+        "  harnesses  auggie, claude, opencode",
+        "  default    claude",
+        "",
+        "install-cli: wrote the default configuration of this version, for comparison",
+        `  ${short(join(home, "config/acp-tui", DIST_FILE_NAME))}`,
+        "",
+      ].join("\n"),
+    );
+    // No line holds more than one path.
+    for (const line of text.split("\n")) expect((line.match(/[~/\\][^\s]*[/\\]/g) ?? []).length).toBeLessThanOrEqual(1);
   });
 
   test("--help describes --harness and --default", async () => {
     const { io, out } = collect();
     expect(await installMain(["--help"], io, {})).toBe(0);
-    expect(out.join("")).toContain("[--harness <name>[,<name>...] [--default <name>]]");
+    expect(out.join("")).toContain("[--harness <name>[,<name>...] [--default <name>]] [--plain]");
     expect(out.join("")).toContain("--harness claude,codex puts those harnesses in effect");
   });
 });
@@ -876,7 +911,7 @@ describe("install-cli asks (harness-setup)", () => {
     expect(await installMain(["--dir", bin], io, envOf(home, found))).toBe(0);
     expect(classify(readFileSync(join(bin, WINDOWS ? "acp-tui.cmd" : "acp-tui"), "utf8"))).toBe("stub");
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "claude")));
-    expect(out.join("")).toContain("created " + configFile(home) + ", with the claude and codex harnesses (claude the default)");
+    expect(out.join("")).toContain(`created your configuration\n  ${tilde(configFile(home), home)}\n  harnesses  claude, codex\n  default    claude\n`);
     expect(err.join("")).toBe("");
     const asked = shown.join("");
     expect(asked).toContain("[x] 1  claude");
@@ -900,7 +935,7 @@ describe("install-cli asks (harness-setup)", () => {
     expect(await installMain(["--dir", bin], io, envOf(home, stubs([])))).toBe(0);
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault());
     expect(out.join("")).toContain(
-      `install-cli: created ${configFile(home)}\n\nNo harness is enabled yet. To enable one, either:\n  - run: acp-tui setup, or\n  - uncomment its entry under agent_servers in that file, or\n  - delete the file and run: bun run install-cli --harness <name>\n`,
+      `install-cli: created your configuration\n  ${tilde(configFile(home), home)}\n\nNo harness is enabled yet. To enable one, either:\n  - run: acp-tui setup, or\n  - uncomment its entry under agent_servers in that file, or\n  - delete the file and run: bun run install-cli --harness <name>\n`,
     );
   });
 
@@ -965,10 +1000,46 @@ describe("install-cli asks (harness-setup)", () => {
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude"])));
   });
 
+  test("Plain option: --plain asks line by line and never opens raw input", async () => {
+    const home = scratch();
+    const bin = join(home, "bin");
+    let opened = 0;
+    const { io, shown } = collect(["", ""]);
+    const keys = (): KeyTerminal | null => (opened++, null);
+    expect(await installMain(["--dir", bin, "--plain"], { ...io, keys }, envOf(home, stubs(["claude", "codex-acp"], WINDOWS)))).toBe(0);
+    expect(opened).toBe(0);
+    expect(shown.join("")).toContain("Type numbers or names to tick or untick");
+    expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "claude")));
+  });
+
+  test("Keyboard list at install: claude found and ticked, Down, Space and Enter add codex, Enter picks claude as the default", async () => {
+    const home = scratch();
+    const bin = join(home, "bin");
+    const s = screen({ cols: 160, rows: 40 });
+    const record = { opened: 0, restored: 0 };
+    const keys = (): KeyTerminal => (record.opened++, { io: s.io, restore: () => void record.restored++, interrupt: () => {} });
+    const { io, out } = collect([]);
+    const pending = installMain(["--dir", bin], { ...io, keys }, envOf(home, stubs(["claude"], WINDOWS)));
+    const waitFor = async (text: string) => {
+      for (let i = 0; i < 500 && !s.lines().some((l) => l.includes(text)); i++) await Bun.sleep(2);
+    };
+    await waitFor("enter accept");
+    await s.keys(KEY.down, KEY.space, KEY.enter);
+    await waitFor("enter choose");
+    await s.keys(KEY.enter);
+    expect(await pending).toBe(0);
+    // One raw session for the checklist and the default question, restored before the install goes on.
+    expect(record.opened).toBe(1);
+    expect(record.restored).toBe(1);
+    expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "claude")));
+    expect(out.join("")).toContain("  harnesses  claude, codex\n  default    claude\n");
+  });
+
   test("--help says the install asks on a terminal", async () => {
     const { io, out } = collect([]);
     expect(await installMain(["--help"], io, {})).toBe(0);
     expect(out.join("")).toContain("it first asks which harnesses to");
+    expect(out.join("")).toContain("--plain (or ACP_TUI_PROMPT=lines) asks line by line");
     expect(out.join("")).toContain("run `acp-tui setup --harness <names>`");
   });
 });
