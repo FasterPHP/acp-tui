@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.7.0
+
+acp-tui finds the harnesses installed on your `PATH` and asks which to enable: when you install it, on the first plain `acp-tui` with none enabled, and whenever you run the new `acp-tui setup`, which adds harnesses to an existing configuration file without rewriting it and keeps a backup. Codex, Antigravity CLI and Cursor CLI are now checked.
 
 ### Breaking changes
 
