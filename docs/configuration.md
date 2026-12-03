@@ -328,12 +328,13 @@ It is refused, with a notice and nothing sent, while a turn runs or a permission
 
 Paseo is a daemon that runs coding agents and shares them between clients: Paseo Desktop, the phone app, its command line and now acp-tui. A harness can run **through Paseo**, so the session is one Paseo can see, and you can pick it up from a different client and the other way round. This is opt-in per harness and changes nothing for a harness without it.
 
-Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH` (install it from [FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself.
+Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH` (install it from [FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself. An entry with `"paseo_start": "direct"` starts its sessions without the bridge, and needs it only to move a session to Paseo and to reopen one recorded there.
 
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
 | `agent_servers.<name>.paseo_provider` | string | unset | Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, such as `claude`), never inferred from the entry's name. acp-tui then starts `paseo.command` with `paseo.args` and `--provider <this>`, with the entry's `env` and start-up timeout, in place of the entry's `command` and `args` (which are kept for the fallback). The entry's name, and so the harness name in the session list and the index, stays yours. Read only from your own file. |
-| `agent_servers.<name>.fallback` | `"direct"` | unset | Only with `paseo_provider`. Run the entry's own `command` and `args` directly when the bridge is not installed, or when you choose `run <name> directly` on the "Paseo is not running" card. Without it acp-tui never runs a Paseo entry directly. |
+| `agent_servers.<name>.fallback` | `"direct"` | unset | Only with `paseo_provider`, and only for a session that starts through Paseo: run the entry's own `command` and `args` directly instead when the bridge is not installed, or when you choose `run <name> directly` on the "Paseo is not running" card. Without it such a session never runs directly. |
+| `agent_servers.<name>.paseo_start` | `"paseo"`, `"direct"` | `"paseo"` | Only with `paseo_provider`. Where the harness's new sessions start: `"paseo"` - through Paseo, by the bridge; `"direct"` - by the entry's own `command` and `args`, with no bridge, so the session is in Paseo only once you move it there ("Starting sessions directly" below). A session reopens the way it was recorded, whichever this says. Read only from your own file. |
 | `paseo.command` | array of strings | `["paseo-acp-bridge"]` | The bridge program and its leading arguments. The first is looked up on the `PATH` only, as any harness program is. Read only from your own file, never from a project file, because it names a program to run. |
 | `paseo.args` | array of strings | `[]` | Arguments added after `command` for every harness run through Paseo, for example the bridge's `--host` to reach another machine's Paseo. |
 
@@ -352,11 +353,34 @@ Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo
 }
 ```
 
-With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `fallback` without `paseo_provider` is an error in `acp-tui config --check`.
+With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `fallback` or `paseo_start` without `paseo_provider` is an error in `acp-tui config --check` (`needs paseo_provider`), and so is a `paseo_start` other than `"paseo"` or `"direct"`.
 
 **When the bridge is not installed.** An entry without `fallback` stops before the alternate screen with `harness 'claude' runs through Paseo (paseo_provider 'claude'), but paseo-acp-bridge was not found on the PATH`, exit status 1, and starts nothing. With `"fallback": "direct"` the entry's own command runs instead and the prompt box's border shows `running claude directly: this session is not in Paseo`.
 
-**Sessions keep their transport.** The session index records whether each session went through Paseo or ran directly, and a session reopens the way it was made, whatever the entry says now. A session recorded through Paseo is never opened by the direct fallback, because the direct harness does not know Paseo's session ID; if its entry has lost `paseo_provider`, acp-tui says so and asks you to set it again. A session made directly before you added `paseo_provider` opens directly and shows `this session runs directly; use move to Paseo to share it with Paseo`. For an entry with `paseo_provider`, `-r` and `-c` list the sessions of that provider in the launch directory.
+**Sessions keep their transport.** The session index records whether each session went through Paseo or ran directly, and a session reopens the way it was made, whatever the entry says now. A session recorded through Paseo is never opened by the direct fallback, because the direct harness does not know Paseo's session ID; if its entry has lost `paseo_provider`, acp-tui says so and asks you to set it again. A session made directly before you added `paseo_provider` opens directly and shows `this session runs directly; use move to Paseo to share it with Paseo` (for an entry that starts in Paseo; with `"paseo_start": "direct"` a direct session is what you asked for, so there is no notice). For an entry that starts in Paseo, `-r` and `-c` list the sessions of that provider in the launch directory.
+
+**Starting sessions directly.** With `"paseo_start": "direct"` the harness keeps its Paseo provider but starts its new sessions by its own command, as if it had no `paseo_provider`, and you move a session to Paseo when you want it there:
+
+```jsonc config
+{
+  "agent_servers": {
+    "claude": {
+      "command": "bunx",
+      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"],
+      "paseo_provider": "claude",
+      "paseo_start": "direct",
+      "startup_timeout_seconds": 120,
+    },
+  },
+}
+```
+
+- **A new session** (plain `acp-tui claude`, `New session with claude` in the session list, `/new`) runs the entry's own command and is recorded as direct. The bridge is not looked up or started, so the bridge need not be installed, and there is no "Paseo is not running" card, provider picker or workspace picker.
+- **`--resume <id>`** opens a session the way it was recorded: one that went through Paseo, or was moved there, opens through the bridge (with the card when Paseo is not running, which then never offers `run claude directly`). An ID acp-tui has no record of is opened directly.
+- **`-r` and the session list** show the harness's own sessions together with those acp-tui recorded through Paseo (started before you set `paseo_start`, or moved), each opened the way it was recorded. Sessions that only Paseo knows, started on the phone or in Paseo Desktop and never opened in acp-tui, are not listed; open them with an entry that starts in Paseo.
+- **`-c`** continues the latest of those, through Paseo when that is how it was recorded.
+- **`fallback`** matters only for sessions that start through Paseo, so here it changes nothing; it is accepted without a notice, so you can switch `paseo_start` back and forth without touching it.
+- **Move this session to Paseo** works for these sessions as below. acp-tui looks for the bridge only then, and when it is not on the `PATH` the move is refused (`harness 'claude' runs through Paseo (paseo_provider 'claude'), but paseo-acp-bridge was not found on the PATH; the session was not moved`) and the session carries on directly.
 
 **When Paseo is not running.** If the bridge reports that Paseo's daemon cannot be reached, acp-tui shows its own card before any session starts (drawn like the indexing card, so agent text cannot imitate it):
 
@@ -384,7 +408,7 @@ Start it with: systemctl --user start paseo.service, or open Paseo Desktop
 
 **A workspace for a remote Paseo.** For Paseo on this machine nothing changes: a new session uses the directory you started acp-tui in. For a Paseo on another machine (the bridge's `--host`) that directory means nothing there, so a new session opens a picker in two steps. The first, `Choose a project on Paseo (<host>, <name>)`, lists the projects on that Paseo (those you used most recently first, with each root beside its name), filtered as you type. Enter on a project opens `Choose a workspace in <project>`: `New workspace in <project>` first, then the project's workspaces, most recently active first, each with its status, its last activity (`5 minutes ago`) and its kind when it is not a plain directory (`worktree`). Enter on `New workspace in <project>` makes a new workspace in the project's root; Enter on a workspace joins it. A project with no workspaces skips the second step and makes a new one. Esc in the second step goes back to the projects; Esc in the first leaves with `no workspace chosen for <target>`. When the bridge starts with no provider (no `--provider`), a new session then opens the `Provider` picker before the first prompt; Esc there leaves with `no provider chosen for <name>`. A remote session shows its workspace in place of the launch directory: the splash's second identity row reads `app · /srv/app`, and so does the status row's `cwd` module. In the session list a remote Paseo's sessions ignore the "this directory" scope, the harness column reads `Paseo (<host>, <name>)` (`local` for a Paseo on this machine) and the directory column `app (remote)`.
 
-**Move this session to Paseo.** A direct session of a harness that has `paseo_provider` can be moved: choose `Move this session to Paseo` from the `?` palette or type `/move-to-paseo`. A card asks first (`Move this session to Paseo?` and `It carries on here, and also shows in Paseo Desktop and on your phone.`, with `move` and `cancel`, `cancel` selected), then acp-tui stops the harness, the bridge imports the session into Paseo and acp-tui reopens it there, with its draft. The old session ID then leads to the new one (`acp-tui --resume <old>` opens the Paseo session, with a notice), and the old session is no longer listed. It is refused, with the reason, while a turn, card or permission is open, before the session has had a prompt, for a session already in Paseo, and for a harness without `paseo_provider`; the bridge may also refuse (a session still open in another program, or a provider that cannot import). When something fails the session runs directly again.
+**Move this session to Paseo.** A direct session of a harness that has `paseo_provider` can be moved: choose `Move this session to Paseo` from the `?` palette or type `/move-to-paseo`. A card asks first (`Move this session to Paseo?` and `It carries on here, and also shows in Paseo Desktop and on your phone.`, with `move` and `cancel`, `cancel` selected), then acp-tui stops the harness, the bridge imports the session into Paseo and acp-tui reopens it there, with its draft. The old session ID then leads to the new one (`acp-tui --resume <old>` opens the Paseo session, with a notice), and the old session is no longer listed. It is refused, with the reason, while a turn, card or permission is open, before the session has had a prompt, for a session already in Paseo, for a harness without `paseo_provider`, and when the bridge is not on the `PATH`; the bridge may also refuse (a session still open in another program, or a provider that cannot import). When something fails the session runs directly again.
 
 ### Screen and terminals
 

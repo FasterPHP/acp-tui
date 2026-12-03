@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Paseo
+
+- `"paseo_start": "direct"` on an `agent_servers` entry with `paseo_provider` starts the harness's new sessions by its own command, without the bridge, and keeps `Move this session to Paseo` for when you want one in Paseo. Sessions recorded through Paseo still reopen through it, and `-r` and `-c` list them beside the harness's own; sessions that only Paseo knows (started on the phone or in Paseo Desktop) are not listed for such an entry. Absent, or `"paseo"`, keeps today's behaviour. Like `fallback`, it needs `paseo_provider`.
+- The move to Paseo looks for the bridge itself, and when it is not installed refuses with the reason and leaves the session running directly.
+
 ### Harness setup
 
 - `bun run install-cli`, the first plain `acp-tui` with no harness enabled, and `acp-tui setup` ask their questions in a keyboard list below the command line, in place of typing numbers or names: the arrow keys (or `k` and `j`) move, Space ticks, Enter accepts, Esc or `q` cancels, and a digit moves to that row. The terminal is always put back as it was, also after Ctrl+C or an error. In a terminal too short for the whole list, a window follows the focus with `↑ n more` and `↓ n more`.
