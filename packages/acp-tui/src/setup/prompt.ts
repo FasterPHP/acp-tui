@@ -483,7 +483,9 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       return asked !== null ? asked.value : askDefault(lines(), names, suggested);
     },
     choices: async (spec) => {
-      const list: ChecklistSpec = { kind: "checklist", ...spec };
+      // A blank line under the heading, as the line form leaves one.
+      const heading = spec.heading !== undefined && spec.heading.length > 0 && spec.heading.at(-1) !== "" ? [...spec.heading, ""] : spec.heading;
+      const list: ChecklistSpec = { kind: "checklist", ...spec, ...(heading !== undefined ? { heading } : {}) };
       const asked = await withKeys(list, async (term) => {
         const outcome = await askList(term.io, list);
         if (outcome.kind === "interrupt") {

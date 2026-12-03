@@ -348,6 +348,39 @@ describe("paseo scenario: own-turn words, cut, reset, orphan", () => {
   });
 });
 
+describe("paseo scenario: providers", () => {
+  test("_paseo/providers/list answers fake and fake2 in the bridge's shape, the runtime's provider the default; logged", async () => {
+    await run([], async (cx, harness) => {
+      await initialize(cx);
+      const listed = await cx.request<{ providers: { id: string; label: string; status: string; models: { id: string; label: string; isDefault: boolean }[]; default?: boolean }[] }>("_paseo/providers/list", {});
+      expect(listed.providers.map((p) => [p.id, p.label, p.status, p.default ?? false])).toEqual([["fake", "Fake", "ready", true], ["fake2", "Fake two", "ready", false]]);
+      expect(listed.providers[0]!.models.map((m) => [m.id, m.isDefault])).toEqual([["fake-fast", true], ["fake-deep", false]]);
+      expect(readLog(harness.logPath).filter((entry) => entry.method === "_paseo/providers/list")).toHaveLength(1);
+    });
+  });
+
+  test("--paseo-providers sets the list and each status; a provider that is not ready has no models", async () => {
+    await run(["--paseo-providers", "claude:Claude,opencode:OpenCode:unavailable,antigravity"], async (cx) => {
+      await initialize(cx);
+      const listed = await cx.request<{ providers: { id: string; label: string; status: string; models: unknown[] }[] }>("_paseo/providers/list", {});
+      expect(listed.providers.map((p) => [p.id, p.label, p.status, p.models.length])).toEqual([["claude", "Claude", "ready", 0], ["opencode", "OpenCode", "unavailable", 0], ["antigravity", "antigravity", "ready", 0]]);
+    });
+  });
+
+  test("with the daemon down _paseo/providers/list fails with daemon_unreachable; without the providers extension it is not found", async () => {
+    await run(["--paseo-daemon", "down"], async (cx) => {
+      await initialize(cx);
+      const error = (await rejectionOf(cx.request("_paseo/providers/list", {}))) as RequestError;
+      expect((error.data as { paseo?: { error?: string } }).paseo?.error).toBe("daemon_unreachable");
+    });
+    await run(["--paseo-extensions", "turn"], async (cx) => {
+      await initialize(cx);
+      const error = (await rejectionOf(cx.request("_paseo/providers/list", {}))) as RequestError;
+      expect(error.code).toBe(-32601);
+    });
+  });
+});
+
 describe("paseo scenario: workspaces and import", () => {
   test("--paseo-remote: daemon.remote, workspaces listed, a Workspace option with no value, set by session/set_config_option", async () => {
     await run(["--paseo-remote"], async (cx) => {

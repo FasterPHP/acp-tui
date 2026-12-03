@@ -1,0 +1,88 @@
+// `acp-tui setup paseo` under a PTY (setup-paseo-and-npm, task 6.3; spec tui-paseo-setup "Choice per
+// harness", "Default after the Paseo questions" and "Paseo setup checks, backs up and reports"):
+// keys at the keyboard list (and once typed answers with ACP_TUI_PROMPT=lines), the default question
+// and the typed confirmation, with a temporary home, a stub `paseo` that is never run and a stub
+// bridge running fake-agent `paseo`; then `config --check` is clean and only the planned line changed.
+import { afterEach, describe, expect, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { planPaseoSetup } from "../../src/setup/paseo/edit.ts";
+import { startPty, type PtySession } from "../pty/harness.ts";
+import { WINDOWS } from "../windows.ts";
+import { BUN, CLI, paseoWorld } from "./paseo/world.ts";
+
+const TWO = `{
+  "agent_servers": {
+    "claude": { "command": "bunx", "args": ["x"] },
+    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex" },
+  },
+  "default_agent_server": "claude",
+}
+`;
+
+const sessions: PtySession[] = [];
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.dispose();
+});
+
+function world() {
+  const w = paseoWorld("acp-tui-setup-paseo-pty-");
+  w.writeConfig(TWO);
+  w.stub("paseo");
+  w.bridge(["--paseo-providers", "claude:Claude,codex:Codex"]);
+  return w;
+}
+
+function expectWritten(w: ReturnType<typeof world>) {
+  const expected = planPaseoSetup(TWO, { rows: [{ name: "claude", to: "paseo", provider: "claude" }], defaultName: null }, "linux");
+  if (!expected.ok) throw new Error(expected.message);
+  const text = readFileSync(w.file, "utf8");
+  expect(text).toBe(expected.text);
+  const changed = TWO.split("\n").flatMap((line, i) => (line !== text.split("\n")[i] ? [i + 1] : []));
+  expect(changed).toEqual([3]);
+  expect(readdirSync(w.dir).filter((f) => f.endsWith(".bak")).map((f) => readFileSync(`${w.dir}/${f}`, "utf8"))).toEqual([TWO]);
+  expect(w.ran()).toBe(false);
+  expect(w.bridgeAlive()).toBe(false);
+  const check = Bun.spawnSync([BUN, CLI, "config", "--check"], { cwd: w.home, env: w.env });
+  expect(check.stdout.toString()).toBe("no configuration problems\n");
+  expect(check.exitCode).toBe(0);
+}
+
+// Skipped on Windows: #!/bin/sh stubs and mode bits (the flow is covered in process).
+describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
+  test("with keys: Space moves claude to start in Paseo, Enter, Enter keeps the default, y writes; config --check is clean and only claude's line changed", async () => {
+    const w = world();
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("enter accept", 20000);
+    const first = s.screenText().join("\n");
+    expect(first).toContain("  daemon    running at 127.0.0.1:6767");
+    expect(first).toContain("How should each harness in ~/config/acp-tui/config.jsonc run?\n\n> 1 claude  [direct only]                            provider claude (Claude)\n  2 codex   [Paseo: start in Paseo]                  provider codex (Codex), no fallback\n");
+    s.sendKeys("Space");
+    await s.waitFor("> 1 claude  [Paseo: start in Paseo]", 5000);
+    s.sendKeys("Enter");
+    await s.waitFor("enter choose", 5000);
+    s.sendKeys("Enter");
+    await s.waitFor("? [Y/n]", 5000);
+    expect(s.screenText().join("\n")).toContain('claude: Paseo: start in Paseo (set "paseo_provider": "claude" and "fallback": "direct"; line 3)');
+    s.sendKeys({ text: "y" }, "Enter");
+    expect(await s.wait(15000)).toBe(0);
+    expect(s.screenText().join("\n")).toContain("wrote your configuration\n  ~/config/acp-tui/config.jsonc");
+    expectWritten(w);
+  });
+
+  test("with ACP_TUI_PROMPT=lines: 1p, Enter, Enter at the default question and y write the same", async () => {
+    const w = world();
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: "lines" } });
+    sessions.push(s);
+    await s.waitFor("Enter to accept, q to cancel.", 20000);
+    s.sendKeys({ text: "1p" }, "Enter");
+    await s.waitFor(/1 claude +\[Paseo: start in Paseo\]/, 5000);
+    s.sendKeys("Enter");
+    await s.waitFor("Which should acp-tui start by default? 1 claude, 2 codex [1]:", 5000);
+    s.sendKeys("Enter");
+    await s.waitFor("? [Y/n]", 5000);
+    s.sendKeys({ text: "y" }, "Enter");
+    expect(await s.wait(15000)).toBe(0);
+    expectWritten(w);
+  });
+});
