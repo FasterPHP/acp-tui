@@ -4,7 +4,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const WORKSPACE = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as { version: string; engines: Record<string, string>; scripts: Record<string, string> };
@@ -27,12 +27,14 @@ beforeAll(async () => {
   const run = Bun.spawnSync([process.execPath, join(ROOT, "scripts", "pack.ts"), "--out", out], { cwd: ROOT, stdout: "pipe", stderr: "pipe" });
   if (run.exitCode !== 0) throw new Error(`pack failed: ${run.stderr.toString()}`);
   const tarball = run.stdout.toString().trim().split(/\r?\n/).at(-1)!;
-  const list = Bun.spawnSync(["tar", "-tzf", tarball], { stdout: "pipe", stderr: "pipe" });
+  // tar runs in the tarball's directory with relative names: GNU tar (Git for Windows' bash) would
+  // read a drive letter's colon as a remote host.
+  const list = Bun.spawnSync(["tar", "-tzf", basename(tarball)], { cwd: dirname(tarball), stdout: "pipe", stderr: "pipe" });
   if (list.exitCode !== 0) throw new Error(list.stderr.toString());
   const files = list.stdout.toString().split(/\r?\n/).filter((f) => f !== "").map((f) => f.replace(/^package\//, ""));
   const extracted = join(out, "extracted");
   mkdirSync(extracted, { recursive: true });
-  const untar = Bun.spawnSync(["tar", "-xzf", tarball, "-C", extracted], { stdout: "pipe", stderr: "pipe" });
+  const untar = Bun.spawnSync(["tar", "-xzf", join("..", basename(tarball))], { cwd: extracted, stdout: "pipe", stderr: "pipe" });
   if (untar.exitCode !== 0) throw new Error(untar.stderr.toString());
   const manifest = JSON.parse(readFileSync(join(extracted, "package", "package.json"), "utf8")) as Packed["manifest"];
   packed = { files, manifest, extracted: join(extracted, "package") };

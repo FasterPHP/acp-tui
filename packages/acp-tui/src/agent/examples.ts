@@ -201,8 +201,10 @@ export function exampleRefusal(example: ExampleHarness, configPath: string, kind
 }
 
 /** The error for a default harness with no entry (configured-harnesses, design D3). */
-export function defaultNotConfigured(name: string, configPath: string): string {
-  return `default harness '${name}' is not configured; add its entry to ${withTilde(configPath)} ${DEFAULT_ENTRIES_HINT}`;
+export function defaultNotConfigured(name: string, configPath: string, kind: InstallKind = installKind()): string {
+  // A package install has no config.dist.jsonc (install-cli writes it).
+  const hint = kind === "package" ? "(see acp-tui config --print-default)" : DEFAULT_ENTRIES_HINT;
+  return `default harness '${name}' is not configured; add its entry to ${withTilde(configPath)} ${hint}`;
 }
 
 /** The names `bun run install-cli --harness` takes, in the default file's order: every example

@@ -274,7 +274,7 @@ export function findDefaultAgent(catalogue: AgentCatalogue, kind?: InstallKind):
     throw new NoHarnessError(why === "" ? message : `${why}\n${message}`, catalogue);
   }
   if (!catalogue.agents.has(name) && !catalogue.invalid.has(name) && !catalogue.refused && !catalogue.fileProblem) {
-    throw new AgentNameError(defaultNotConfigured(name, catalogue.path));
+    throw new AgentNameError(defaultNotConfigured(name, catalogue.path, kind));
   }
   return findAgent(catalogue, name);
 }

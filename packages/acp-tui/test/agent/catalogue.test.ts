@@ -21,7 +21,7 @@ import {
 } from "../../src/agent/catalogue.ts";
 import { auggieInstallHint, auggieLoginCommand, CLAUDE_AGENT_PACKAGE, CLAUDE_EXAMPLE_COMMAND, opencodeInstallHint } from "../../src/agent/command.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
-import { exampleRefusal, noDefaultChosen, noHarnessEnabled, type ExampleHarness } from "../../src/agent/examples.ts";
+import { defaultNotConfigured, exampleRefusal, noDefaultChosen, noHarnessEnabled, type ExampleHarness } from "../../src/agent/examples.ts";
 import { launchAgent } from "../../src/agent/launch.ts";
 import { launchArgv } from "../../src/agent/resolve.ts";
 import { main, type StartAppOptions } from "../../src/cli.ts";
@@ -132,6 +132,8 @@ describe("Named agents (tui-sessions)", () => {
     // With a file, both kinds already name acp-tui setup.
     expect(noHarnessEnabled(path, true, "package")).toContain("To enable one, run:\n  acp-tui setup\nor uncomment its entry");
     expect(exampleRefusal({ name: "pi", commandLine: "pi --acp" } as ExampleHarness, path, "package")).toContain(", or run acp-tui . -- pi --acp");
+    expect(defaultNotConfigured("x", path, "checkout")).toEndWith("(see config.dist.jsonc or acp-tui config --print-default)");
+    expect(defaultNotConfigured("x", path, "package")).toEndWith("(see acp-tui config --print-default)");
     expect(exampleRefusal({ name: "pi", commandLine: "pi --acp" } as ExampleHarness, path, "checkout")).toContain(", or run acp-tui -- pi --acp");
   });
 
