@@ -3,10 +3,11 @@
 //   bun scripts/pack.ts [--out <directory>] [--no-tarball]      (or: bun run pack)
 //
 // `packages/acp-tui/src/cli.ts` is built with `Bun.build` (target `bun`, OpenTUI's Solid
-// transform) into `<out>/acp-tui/dist/cli.js`. Built in: acp-tui's own code, the workspace's
-// `acp-model`, and the Solid runtime with the OpenTUI packages that use it (`BUNDLED`), so the
-// package holds exactly one copy of Solid, its client build, and never installs the Babel that
-// `@opentui/solid` needs only for transforming sources. Their licences go into
+// transform, code split so `--version` loads no more than it needs) into `<out>/acp-tui/dist/`
+// (`cli.js` and its chunks). Built in: acp-tui's own code, the workspace's `acp-model`, and the
+// Solid runtime with the OpenTUI packages that use it (`BUNDLED`), so the package holds exactly
+// one copy of Solid, its client build, and never installs the Babel that `@opentui/solid` needs
+// only for transforming sources. Their licences go into
 // `THIRD-PARTY-NOTICES.md`. The other packages in acp-tui's `dependencies` stay external and
 // become the package's dependencies at the versions pinned in the workspace. `assets/` (the
 // tree-sitter grammars) and `schema/` are copied beside `dist/`, so the bundle finds them through
@@ -131,7 +132,7 @@ async function thirdPartyNotices(bundled: Map<string, string>): Promise<string> 
     if (text === null) throw new Error(`no licence file in the bundled package ${name}`);
     sections.push(`## ${name} ${meta.version}\n\nLicence: ${meta.license ?? "see below"}\n\n\`\`\`\n${text}\n\`\`\`\n`);
   }
-  return `# Third-party notices\n\nacp-tui's built program (\`dist/cli.js\`) includes the following packages, each under its own licence.\n\n${sections.join("\n")}`;
+  return `# Third-party notices\n\nacp-tui's built program (\`dist/\`) includes the following packages, each under its own licence.\n\n${sections.join("\n")}`;
 }
 
 export async function pack(argv: readonly string[] = process.argv.slice(2)): Promise<{ staging: string; tarball: string | null }> {
@@ -153,6 +154,9 @@ export async function pack(argv: readonly string[] = process.argv.slice(2)): Pro
     plugins: [solidPlugin, noSolidPreload],
     external,
     // No minifying: stack traces in crash reports stay readable.
+    // Code split, so the parts loaded on demand (the app, the subcommands) stay out of the start-up
+    // path of `--version`, `--help` and `config`.
+    splitting: true,
     minify: false,
     sourcemap: "none",
     metafile: true,
@@ -164,7 +168,7 @@ export async function pack(argv: readonly string[] = process.argv.slice(2)): Pro
 
   // Every package the bundle still imports must be a declared dependency, and no bundled one may
   // still be imported (a second Solid runtime would load beside the built-in one).
-  const code = await readFile(join(staging, "dist", "cli.js"), "utf8");
+  const code = (await Promise.all(result.outputs.map((output) => output.text()))).join("\n");
   const imported = new Set([...bareSpecifiers(code)].map(packageOf));
   const missing = [...imported].filter((name) => !(name in dependencies));
   if (missing.length > 0) throw new Error(`the bundle imports undeclared packages: ${missing.join(", ")}`);

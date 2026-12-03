@@ -78,7 +78,7 @@ describe("Published package (tui-package)", () => {
   });
 
   test("Tarball contents: one Solid runtime, built in; the bundled packages' licences in the notices", () => {
-    const code = readFileSync(join(packed.extracted, "dist/cli.js"), "utf8");
+    const code = packed.files.filter((f) => f.startsWith("dist/")).map((f) => readFileSync(join(packed.extracted, f), "utf8")).join("\n");
     for (const name of [...BUNDLED, "acp-model", "@babel/core"]) {
       const quoted = name.replace(/[/@]/g, (c) => `\\${c}`);
       expect(code).not.toMatch(new RegExp(`(?:from\\s*|import\\s*\\(\\s*|require\\s*\\(\\s*)["']${quoted}(?:/[^"']*)?["']`));
