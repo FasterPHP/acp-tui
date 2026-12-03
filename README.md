@@ -30,7 +30,7 @@ Install your harness and log in to it first:
 | Auggie | `npm install -g @augmentcode/auggie` (Node 20.6 or later), then `auggie auth login` | `auggie` | yes (1.2 and 0.37) |
 | Antigravity CLI | `curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then sign in with `agy acp --login` | `agy` | yes (1.5) |
 
-Then install acp-tui. In a terminal, `bun run install-cli` asks which harnesses to enable (the ones it finds on your `PATH` are ticked) and which should start by default. For scripts and CI, name them instead:
+Then install acp-tui. In a terminal, `bun run install-cli` asks which harnesses to enable (the ones it finds on your `PATH` are ticked) and which should start by default: the arrow keys move, Space ticks, Enter accepts and Esc cancels (`--plain` asks line by line instead). For scripts and CI, name them instead:
 
 ```sh
 git clone https://github.com/FasterPHP/acp-tui.git

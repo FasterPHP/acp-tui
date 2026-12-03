@@ -178,9 +178,9 @@ Each `agent_servers` entry takes `command` (the program: a name is looked up on 
 
 **When the default harness is not configured.** If `default_agent_server` (or the older `default_agent`) names a harness with no entry, plain `acp-tui` stops before starting anything: `default harness 'claude' is not configured; add its entry to ~/.config/acp-tui/config.jsonc (see config.dist.jsonc or acp-tui config --print-default)`. `acp-tui config --check` reports it as an error at the value when your file sets it. acp-tui never starts another harness in its place and never changes your file: copy the entry you want from `config.dist.jsonc` (written by every `install-cli`) or `acp-tui config --print-default`.
 
-**When no harness is enabled.** With no configuration file, or a file without an `agent_servers` entry, plain `acp-tui` (and `acp-tui -r` or `-c`) in a terminal asks which harnesses to enable before it starts anything: the same checklist and default question as [`acp-tui setup`](#acp-tui-setup), printed below the command line, before the full screen. Press Enter to take the harnesses it found on the `PATH`, ticked; it writes your file as `acp-tui setup` does (a new file exactly as `bun run install-cli --harness` writes it), prints what it changed, and carries on with the harness you chose. The question and the report stay in the scrollback after acp-tui exits. It does not ask when you name a harness (`acp-tui opencode`) or a command after `--`, when stdin or stdout is not a terminal (`acp-tui | cat`), or when acp-tui refuses your file or the file has a problem.
+**When no harness is enabled.** With no configuration file, or a file without an `agent_servers` entry, plain `acp-tui` (and `acp-tui -r` or `-c`) in a terminal asks which harnesses to enable before it starts anything: the same checklist and default question as [`acp-tui setup`](#acp-tui-setup), printed below the command line, before the full screen, in the [keyboard list](#the-keyboard-list-and-the-line-prompt) (line by line with `ACP_TUI_PROMPT=lines`). Press Enter to take the harnesses it found on the `PATH`, ticked; it writes your file as `acp-tui setup` does (a new file exactly as `bun run install-cli --harness` writes it), prints what it changed, and carries on with the harness you chose. The question and the report stay in the scrollback after acp-tui exits. It does not ask when you name a harness (`acp-tui opencode`) or a command after `--`, when stdin or stdout is not a terminal (`acp-tui | cat`), or when acp-tui refuses your file or the file has a problem.
 
-Where it does not ask, or when you tick nothing or answer `q`, acp-tui stops before starting anything and says that no harness is enabled yet, how to enable one (with no file: `bun run install-cli --harness <name>` in the checkout, which writes a new file; with a file: `acp-tui setup`, or uncomment the harness's entry in it, `acp-tui config --path` printing where it is), the names of the example harnesses, and that `acp-tui -- my-agent --acp` (the command that starts the agent in ACP mode, after `--`) runs any ACP agent without an entry. `acp-tui config --check` reports the same state as a notice. Without `default_agent_server`, one entry is the default by itself; with several, acp-tui takes the `auggie` entry if there is one, as earlier versions did, and otherwise asks in a terminal only which to start by default, writes your answer as `default_agent_server` and starts it; elsewhere it stops and asks you to run `acp-tui setup`, set `default_agent_server` to one of them, or name one (`config --check` warns about it).
+Where it does not ask, or when you tick nothing or cancel, acp-tui stops before starting anything and says that no harness is enabled yet, how to enable one (with no file: `bun run install-cli --harness <name>` in the checkout, which writes a new file; with a file: `acp-tui setup`, or uncomment the harness's entry in it, `acp-tui config --path` printing where it is), the names of the example harnesses, and that `acp-tui -- my-agent --acp` (the command that starts the agent in ACP mode, after `--`) runs any ACP agent without an entry. `acp-tui config --check` reports the same state as a notice. Without `default_agent_server`, one entry is the default by itself; with several, acp-tui takes the `auggie` entry if there is one, as earlier versions did, and otherwise asks in a terminal only which to start by default, writes your answer as `default_agent_server` and starts it; elsewhere it stops and asks you to run `acp-tui setup`, set `default_agent_server` to one of them, or name one (`config --check` warns about it).
 
 **Telling a harness from a directory and a command.** The first argument is the harness when it names an `agent_servers` entry, even when a directory of that name exists: write `./name` for the directory. Then at most one argument, the directory, which must exist. A command runs only after `--` (an "ad hoc" harness: `acp-tui -- opencode acp`), and wins over a harness name. Any other word is an error before anything starts, and acp-tui never looks a word up on your `PATH`: a bare program name could start that program's own terminal interface. The error lists your harnesses and, for the name of an example, says which entry to uncomment; `acp-tui opencode acp` with an `opencode` entry says that `opencode` already runs `opencode acp`. The installed `acp-tui` command passes your `--` through; if you run the checkout directly with `bun packages/acp-tui/src/cli.ts`, write `-- --` before a command, because Bun drops a `--` that directly follows the script. The subcommands `config` and `glyphs` come first: a harness named like one is reached with `--harness config`, and `acp-tui config --check` warns about such a name, and about one that starts with `-`. `-r` is `--resume` and `-c` is `--continue`, as in Claude Code; they are not combined (`-rc` is an unknown option).
 
@@ -1025,21 +1025,22 @@ When the first argument is `config`, `glyphs` or `setup`, acp-tui runs that subc
 | `acp-tui config --path` | Prints your file, the themes directory and the project file that applies for the current directory, each present or absent. |
 | `acp-tui config --diff-default` | Prints a unified diff (three lines of context, no colour) from your `config.jsonc` to the current default, so the `+` lines are settings you lack or whose default or description changed, and the `-` lines are what you have that the default does not. Your file is read as text, so a file with a mistake in it still diffs. It exits 0 whether or not they differ (use `--check` in a script); identical files print `config.jsonc is the same as the default.`, and with no file it says so, names `--print-default` and exits 1. Useful after a `git pull` to see what is new; the diff also shows your own changes, which is the point of a comparison. |
 | `acp-tui glyphs --test [set]` | Prints each glyph set (or one) by name, a row per group, so you can see which glyphs your terminal's font draws. |
-| `acp-tui setup [--harness <names>] [--default <name>] [--yes]` | Enables harnesses in your file, asking which ([below](#acp-tui-setup)). |
+| `acp-tui setup [--harness <names>] [--default <name>] [--yes] [--plain]` | Enables harnesses in your file, asking which ([below](#acp-tui-setup)). |
 
 Run `--check` from the directory you start acp-tui in, since it finds the project file the way acp-tui does.
 
 ### `acp-tui setup`
 
-`acp-tui setup` enables harnesses in your configuration file without opening it. In a terminal it lists every example harness, numbered, with where it found those on the `PATH` (it only looks the programs up; it runs nothing). Unlike `install-cli` and the first launch, setup ticks only the entries your file already has, so a number you type always adds that harness. Type numbers or names to tick or untick, Enter to accept, `q` to cancel; Ctrl+C stops it with nothing written. Entries your file already has are shown as enabled and stay so. With more than one harness enabled and no default among them, it asks which acp-tui starts by default, offering the one plain `acp-tui` started before. Then it lists the changes with their line numbers and asks `Write these changes to <path>? [Y/n]`.
+`acp-tui setup` enables harnesses in your configuration file without opening it. In a terminal it lists every example harness, numbered, with where it found those on the `PATH` (it only looks the programs up; it runs nothing). Unlike `install-cli` and the first launch, setup ticks only the entries your file already has. Entries your file already has are shown as enabled and stay so. With more than one harness enabled and no default among them, it asks which acp-tui starts by default, offering the one plain `acp-tui` started before. Then it lists the changes with their line numbers and asks `Write these changes to <path>? [Y/n]`. The questions are asked in the [keyboard list](#the-keyboard-list-and-the-line-prompt) below the command line, or line by line with `--plain`.
 
 ```sh
 acp-tui setup                                   # ask, in a terminal
+acp-tui setup --plain                           # ask line by line: type numbers or names
 acp-tui setup --harness codex                   # enable codex without the checklist
 acp-tui setup --harness claude,codex --default codex --yes   # for scripts: never asks
 ```
 
-`--harness <name>[,<name>...]` (repeatable) and `--default <name>` replace the questions, with the names `install-cli --harness` takes; `--default` may also name an entry your file already has. Without `--default`, the harness plain `acp-tui` started before stays the default and is written as `default_agent_server`, so adding a harness never changes what `acp-tui` starts; with nothing before, the first name given is the default. The confirmation is asked only in a terminal, and never with `--yes`. Without a terminal and without `--harness`, setup prints what it found and how to name harnesses with `--harness`, and exits 1 with nothing written. An unknown name exits 2.
+`--harness <name>[,<name>...]` (repeatable) and `--default <name>` replace the questions, with the names `install-cli --harness` takes; `--default` may also name an entry your file already has. Without `--default`, the harness plain `acp-tui` started before stays the default and is written as `default_agent_server`, so adding a harness never changes what `acp-tui` starts; with nothing before, the first name given is the default. `--plain` asks with the line prompt instead of the keyboard list. The confirmation is asked only in a terminal, and never with `--yes`. Without a terminal and without `--harness`, setup prints what it found and how to name harnesses with `--harness`, and exits 1 with nothing written. An unknown name exits 2.
 
 With no configuration file, setup creates it exactly as `bun run install-cli --harness <names> --default <name>` would. In an existing file it changes only what it must:
 
@@ -1049,7 +1050,49 @@ With no configuration file, setup creates it exactly as `bun run install-cli --h
 
 Before it writes, setup checks the result: it must parse, hold exactly the old entries plus the new ones, read the same in every other setting, and give no configuration problem the file did not have. If any of that fails, nothing is written and setup prints the lines to add by hand. It refuses, writing nothing and exiting 1, a file that does not parse (naming the line and column), a file whose harnesses acp-tui refuses (writable by other users, for example) and a path that is not a file. Before changing an existing file it copies it, byte for byte and with its permissions, to `config.jsonc.<YYYYMMDD-HHMMSS>.bak` beside it; the report names the backup and the command that puts it back (`mv`, or `Move-Item -Force` in PowerShell). acp-tui never deletes a backup.
 
-The report lists each change with its line number in the new file (`enabled claude: uncommented its example (line 120)`, `default_agent_server set to claude (line 175)`), the install line of a harness you chose that is not on the `PATH`, the path, the backup, and then any problem `config --check` reports for your file. A running acp-tui reloads the file; a new harness applies from the next session.
+The report is printed in short blocks, each a heading with its values indented below it, paths shortened with `~`:
+
+```text
+changed
+  enabled opencode: uncommented its example (line 130)
+
+wrote your configuration
+  ~/.config/acp-tui/config.jsonc
+
+kept a backup of the previous file
+  ~/.config/acp-tui/config.jsonc.20261203-152828.bak
+    to undo: mv /home/you/.config/acp-tui/config.jsonc.20261203-152828.bak /home/you/.config/acp-tui/config.jsonc
+```
+
+`changed` lists each change with its line number in the new file; `created your configuration` takes the place of `wrote your configuration` for a new file, and a new file has no backup; the `to undo:` line gives full paths, so it can be copied as it is. A `not installed yet` block follows with the install line of each harness you chose that is not on the `PATH`, and a `the configuration check reports` block with any problem `config --check` reports for your file. A running acp-tui reloads the file; a new harness applies from the next session.
+
+### The keyboard list and the line prompt
+
+`install-cli`, the first launch, and `acp-tui setup` ask their questions (which harnesses, which is the default) below the command line, never on the full screen, so the questions and your answers stay in the scrollback.
+
+In a terminal they are asked in a keyboard list: each harness on a row, the focused row marked with `>` and drawn in reverse video (`>` alone under `NO_COLOR`), and a hint row naming the keys.
+
+| Key | In the checklist | In the default question |
+| --- | --- | --- |
+| Up, Down (`k`, `j`) | move the focus | move the focus |
+| Home, End | the first or last row | the first or last row |
+| `1` to `9` | move the focus to that row | move the focus to that row |
+| Space, Right | tick or untick the focused row | |
+| Left | change the focused row's value back | |
+| Enter | accept | choose the focused row |
+| Esc, `q`, Ctrl+D | cancel | cancel |
+| Ctrl+C | stop, with nothing written (exit status 130) | the same |
+
+A harness your file already enables is drawn muted, and Space leaves it as it is. A row too long for the terminal is cut with `…` (the path or install line goes first), so no row wraps. After a resize the list is drawn again in full below. In a terminal shorter than the list, the list shows a window of rows that follows the focus, with `↑ n more` and `↓ n more` counting the rows out of sight. When you accept, the list is drawn once more in full, without the marker, and the terminal is always put back as it was, also after Ctrl+C or an error.
+
+The line prompt asks the same questions as numbered lines: type numbers or names (separated by spaces or commas) to tick or untick, Enter to accept, `q` to cancel; for the default, a number or a name. In `acp-tui setup`, where only the file's own entries start ticked, a number you type adds that harness. It is used:
+
+- with `--plain`, which `install-cli` and `acp-tui setup` take;
+- when the environment variable `ACP_TUI_PROMPT` is `lines` (the first launch has no option of its own, so this is its switch: `ACP_TUI_PROMPT=lines acp-tui`);
+- when `TERM` is `dumb`, or the terminal refuses raw input;
+- when the terminal is too short for the list's heading, three rows and the hint; then for that question and the ones after it.
+
+Without a terminal (stdin or stdout redirected) nothing is asked at all: each command does what it does in a script (above, and under [Installing the `acp-tui` command](#installing-the-acp-tui-command)).
 
 ## Installing the `acp-tui` command
 
@@ -1058,6 +1101,7 @@ From the repository checkout, once:
 ```sh
 bun run install-cli --harness claude # ~/.local/bin/acp-tui, and a new configuration with claude
 bun run install-cli                  # asks which harnesses to enable on a terminal; with no terminal, none is enabled
+bun run install-cli --plain          # asks line by line instead of with the keyboard list
 bun run install-cli --dir ~/bin      # or another directory
 bun run install-cli --force          # replace a file that is not its own
 bun run install-cli --harness claude,codex --default claude   # a new configuration with these harnesses
@@ -1068,11 +1112,29 @@ It writes a small regular file, a short `sh` stub that holds the checkout's abso
 
 `install-cli` overwrites a file only if it carries its own marker or is the phase-1a launcher (recognised by its header); any other file is kept unless you pass `--force`. `--uninstall` removes only a stub with its marker. It warns when the directory is not on your `PATH`. A copy of the old launcher that is still on your `PATH` keeps working: its `--spike` argument is ignored with a notice, which `install-cli` stops by replacing it.
 
-It also creates your configuration file when there is none: the commented default (what `acp-tui config --print-default` prints) at `$XDG_CONFIG_HOME/acp-tui/config.jsonc`, or `~/.config/acp-tui/config.jsonc` when `XDG_CONFIG_HOME` is unset or not absolute (`%APPDATA%\acp-tui\config.jsonc` on Windows; a directory it has to make is readable only by you), and prints the path. A configuration that already exists is never replaced, not even with `--force` (which is about the command only): `install-cli` says it kept it. `--uninstall` leaves the configuration alone.
+It also creates your configuration file when there is none: the commented default (what `acp-tui config --print-default` prints) at `$XDG_CONFIG_HOME/acp-tui/config.jsonc`, or `~/.config/acp-tui/config.jsonc` when `XDG_CONFIG_HOME` is unset or not absolute (`%APPDATA%\acp-tui\config.jsonc` on Windows; a directory it has to make is readable only by you). A configuration that already exists is never replaced, not even with `--force` (which is about the command only): `install-cli` says it kept it. `--uninstall` leaves the configuration alone.
 
-`--harness <name>[,<name>...]` chooses the harnesses in effect in the configuration it creates: the same commented default with those examples uncommented under `agent_servers`, and `default_agent_server` set to `--default <name>`, else the first one named. Without `--harness`, when stdin and stdout are terminals and there is no configuration file, `install-cli` first asks which harnesses to enable (a checklist with the harnesses it finds on your `PATH` ticked, then which one starts by default) and writes the file `--harness` would have written for that answer; `q` or the end of input cancels, writing neither the command nor the file and exiting with status 1, and Ctrl+C exits with status 130 with nothing written. It asks before it writes anything, never with `--harness` or `--uninstall`, never when the file exists, and never when either stream is not a terminal. With nothing ticked, or with no terminal, the new file enables no harness, and `install-cli` adds a note saying so: run `acp-tui setup`, uncomment an entry in the file, or remove the file and run `install-cli --harness <name>` again. It takes the names of the examples under [Harnesses](#harnesses) except `deepseek`, whose entry needs a path of yours; `--harness` may be repeated. An unknown name, a `--default` that is not among them or given without `--harness`, and either of them with `--uninstall` exit with status 2 before anything is written. When the configuration already exists, it is kept as always and the command is still installed; a warning says to run `acp-tui setup --harness <names>` to apply the choice, or which entries to add by hand and what to set `default_agent_server` to. `config.dist.jsonc` stays the plain default either way.
+`--harness <name>[,<name>...]` chooses the harnesses in effect in the configuration it creates: the same commented default with those examples uncommented under `agent_servers`, and `default_agent_server` set to `--default <name>`, else the first one named. Without `--harness`, when stdin and stdout are terminals and there is no configuration file, `install-cli` first asks which harnesses to enable (a checklist with the harnesses it finds on your `PATH` ticked, then which one starts by default, in the [keyboard list](#the-keyboard-list-and-the-line-prompt), or line by line with `--plain`) and writes the file `--harness` would have written for that answer; Esc or `q` (or the end of input to the line prompt) cancels, writing neither the command nor the file and exiting with status 1, and Ctrl+C exits with status 130 with nothing written. It asks before it writes anything, never with `--harness` or `--uninstall`, never when the file exists, and never when either stream is not a terminal. With nothing ticked, or with no terminal, the new file enables no harness, and `install-cli` adds a note saying so: run `acp-tui setup`, uncomment an entry in the file, or remove the file and run `install-cli --harness <name>` again. It takes the names of the examples under [Harnesses](#harnesses) except `deepseek`, whose entry needs a path of yours; `--harness` may be repeated. An unknown name, a `--default` that is not among them or given without `--harness`, and either of them with `--uninstall` exit with status 2 before anything is written. When the configuration already exists, it is kept as always and the command is still installed; a warning says to run `acp-tui setup --harness <names>` to apply the choice, or which entries to add by hand and what to set `default_agent_server` to. `config.dist.jsonc` stays the plain default either way.
 
-Every `install-cli` run (not `--uninstall`) also writes `config.dist.jsonc` beside your configuration: the default configuration of the installed version, three `//` comment lines naming the version and saying what the file is, then exactly what `acp-tui config --print-default` prints. It replaces the previous copy each time (through a temporary file in the same directory, readable only by you), so after a `git pull` and another `bun run install-cli` it holds the new defaults while your `config.jsonc` is untouched. acp-tui never reads or watches it: an error in it is not reported and saving it reloads nothing, so it is safe to open, and edits to it are lost at the next install. To see what is new or changed, compare the two files in your editor or diff tool, or run `acp-tui config --diff-default`, which prints the difference from your file to the defaults in the terminal (it works without the dist file, for a copy of acp-tui that was never installed this way). The installer says `wrote <path>, the default configuration of this version`; if the file cannot be written (the path is a directory or a link, or the disk refuses) it prints a warning and the install still succeeds. `--uninstall` removes `config.dist.jsonc` only if its first line is the one the installer writes, so a file of your own with that name stays.
+`install-cli` reports what it did in short blocks, each a heading with its values indented below it, paths shortened with `~`:
+
+```text
+install-cli: installed the acp-tui command
+  ~/.local/bin/acp-tui
+  runs ~/src/acp-tui/packages/acp-tui/bin/acp-tui
+
+install-cli: created your configuration
+  ~/.config/acp-tui/config.jsonc
+  harnesses  claude, codex
+  default    claude
+
+install-cli: wrote the default configuration of this version, for comparison
+  ~/.config/acp-tui/config.dist.jsonc
+```
+
+For a file that was already there the second block reads `install-cli: kept your existing configuration`. A warning has a block of its own on stderr, `install-cli: warning: <what>` with the reason indented below it (for example that `~/.local/bin` is not on your `PATH`).
+
+Every `install-cli` run (not `--uninstall`) also writes `config.dist.jsonc` beside your configuration: the default configuration of the installed version, three `//` comment lines naming the version and saying what the file is, then exactly what `acp-tui config --print-default` prints. It replaces the previous copy each time (through a temporary file in the same directory, readable only by you), so after a `git pull` and another `bun run install-cli` it holds the new defaults while your `config.jsonc` is untouched. acp-tui never reads or watches it: an error in it is not reported and saving it reloads nothing, so it is safe to open, and edits to it are lost at the next install. To see what is new or changed, compare the two files in your editor or diff tool, or run `acp-tui config --diff-default`, which prints the difference from your file to the defaults in the terminal (it works without the dist file, for a copy of acp-tui that was never installed this way). The installer reports it in its own block, `install-cli: wrote the default configuration of this version, for comparison`, with the path below; if the file cannot be written (the path is a directory or a link, or the disk refuses) it prints a warning and the install still succeeds. `--uninstall` removes `config.dist.jsonc` only if its first line is the one the installer writes, so a file of your own with that name stays.
 
 On Windows the command is `acp-tui.cmd` in `%USERPROFILE%\.bun\bin` (Bun's own directory, already on the `PATH`), a batch file that runs `packages\acp-tui\src\cli.ts` with the Bun that ran `install-cli`; `--uninstall` there removes only an `acp-tui.cmd` that `install-cli` wrote. See [Installing acp-tui on Windows](install-windows.md).
 
@@ -1104,6 +1166,7 @@ These are not settings and are not in `--help` or the schema.
 | `ACP_TUI_CAPABILITIES` | Overrides the terminal's capability row for a run, on top of `terminals`: a comma list of names, each alone (on) or `name=true\|false`, such as `osc8` or `osc8=false,sgr9`; it also reaches `emoji` and `detectsUrls`, which `terminals` does not. For tests and IDE checks. |
 | `ACP_TUI_OPENER` | The program that opens links instead of `xdg-open`, `open` or, on Windows, the system's URL handler (`rundll32.exe url.dll,FileProtocolHandler`). |
 | `ACP_TUI_ROOT` | The checkout the installed stub runs. |
+| `ACP_TUI_PROMPT=lines` | `install-cli`, the first launch and `acp-tui setup` ask line by line instead of with the keyboard list ([The keyboard list and the line prompt](#the-keyboard-list-and-the-line-prompt)), as `--plain` does. |
 | `ACP_TUI_TEST_HOOKS=crash` | Test only: F12 throws an uncaught error, to exercise the crash exit path. Unreachable from the command line, the configuration or the palette. |
 
 To try a configuration without touching your own, point `XDG_CONFIG_HOME` at a temporary directory: `acp-tui config --check` and acp-tui itself read `$XDG_CONFIG_HOME/acp-tui/`.

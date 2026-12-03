@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Harness setup
+
+- `bun run install-cli`, the first plain `acp-tui` with no harness enabled, and `acp-tui setup` ask their questions in a keyboard list below the command line, in place of typing numbers or names: the arrow keys (or `k` and `j`) move, Space ticks, Enter accepts, Esc or `q` cancels, and a digit moves to that row. The terminal is always put back as it was, also after Ctrl+C or an error. In a terminal too short for the whole list, a window follows the focus with `↑ n more` and `↓ n more`.
+- The line prompt stays: `--plain` on `install-cli` and `acp-tui setup`, or `ACP_TUI_PROMPT=lines` (the first launch's switch), asks line by line as before, and it is used by itself when `TERM` is `dumb`, the terminal refuses raw input or is too short even for a window of the list.
+- `install-cli`, `acp-tui setup` and the first launch report what they did in short blocks, a heading with its values indented below it and paths shortened with `~` (`install-cli: created your configuration`, then the path, `harnesses` and `default`; setup's `changed`, `wrote your configuration`, `kept a backup of the previous file` with the command that undoes it). Warnings have blocks of their own.
+
 ## 0.7.0
 
 acp-tui finds the harnesses installed on your `PATH` and asks which to enable: when you install it, on the first plain `acp-tui` with none enabled, and whenever you run the new `acp-tui setup`, which adds harnesses to an existing configuration file without rewriting it and keeps a backup. Codex, Antigravity CLI and Cursor CLI are now checked.
