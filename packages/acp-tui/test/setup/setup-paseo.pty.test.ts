@@ -56,10 +56,9 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     await s.waitFor("enter accept", 20000);
     const first = s.screenText().join("\n");
     expect(first).toContain("  daemon    running at 127.0.0.1:6767");
-    expect(first).toMatch(/> direct only +1 claude +provider claude \(Claude\)/);
-    expect(first).toMatch(/  Paseo: start in Paseo +2 codex +provider codex \(Codex\), no fallback/);
+    expect(first).toContain("How should each harness in ~/config/acp-tui/config.jsonc run?\n\n> 1 claude  [direct only]                            provider claude (Claude)\n  2 codex   [Paseo: start in Paseo]                  provider codex (Codex), no fallback\n");
     s.sendKeys("Space");
-    await s.waitFor(/> Paseo: start in Paseo +1 claude/, 5000);
+    await s.waitFor("> 1 claude  [Paseo: start in Paseo]", 5000);
     s.sendKeys("Enter");
     await s.waitFor("enter choose", 5000);
     s.sendKeys("Enter");

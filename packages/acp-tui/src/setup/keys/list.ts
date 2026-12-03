@@ -175,6 +175,17 @@ function rowValues(spec: ListSpec, row: ListRow): readonly ListValue[] {
   return values;
 }
 
+/** Whether a checklist's rows are all tick boxes (`[ ]` and `[x]`): drawn mark first, as `[x] 1
+ *  claude`. Rows with other values (a word or a phrase per value) are drawn name first, the value in
+ *  brackets after it (`> 1 claude  [direct only]  provider claude`), as the line form reads. */
+function tickBoxes(spec: ListSpec): boolean {
+  if (spec.kind !== "checklist") return false;
+  return spec.rows.every((row) => {
+    const marks = rowValues(spec, row).map((v) => v.mark);
+    return marks.length === 2 && marks[0] === TICK_VALUES[0]!.mark && marks[1] === TICK_VALUES[1]!.mark;
+  });
+}
+
 /** The fewest rows a list shows: below this the line prompt is used instead (`listFits`). */
 export const MIN_VISIBLE_ROWS = 3;
 
@@ -233,6 +244,8 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
   const columnCount = Math.max(0, ...rows.map((r) => r.columns?.length ?? 0));
   const columnWidths = Array.from({ length: columnCount }, (_, c) => Math.max(0, ...rows.map((r) => width(scrub(r.columns?.[c] ?? "")))));
   const markWidth = spec.kind === "checklist" ? Math.max(0, ...rows.flatMap((r) => rowValues(spec, r).map((v) => width(scrub(v.mark))))) : 0;
+  const markFirst = tickBoxes(spec);
+  const valueAfter = spec.kind === "checklist" && !markFirst;
   const n = rows.length;
   const w = live && window !== undefined ? window : { start: 0, size: n };
   const [first, last] = contentRange(n, w);
@@ -243,11 +256,12 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     if (i > last) return i === w.start + w.size - 1 ? marker(`↓ ${n - 1 - last} more`) : null;
     const focused = live && i === state.focus;
     const spans: Span[] = [{ text: focused ? "> " : "  ", style: null }];
-    if (spec.kind === "checklist") spans.push({ text: `${pad(scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
+    if (markFirst) spans.push({ text: `${pad(scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
     spans.push({ text: `${String(i + 1).padEnd(numberWidth)} `, style: null });
     const name = scrub(row.name);
     spans.push({ text: name, style: focused ? "reverse" : row.fixed === true ? "dim" : null });
     let rest = " ".repeat(nameWidth - width(name));
+    if (valueAfter) rest += `  ${pad(`[${scrub(rowValues(spec, row)[state.values[i]!]!.mark)}]`, markWidth + 2)}`;
     for (let c = 0; c < columnCount; c++) rest += `  ${pad(scrub(row.columns?.[c] ?? ""), columnWidths[c]!)}`;
     if (row.detail !== undefined && row.detail !== "") rest += `  ${scrub(row.detail)}`;
     spans.push({ text: rest.trimEnd(), style: row.fixed === true && !focused ? "dim" : null });

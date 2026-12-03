@@ -255,15 +255,58 @@ describe("Keyboard checklist keys and marks", () => {
     const s = screen({ cols: 100 });
     const pending = askList(s.io, { kind: "checklist", values: THREE, rows: [{ id: "claude", name: "claude" }, { id: "codex", name: "codex" }] });
     await s.flush();
-    expect(rows(s)[0]).toBe("> direct only                           1 claude");
+    expect(rows(s)[0]).toBe("> 1 claude  [direct only]");
     await s.keys(KEY.space);
-    expect(rows(s)[0]).toBe("> Paseo: start in Paseo                 1 claude");
+    expect(rows(s)[0]).toBe("> 1 claude  [Paseo: start in Paseo]");
     await s.keys(KEY.space);
-    expect(rows(s)[0]).toBe("> Paseo: start direct, move when wanted 1 claude");
+    expect(rows(s)[0]).toBe("> 1 claude  [Paseo: start direct, move when wanted]");
     await s.keys(KEY.left);
-    expect(rows(s)[0]).toBe("> Paseo: start in Paseo                 1 claude");
+    expect(rows(s)[0]).toBe("> 1 claude  [Paseo: start in Paseo]");
     await s.keys(KEY.enter);
     expect(await pending).toEqual({ kind: "accept", values: { claude: "paseo", codex: "direct" } });
+  });
+
+  test("Three-value rows read name first: gutter, number, name, the value in brackets padded to the widest, then the detail; the final drawing alike", async () => {
+    const s = screen({ cols: 120 });
+    const pending = askList(s.io, {
+      kind: "checklist",
+      values: THREE,
+      heading: ["How should each harness run?", ""],
+      rows: [
+        { id: "claude", name: "claude", detail: "provider claude (Claude)" },
+        { id: "codex", name: "codex", detail: "provider codex (Codex), no fallback", value: "paseo" },
+      ],
+      notes: ["no Paseo provider: auggie"],
+    });
+    await s.flush();
+    expect(s.lines()).toEqual([
+      "How should each harness run?",
+      "",
+      "> 1 claude  [direct only]                            provider claude (Claude)",
+      "  2 codex   [Paseo: start in Paseo]                  provider codex (Codex), no fallback",
+      "no Paseo provider: auggie",
+      CHECKLIST_HINT,
+    ]);
+    await s.keys(KEY.down, KEY.space);
+    expect(rows(s)[1]).toBe("> 2 codex   [Paseo: start direct, move when wanted]  provider codex (Codex), no fallback");
+    // The focused name alone in reverse video.
+    expect(s.output()).toContain("\x1b[7mcodex\x1b[27m");
+    await s.keys(KEY.enter);
+    expect(await pending).toEqual({ kind: "accept", values: { claude: "direct", codex: "direct-start" } });
+    await s.flush();
+    expect(s.lines()).toContain("  2 codex   [Paseo: start direct, move when wanted]  provider codex (Codex), no fallback");
+  });
+
+  test("Three-value rows in a short terminal: one line per row, the window and its markers as for tick boxes", async () => {
+    const s = screen({ rows: 8, cols: 100 });
+    const pending = askList(s.io, { kind: "checklist", values: THREE, heading: ["Choose:"], rows: Array.from({ length: 10 }, (_, i) => ({ id: `r${i + 1}`, name: `row${i + 1}` })) });
+    await s.flush();
+    expect(s.lines()).toEqual(["Choose:", "> 1  row1   [direct only]", "  2  row2   [direct only]", "  3  row3   [direct only]", "  4  row4   [direct only]", "  ↓ 6 more", CHECKLIST_HINT]);
+    for (let i = 0; i < 9; i++) await s.keys(KEY.down);
+    expect(s.lines()).toHaveLength(7);
+    expect(s.lines().slice(1, 6)).toEqual(["  ↑ 6 more", "  7  row7   [direct only]", "  8  row8   [direct only]", "  9  row9   [direct only]", "> 10 row10  [direct only]"]);
+    await s.keys(KEY.enter);
+    expect((await pending).kind).toBe("accept");
   });
 
   test("Right steps forwards and wraps round; values per row", async () => {
