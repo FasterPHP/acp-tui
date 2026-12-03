@@ -63,7 +63,7 @@ Auggie 1.x indexes a directory for its context engine only once it is allowed. W
 
 ## Configuration basics
 
-`bun run install-cli --harness auggie` created `config.jsonc` with the `auggie` harness (or the harnesses you named) and every setting at its default (`acp-tui config --path` prints where it is); without `--harness` it enables no harness. Without a configuration file (if you never ran `install-cli`, or deleted the file) acp-tui behaves as if it held the plain default: no harness is enabled, so plain `acp-tui` asks which harnesses to enable (a checklist below the command line, with those found on the `PATH` ticked: Enter takes them) and carries on with your choice, and `acp-tui claude` says that `claude` is not configured and to uncomment its entry. If your `config.jsonc` is older than the configured-harness change (it has no `agent_servers`, and often says `"default_agent": "claude"`), add an `auggie` entry to it: run `acp-tui config --diff-default` to see what is missing, or copy the entry from `config.dist.jsonc` beside it, which every `bun run install-cli` writes. A harness works only once it has an entry under `agent_servers`: to try Claude Code or OpenCode, run `acp-tui setup` (or `acp-tui setup --harness opencode`), which adds it to your file after a backup and shows what it changed, or remove the `//` in front of its line yourself. If your file names a default harness without an entry (an older file may say `"default_agent": "claude"`), plain `acp-tui` stops with `default harness 'claude' is not configured` and says where to copy the entry from. Edit it while acp-tui runs: a saved change applies within a second. `acp-tui config --check` reports mistakes with file, line and column. Three settings worth knowing:
+From a checkout, `bun run install-cli --harness auggie` created `config.jsonc` with the `auggie` harness (or the harnesses you named) and every setting at its default (`acp-tui config --path` prints where it is); without `--harness` it enables no harness. Installing the package writes no configuration: the first plain `acp-tui` or `acp-tui setup` creates it. Without a configuration file (if you never ran `install-cli`, or deleted the file) acp-tui behaves as if it held the plain default: no harness is enabled, so plain `acp-tui` asks which harnesses to enable (a checklist below the command line, with those found on the `PATH` ticked: Enter takes them) and carries on with your choice, and `acp-tui claude` says that `claude` is not configured and to uncomment its entry. If your `config.jsonc` is older than the configured-harness change (it has no `agent_servers`, and often says `"default_agent": "claude"`), add an `auggie` entry to it: run `acp-tui config --diff-default` to see what is missing, or copy the entry from `acp-tui config --print-default` (or from `config.dist.jsonc` beside your file, which every `bun run install-cli` writes in a checkout). A harness works only once it has an entry under `agent_servers`: to try Claude Code or OpenCode, run `acp-tui setup` (or `acp-tui setup --harness opencode`), which adds it to your file after a backup and shows what it changed, or remove the `//` in front of its line yourself. If your file names a default harness without an entry (an older file may say `"default_agent": "claude"`), plain `acp-tui` stops with `default harness 'claude' is not configured` and says where to copy the entry from. Edit it while acp-tui runs: a saved change applies within a second. `acp-tui config --check` reports mistakes with file, line and column. Three settings worth knowing:
 
 - `mouse`: `"full"`, `"wheel"` or `"off"`. Use `"off"` to let the terminal select text itself.
 - `density`: how much of each turn's tool calls is shown.
@@ -108,13 +108,29 @@ The log holds method names, IDs and timings, never your prompts or the agent's t
 
 If you install Auggie 0.x with npm 11, it may warn that `node-pty`'s install script was not run. That is harmless for acp-tui.
 
+## Testing the package
+
+To try the npm package before it is published, build it from a checkout and install the tarball (`bun run pack` prints its path):
+
+```sh
+bun run pack
+bun add -g ./dist/pack/acp-tui-<version>.tgz
+acp-tui --version        # the first line ends in (package)
+```
+
+Remove it again with `bun remove -g acp-tui`. The automated check does the same into scratch directories, with Bun and with npm, and runs a session in each; it needs the npm registry and `npm` on the `PATH`, so it runs only when asked:
+
+```sh
+ACP_TUI_PACKAGE_TESTS=1 bun test packages/acp-tui/test/package/install.pty.test.ts
+```
+
 ## Privacy
 
 acp-tui sends nothing anywhere itself: it has no telemetry and makes no network calls of its own (its syntax grammars are bundled). Network traffic comes from other programs:
 
 - the harness: Auggie talks to Augment;
 - `bunx`, which fetches `claude-agent-acp` the first time a `claude` harness entry runs;
-- `bun install` and `bun run update`;
+- `bun add -g acp-tui`, `npm install -g acp-tui` and their updates, or `bun install` and `bun run update` in a checkout;
 - your browser, when you open a link.
 
 What acp-tui writes on your machine:

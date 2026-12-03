@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Installing
+
+- acp-tui is packaged for npm: `bun add -g acp-tui`, or `npm install -g acp-tui` with Bun on the `PATH` (acp-tui runs on Bun either way). Installing writes no configuration; the first plain `acp-tui` or `acp-tui setup` creates it, and `acp-tui config --print-default` takes the place of `config.dist.jsonc`. Update with `bun update -g acp-tui` or `npm update -g acp-tui`. A checkout with `bun run install-cli` works as before.
+- `acp-tui --version` prints `(package)` after the version for a package install, and the commit for a checkout. Messages and help that name `bun run install-cli` or `bun run update` name the package's commands for a package install.
+- From a package, an agent command without an entry is written with the directory first, `acp-tui . -- <command>`, because a `--` directly after the command does not reach acp-tui; a word refused that way says so.
+- `NOTICE` covers the package as well as the checkout, and the package carries `THIRD-PARTY-NOTICES.md` with the licences of the libraries built into it.
+
 ### Paseo
 
 - `"paseo_start": "direct"` on an `agent_servers` entry with `paseo_provider` starts the harness's new sessions by its own command, without the bridge, and keeps `Move this session to Paseo` for when you want one in Paseo. Sessions recorded through Paseo still reopen through it, and `-r` and `-c` list them beside the harness's own; sessions that only Paseo knows (started on the phone or in Paseo Desktop) are not listed for such an entry. Absent, or `"paseo"`, keeps today's behaviour. Like `fallback`, it needs `paseo_provider`.

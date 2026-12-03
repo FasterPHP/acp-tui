@@ -7,7 +7,7 @@ How to run acp-tui on Windows 11 (x64; Windows 10 and Windows on ARM have not be
 | Program | Why | Install |
 | --- | --- | --- |
 | Bun 1.3.14 or later | runs acp-tui | `winget install Oven-sh.Bun`, or `powershell -c "irm bun.sh/install.ps1 \| iex"` |
-| Git for Windows | the checkout, the `@` file picker, and Claude Code's shell tool | `winget install Git.Git` |
+| Git for Windows | a checkout, the `@` file picker, and Claude Code's shell tool | `winget install Git.Git` |
 | Node.js 20 or later (with npm) | Auggie and most other harnesses are npm packages | `winget install OpenJS.NodeJS.LTS` |
 | A harness | the agent you talk to | [Auggie](#3-install-a-harness) or Claude Code |
 
@@ -20,6 +20,20 @@ node --version
 ```
 
 Bun's installer adds `%USERPROFILE%\.bun\bin` to your user `PATH`. The `acp-tui` command goes there too.
+
+Install acp-tui from its package (the next section) or from a checkout of the repository (sections 1 and 2). Either way, install a harness too (section 3).
+
+## Install from the package
+
+From release 0.8.0 acp-tui is published on npm as `acp-tui`:
+
+```powershell
+bun add -g acp-tui
+```
+
+or, with Bun on your `PATH` (acp-tui runs on Bun either way), `npm.cmd install -g acp-tui`; type `acp-tui.cmd` rather than `acp-tui` after an npm install, for the reason given for Auggie in section 3. Open a new PowerShell window and check with `acp-tui --version`, whose first line ends in `(package)`. Installing writes no configuration: the first plain `acp-tui` in a terminal asks which harnesses to enable and creates the file, and `acp-tui setup --harness auggie` does it without questions. There is no `config.dist.jsonc` with a package install; `acp-tui config --print-default` prints the default configuration. To run an agent command without an entry, put the directory first: `acp-tui . -- <command>`.
+
+Update with `bun update -g acp-tui` (or `npm.cmd update -g acp-tui`) and remove it with `bun remove -g acp-tui` (or `npm.cmd uninstall -g acp-tui`). If you also have a checkout's `acp-tui.cmd`, whichever comes first on your `PATH` runs (`acp-tui --version` shows `(package)` or the commit); uninstall the one you do not use. Then continue with section 3.
 
 ## 1. Check out acp-tui and install its dependencies
 
@@ -170,5 +184,5 @@ acp-tui auggie
 - what you typed and what you expected, with a screenshot if the screen looks wrong;
 - the log, `acp-tui.log` in your temporary directory;
 - the output of `bun --version`, `node --version`, `git --version`, and `auggie --version` if you use Auggie;
-- the commit you run (`git rev-parse --short HEAD` in the checkout), your Windows version (`winver`), and the terminal with its version: Windows Terminal (Settings, About), or IntelliJ's build (Help, About);
+- the output of `acp-tui --version` (the version, and the commit for a checkout), your Windows version (`winver`), and the terminal with its version: Windows Terminal (Settings, About), or IntelliJ's build (Help, About);
 - whether PowerShell was Windows PowerShell 5.1 or PowerShell 7 (`$PSVersionTable.PSVersion`).
