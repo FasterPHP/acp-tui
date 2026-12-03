@@ -304,7 +304,7 @@ describe("Prompt front end: the keyboard list", () => {
     expect(lines).toContain("  [x] 1  claude    Claude Code         found: ~/.local/bin/claude");
     expect(lines).toContain("  [x] 2  codex     OpenAI Codex        not found");
     expect(lines).toContain("Which should acp-tui start by default?");
-    expect(lines).toContain("  1 claude");
+    expect(lines).toContain("✓ 1 claude");
   });
 
   test("Picked with keys: the default question lists claude focused and codex, Down and Enter answer codex", async () => {

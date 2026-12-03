@@ -237,7 +237,7 @@ function follow(n: number, w: Window, focus: number): Window {
 
 /** The lines of the live (or final) list, each already cut to `limit` cells. The live list shows
  *  the rows in `window`; the final one every row. */
-function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, live: boolean, window?: Window): string[] {
+function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, live: boolean, window?: Window, chosen?: number): string[] {
   const rows = spec.rows;
   const numberWidth = String(rows.length).length;
   const nameWidth = Math.max(0, ...rows.map((r) => width(scrub(r.name))));
@@ -255,7 +255,8 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     if (i < first) return i === w.start ? marker(`↑ ${first} more`) : null;
     if (i > last) return i === w.start + w.size - 1 ? marker(`↓ ${n - 1 - last} more`) : null;
     const focused = live && i === state.focus;
-    const spans: Span[] = [{ text: focused ? "> " : "  ", style: null }];
+    // An accepted pick marks its answer in the final drawing, so the scrollback shows what was chosen.
+    const spans: Span[] = [{ text: focused ? "> " : !live && i === chosen ? "✓ " : "  ", style: null }];
     if (markFirst) spans.push({ text: `${pad(scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
     spans.push({ text: `${String(i + 1).padEnd(numberWidth)} `, style: null });
     const name = scrub(row.name);
@@ -304,9 +305,9 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
     let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight) }, state.focus);
     let drawnLines = 0;
     const limit = () => Math.max(1, drawnColumns - 1);
-    const draw = (live: boolean): void => {
+    const draw = (live: boolean, chosen?: number): void => {
       window = follow(rows.length, window, state.focus);
-      const texts = lines(spec, state, limit(), noColor, live, window);
+      const texts = lines(spec, state, limit(), noColor, live, window, chosen);
       const up = drawnLines > 0 ? `\r${CSI}${drawnLines}A` : "";
       // The final drawing has no hint row: the line it held is erased and becomes the line below.
       const leftover = drawnLines > texts.length ? Array.from({ length: drawnLines - texts.length }, () => ERASE_LINE + "\r\n").join("") : "";
@@ -334,7 +335,7 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
       for (const stop of stops.splice(0)) stop();
       decoder.dispose();
       try {
-        draw(false);
+        draw(false, spec.kind === "pick" && outcome.kind === "accept" ? state.focus : undefined);
         io.write(SHOW_CURSOR);
       } catch (error) {
         reject(error);

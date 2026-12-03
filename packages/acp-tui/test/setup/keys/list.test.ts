@@ -66,6 +66,16 @@ describe("Keyboard checklist", () => {
     expect(s.lines()).toEqual(["Which should acp-tui start by default?", "  1 claude", "> 2 codex", PICK_HINT]);
     await s.keys(KEY.enter);
     expect(await pending).toEqual({ kind: "accept", picked: "codex" });
+    // The final drawing keeps the answer in the scrollback: no focus marker, a tick on the picked row.
+    expect(s.lines()).toEqual(["Which should acp-tui start by default?", "  1 claude", "✓ 2 codex"]);
+  });
+
+  test("a cancelled pick marks no row", async () => {
+    const s = screen();
+    const pending = askList(s.io, { kind: "pick", rows: [{ id: "a", name: "a" }, { id: "b", name: "b" }] });
+    await s.keys("q");
+    expect(await pending).toEqual({ kind: "cancel" });
+    expect(s.lines()).toEqual(["  1 a", "  2 b"]);
   });
 
   test("a pick starts on the suggested row", async () => {
@@ -386,7 +396,7 @@ describe("Keyboard checklist keys and marks", () => {
     const pending = askList(s.io, { kind: "pick", rows: [{ id: "a", name: "a\x1b[31mb", detail: "x\x07y" }] });
     await s.keys(KEY.enter);
     await pending;
-    expect(s.lines()).toContain("  1 a?[31mb  x?y");
+    expect(s.lines()).toContain("✓ 1 a?[31mb  x?y");
   });
 });
 
