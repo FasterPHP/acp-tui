@@ -164,8 +164,8 @@ describe("Paseo Desktop, by the bridge's rules", () => {
   test("Linux: a paseo*.desktop file under XDG_DATA_HOME or XDG_DATA_DIRS, or paseo-desktop on the PATH; nothing else", () => {
     const w = paseoWorld();
     expect(desktopInstalled({ env: w.env, platform: "linux" })).toBe(false);
-    mkdirSync(join(w.env.XDG_DATA_HOME, "applications"), { recursive: true });
-    writeFileSync(join(w.env.XDG_DATA_HOME, "applications", "paseo-desktop.desktop"), "");
+    mkdirSync(join(w.env.XDG_DATA_HOME!, "applications"), { recursive: true });
+    writeFileSync(join(w.env.XDG_DATA_HOME!, "applications", "paseo-desktop.desktop"), "");
     expect(desktopInstalled({ env: w.env, platform: "linux" })).toBe(true);
     expect(desktopInstalled({ env: { PATH: "/opt/p" }, platform: "linux", exists: (p) => p === join("/opt/p", "paseo-desktop"), list: () => [] })).toBe(true);
   });

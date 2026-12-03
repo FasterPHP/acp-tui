@@ -112,9 +112,15 @@ export interface PaseoPlan {
   readonly changes: readonly PaseoChange[];
 }
 
-export type PaseoRefusal =
-  | { readonly ok: false; readonly reason: "parse" | "shape"; readonly message: string; readonly manual: readonly string[] }
-  | { readonly ok: false; readonly reason: "comment" | "check"; readonly message: string; readonly failures: readonly string[]; readonly manual: readonly string[] };
+/** Why nothing is written: the file does not parse or has no `agent_servers` object, a removal
+ *  would take a comment, or the result failed its check; with the keys to set by hand. */
+export interface PaseoRefusal {
+  readonly ok: false;
+  readonly reason: "parse" | "shape" | "comment" | "check";
+  readonly message: string;
+  readonly failures: readonly string[];
+  readonly manual: readonly string[];
+}
 
 export interface PaseoPlanOptions {
   readonly env?: Env;
@@ -190,13 +196,14 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
   const root = parseTree(body, errors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
   if (errors.length > 0) {
     const at = position(lineStarts(body), errors[0]!.offset);
-    return { ok: false, reason: "parse", message: `does not parse: ${printParseErrorCode(errors[0]!.error)} at line ${at.line}, column ${at.column}`, manual: [] };
+    const message = `does not parse: ${printParseErrorCode(errors[0]!.error)} at line ${at.line}, column ${at.column}`;
+    return { ok: false, reason: "parse", message, failures: [message], manual: [] };
   }
   const servers = root?.type === "object" ? root.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
   const parsedServers = (parse(body, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {};
   const planned = choice.rows.map((row) => ({ name: row.name, to: row.to, ops: keyOps(parsedServers[row.name], row.to, row.provider) })).filter((r) => r.ops.length > 0);
   const manual = manualPaseoLines(planned, choice.defaultName);
-  if (planned.length > 0 && servers?.type !== "object") return { ok: false, reason: "shape", message: "has no agent_servers object", manual };
+  if (planned.length > 0 && servers?.type !== "object") return { ok: false, reason: "shape", message: "has no agent_servers object", failures: ["the file has no agent_servers object"], manual };
 
   const starts = lineStarts(body);
   const lineOf = (offset: number) => position(starts, offset).line - 1;

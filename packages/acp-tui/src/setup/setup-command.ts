@@ -18,7 +18,8 @@ import { harnessChoice, splitHarnessNames, type HarnessChoice } from "../config/
 import { addedHarnesses, changeLines, commitChoice, planChoice, readSetupFile, shortPath, type ApplyOptions, type SetupFile } from "./apply.ts";
 import { detectHarnesses, installedHarnesses, type DetectOptions, type HarnessDetection } from "./detect.ts";
 import type { KeyTerminal } from "./keys/terminal.ts";
-import { checklistText, lineIo, openPrompter, type PromptIo } from "./prompt.ts";
+import type { PaseoCheckOptions } from "./paseo/check.ts";
+import { checklistText, lineIo, openPrompter, type Prompter, type PromptIo } from "./prompt.ts";
 
 export interface SetupIo {
   readonly stdout: { readonly isTTY?: boolean | undefined; write(text: string): unknown };
@@ -35,9 +36,16 @@ export interface SetupIo {
 export interface SetupContext extends ApplyOptions {
   /** Detection's seams (`PATH`, `which`, home); `env` and `platform` default to the context's. */
   readonly detect?: DetectOptions;
+  /** `setup paseo`'s check seams (the PATH lookup, Paseo Desktop's paths, the bridge's start, the
+   *  bound); `env` and `platform` are the context's. */
+  readonly paseo?: Omit<PaseoCheckOptions, "bridge" | "env" | "platform">;
 }
 
+/** The parts `setup` takes as its first word (setup-paseo-and-npm, design D5). */
+export const SETUP_PARTS = ["paseo"] as const;
+
 export const SETUP_HELP = `Usage: acp-tui setup [--harness <name>[,<name>...]] [--default <name>] [--yes] [--plain]
+       acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]
 
 Enables harnesses in your configuration file. Without --harness it lists
 the harnesses (those your file enables ticked), asks which to enable and,
@@ -55,6 +63,9 @@ existing file it shows the changes, asks, and keeps a backup.
   --plain            Ask line by line (type numbers or names) instead of
                      with the arrow keys; ACP_TUI_PROMPT=lines does the
                      same.
+
+acp-tui setup paseo sets up harnesses to run through Paseo; see
+acp-tui setup paseo --help.
 `;
 
 interface SetupArgs {
@@ -96,7 +107,7 @@ function parseSetupArgs(args: readonly string[]): SetupArgs {
   return { harness, defaultName, yes, help, plain };
 }
 
-const isTerminal = (io: SetupIo): boolean => io.stdin?.isTTY === true && io.stdout.isTTY === true;
+export const isTerminal = (io: SetupIo): boolean => io.stdin?.isTTY === true && io.stdout.isTTY === true;
 
 /** The choice `--harness` and `--default` give for this file, or an argument error. */
 function commandLineChoice(file: SetupFile, args: SetupArgs): HarnessChoice {
@@ -121,7 +132,7 @@ function commandLineChoice(file: SetupFile, args: SetupArgs): HarnessChoice {
 }
 
 /** The questions' answer for `Write these changes ...? [Y/n]`: true to write. */
-async function confirm(io: PromptIo, path: string): Promise<boolean> {
+export async function confirm(io: PromptIo, path: string): Promise<boolean> {
   for (;;) {
     io.write(`Write these changes to ${path}? [Y/n] `);
     const line = await io.readLine();
@@ -133,8 +144,23 @@ async function confirm(io: PromptIo, path: string): Promise<boolean> {
   }
 }
 
-/** Runs `acp-tui setup ...`; returns the exit status. */
+/** The setup questions' front end for `io`: the keyboard list unless `plain`, the environment or
+ *  the terminal says otherwise; an injected line reader without `keys` (the tests' scripted user)
+ *  means the line prompt. */
+export function setupPrompter(io: SetupIo, plain: boolean, env: Readonly<Record<string, string | undefined>>): Prompter {
+  const keys = io.keys ?? (io.prompt !== undefined ? () => null : undefined);
+  return openPrompter({ plain, env, ...(keys !== undefined ? { keys } : {}), lines: io.prompt ?? (() => lineIo()) });
+}
+
+/** Runs `acp-tui setup ...`; returns the exit status. A first word that is not an option chooses a
+ *  part (`paseo`); any other word exits 2 naming the parts. */
 export async function runSetupCommand(args: readonly string[], io: SetupIo, context: SetupContext = {}): Promise<number> {
+  const part = args[0];
+  if (part !== undefined && !part.startsWith("-")) {
+    if (part === "paseo") return (await import("./paseo/command.ts")).runSetupPaseoCommand(args.slice(1), io, context);
+    io.stderr.write(`acp-tui: setup: '${part.replace(/[\u0000-\u001f\u007f-\u009f]/g, "?")}' is not a part of setup; the parts are: ${SETUP_PARTS.join(", ")} (acp-tui setup paseo), or no part for the harnesses\n`);
+    return 2;
+  }
   const out = (lines: readonly string[]) => void io.stdout.write(lines.map((l) => `${l}\n`).join(""));
   const fail = (lines: readonly string[]) => void io.stderr.write(lines.map((l, i) => `${i === 0 ? "acp-tui: setup: " : ""}${l}\n`).join(""));
   let parsed: SetupArgs;
@@ -161,9 +187,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
   const terminal = isTerminal(io);
 
   let choice: HarnessChoice;
-  // An injected line reader without `keys` (the tests' scripted user) means the line prompt.
-  const keys = io.keys ?? (io.prompt !== undefined ? () => null : undefined);
-  const prompter = openPrompter({ plain: parsed.plain, env: context.env ?? process.env, ...(keys !== undefined ? { keys } : {}), lines: io.prompt ?? (() => lineIo()) });
+  const prompter = setupPrompter(io, parsed.plain, context.env ?? process.env);
   try {
     if (parsed.harness.length > 0) {
       try {
