@@ -48,4 +48,35 @@ describe("harnessProviders", () => {
     expect(offered.map((p) => [p.name, p.offer])).toEqual([["claude", "unavailable-in-paseo"], ["x", "unavailable-in-paseo"], ["codex", "available"], ["auggie", "none"]]);
     expect(harnessProviders([{ name: "x", paseoProvider: "gone" }], null)[0]!.offer).toBe("available");
   });
+
+  test("Provider matched by name: with no map entry and no provider named auggie, the one available provider auggie-acp is auggie's, by prefix", () => {
+    const offered = harnessProviders(names("auggie"), [{ id: "auggie-acp", label: "Auggie", status: "ready" }, ...ready("claude")]);
+    expect(offered[0]).toEqual({ name: "auggie", provider: "auggie-acp", source: "prefix", label: "Auggie", unavailable: false, offer: "available" });
+    // Not without the daemon's list, and not from an unavailable provider.
+    expect(harnessProviders(names("auggie"), null)[0]!.provider).toBeNull();
+    expect(harnessProviders(names("auggie"), [{ id: "auggie-acp", label: "Auggie", status: "unavailable" }])[0]!.provider).toBeNull();
+    // A provider that only contains the name, or starts with it without the hyphen, is not matched.
+    expect(harnessProviders(names("auggie"), ready("my-auggie", "auggiex"))[0]!.provider).toBeNull();
+  });
+
+  test("Two prefix matches give none: auggie-acp and auggie-beta both listed and available, so auggie has no provider", () => {
+    expect(harnessProviders(names("auggie"), ready("auggie-acp", "auggie-beta"))[0]).toMatchObject({ provider: null, source: null, offer: "none" });
+    // An unavailable second one does not count.
+    expect(harnessProviders(names("auggie"), [...ready("auggie-acp"), { id: "auggie-beta", label: "B", status: "unavailable" }])[0]).toMatchObject({ provider: "auggie-acp", source: "prefix" });
+  });
+
+  test("Map wins over prefix: claude with claude and claude-acp listed keeps claude; a provider named like the entry also wins", () => {
+    expect(harnessProviders(names("claude"), ready("claude", "claude-acp"))[0]).toMatchObject({ provider: "claude", source: "map" });
+    expect(harnessProviders(names("muse"), ready("muse", "muse-acp"))[0]).toMatchObject({ provider: "muse", source: "name" });
+  });
+
+  test("Commented provider line: used after the entry's own and before the map; with the daemon's list only when listed, else the next rule", () => {
+    const listed = ready("auggie-acp", "claude", "claude-alt");
+    expect(harnessProviders([{ name: "auggie", commentedProvider: "auggie-acp" }], listed)[0]).toMatchObject({ provider: "auggie-acp", source: "comment", offer: "available" });
+    expect(harnessProviders([{ name: "claude", commentedProvider: "claude-alt" }], listed)[0]).toMatchObject({ provider: "claude-alt", source: "comment" });
+    expect(harnessProviders([{ name: "claude", paseoProvider: "claude", commentedProvider: "claude-alt" }], listed)[0]).toMatchObject({ provider: "claude", source: "entry" });
+    expect(harnessProviders([{ name: "claude", commentedProvider: "gone" }], listed)[0]).toMatchObject({ provider: "claude", source: "map" });
+    expect(harnessProviders([{ name: "auggie", commentedProvider: "gone" }], null)[0]).toMatchObject({ provider: "gone", source: "comment", offer: "available" });
+    expect(harnessProviders([{ name: "auggie", commentedProvider: "auggie-acp" }], [{ id: "auggie-acp", label: "A", status: "unavailable" }])[0]).toMatchObject({ provider: "auggie-acp", offer: "none" });
+  });
 });

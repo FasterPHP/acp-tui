@@ -7,7 +7,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "jsonc-parser";
-import { checkPaseoSetup, entryValue, keyOps, planPaseoSetup, type PaseoPlan, type PaseoRowChoice } from "../../../src/setup/paseo/edit.ts";
+import { checkedProblems } from "../../../src/setup/edit.ts";
+import { checkPaseoSetup, commentedKeys, entryValue, keyOps, planPaseoSetup, type PaseoPlan, type PaseoRowChoice } from "../../../src/setup/paseo/edit.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 const fixture = (name: string): string => readFileSync(join(FIXTURES, `${name}.jsonc`), "utf8");
@@ -202,5 +203,115 @@ describe("the result check", () => {
   test("checkPaseoSetup names a changed other entry, a gained entry and another setting", () => {
     const after = ONE_LINE.replace(`"codex-acp"`, `"other"`).replace(`  },\n}`, `    "x": { "command": "x" },\n  },\n  "mouse": "off",\n}`);
     expect(checkPaseoSetup(ONE_LINE, after, { entries: {}, defaultName: null }, { platform: "linux", env: ENV })).toEqual(expect.arrayContaining(["agent_servers gained x", "the codex entry changed", "mouse changed"]));
+  });
+});
+
+/** An auggie entry whose Paseo keys are commented out, as a user leaves them. */
+const AUGGIE = `{
+  "agent_servers": {
+    "auggie": {
+      "command": "auggie",
+      "args": ["--acp"],
+      // "paseo_provider": "auggie-acp",
+      // "fallback": "direct"
+    },
+    "claude": { "command": "bunx", "args": ["x"] },
+  },
+  "default_agent_server": "auggie",
+}
+`;
+const count = (text: string, word: string) => text.split(word).length - 1;
+
+describe("commented lines", () => {
+  test("commentedKeys: line comments alone on their line directly in the entry, with or without a space and a comma; not block comments, trailing comments, nested objects or other places", () => {
+    const text = `{
+  // "paseo_provider": "top",
+  "agent_servers": {
+    "a": {
+      "command": "a",
+      //"paseo_provider":"a-one"
+      // "paseo_provider": "a-two",
+      // "paseo_start": "direct",
+      "env": {
+        // "fallback": "direct"
+      },
+      /* "fallback": "direct" */
+    },
+    "b": { "command": "b", // "paseo_provider": "b-x"
+    },
+    "c": {
+      "command": "c",
+      "paseo_provider": "c-live",
+      // "paseo_provider": "c-old"
+    },
+  },
+}
+`;
+    const found = commentedKeys(text);
+    expect([...found.keys()]).toEqual(["a"]);
+    expect([...found.get("a")!.values()].map((k) => [k.key, k.value, k.comma])).toEqual([["paseo_provider", "a-one", false], ["paseo_start", "direct", true]]);
+  });
+
+  test("Commented provider line: start in Paseo uncomments paseo_provider and fallback in place, leaving one paseo_provider line; the file passes the configuration check", () => {
+    const result = ok(plan(AUGGIE, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
+    expect(result.text).toBe(AUGGIE.replace(`// "paseo_provider": "auggie-acp",`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback": "direct"`, `"fallback": "direct"`));
+    expect(count(result.text, `"paseo_provider"`)).toBe(1);
+    expect(changedLines(AUGGIE, result.text)).toEqual([6, 7]);
+    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+    expect(checkedProblems(result.text, "linux", ENV)).toEqual(checkedProblems(AUGGIE, "linux", ENV));
+    expect(result.changes[0]).toMatchObject({ kind: "entry", name: "auggie", ops: [{ key: "paseo_provider", value: "auggie-acp" }, { key: "fallback", value: "direct" }], line: 3 });
+  });
+
+  test("Commented provider line with another value: the uncommented line takes the chosen provider", () => {
+    const result = ok(plan(AUGGIE, [{ name: "auggie", to: "paseo", provider: "auggie-next" }]));
+    expect(result.text.split("\n")[5]).toBe(`      "paseo_provider": "auggie-next",`);
+  });
+
+  test("Commented fallback line uncommented: with paseo_provider live and fallback commented, start in Paseo uncomments fallback in place and adds the comma it needs", () => {
+    const text = AUGGIE.replace(`// "paseo_provider": "auggie-acp",`, `"paseo_provider": "auggie-acp"`).replace(`// "fallback": "direct"`, `//"fallback": "never"`);
+    const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
+    expect(result.text.split("\n").slice(4, 8)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct"`, `    },`]);
+    expect(count(result.text, `"fallback"`)).toBe(1);
+  });
+
+  test("start direct on a commented entry: paseo_provider uncommented, the fallback line left commented, paseo_start inserted after the provider", () => {
+    const result = ok(plan(AUGGIE, [{ name: "auggie", to: "direct-start", provider: "auggie-acp" }]));
+    expect(result.text.split("\n").slice(3, 10)).toEqual([
+      `      "command": "auggie",`,
+      `      "args": ["--acp"],`,
+      `      "paseo_provider": "auggie-acp",`,
+      `      "paseo_start": "direct",`,
+      `      // "fallback": "direct"`,
+      `    },`,
+      `    "claude": { "command": "bunx", "args": ["x"] },`,
+    ]);
+    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", paseo_start: "direct" });
+  });
+
+  test("commas: a property before the comment without one gains it; a commented line without one gains it when a property follows", () => {
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie"\n      // "paseo_provider": "auggie-acp"\n      , "args": ["--acp"]\n    },\n  },\n}\n`;
+    const middle = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      // "paseo_provider": "auggie-acp"\n      "args": ["--acp"]\n    },\n  },\n}\n`;
+    const last = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"]\n      // "paseo_provider": "auggie-acp"\n      // "fallback": "direct"\n    },\n  },\n}\n`;
+    for (const t of [text, middle, last]) {
+      const result = ok(plan(t, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
+      expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+      expect(count(result.text, "//")).toBe(0);
+    }
+    expect(ok(plan(middle, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }])).text.split("\n")[4]).toBe(`      "paseo_provider": "auggie-acp",`);
+    expect(ok(plan(last, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }])).text.split("\n").slice(4, 7)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct"`]);
+  });
+
+  test("a CRLF file keeps its line endings when a line is uncommented, and of two commented provider lines the first is used", () => {
+    const text = AUGGIE.replace(`// "fallback": "direct"`, `// "paseo_provider": "auggie-other"`).replaceAll("\n", "\r\n");
+    const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
+    expect(result.text.split("\r\n").slice(5, 8)).toEqual([`      "paseo_provider": "auggie-acp",`, `      "fallback": "direct",`, `      // "paseo_provider": "auggie-other"`]);
+    expect(result.text.replaceAll("\r\n", "")).not.toContain("\n");
+    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+  });
+
+  test("Direct only leaves comments alone: an entry with only commented Paseo lines set to direct only plans nothing", () => {
+    const result = ok(plan(AUGGIE, [{ name: "auggie", to: "direct", provider: "auggie-acp" }]));
+    expect(result.text).toBe(AUGGIE);
+    expect(result.changes).toEqual([]);
   });
 });

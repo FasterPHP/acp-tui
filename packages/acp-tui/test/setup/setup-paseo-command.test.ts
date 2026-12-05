@@ -305,6 +305,52 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"] });
   });
 
+  test("Commented provider line: auggie with commented paseo_provider and fallback is a row to choose with the comment detail; start in Paseo uncomments both in place, one paseo_provider line, and config --check is clean", async () => {
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n  },\n}\n`;
+    const w = world(text, ["--paseo-providers", "auggie-acp:Auggie,claude:Claude"]);
+    const io = streams(true, ["1p", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
+    expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie), from a commented line\n");
+    const after = readFileSync(w.file, "utf8");
+    expect(after).toBe(text.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback"`, `"fallback"`));
+    expect(after.split(`"paseo_provider"`).length - 1).toBe(1);
+    expect(backups(w).length).toBe(1);
+    const check = Bun.spawnSync([process.execPath, join(import.meta.dir, "../../src/cli.ts"), "config", "--check"], { cwd: w.home, env: w.env });
+    expect(check.stdout.toString()).toBe("no configuration problems\n");
+  });
+
+  test("Commented fallback line uncommented: --harness auggie=paseo with paseo_provider commented and the daemon not answering uses the comment and uncomments fallback", async () => {
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp"\n      // "fallback": "direct",\n    },\n  },\n}\n`;
+    const w = world(text, ["--paseo-daemon", "down"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["paseo", "--harness", "auggie=paseo", "--yes"], io, context(w))).toBe(0);
+    expect(readFileSync(w.file, "utf8")).toBe(text.replace(`//"paseo_provider": "auggie-acp"`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback"`, `"fallback"`));
+  });
+
+  test("Direct only leaves comments alone: accepting auggie at direct only writes nothing and keeps its commented lines", async () => {
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n  },\n}\n`;
+    const w = world(text, ["--paseo-providers", "auggie-acp:Auggie"]);
+    expect(await runSetupCommand(["paseo", "--harness", "auggie=direct", "--yes"], streams(false), context(w))).toBe(0);
+    expect(readFileSync(w.file, "utf8")).toBe(text);
+    expect(backups(w)).toEqual([]);
+  });
+
+  test("Provider matched by name: auggie without Paseo keys and a daemon listing auggie-acp is a row with the name detail, and start in Paseo writes auggie-acp", async () => {
+    const text = `{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n  },\n}\n`;
+    const w = world(text, ["--paseo-providers", "auggie-acp:Auggie,claude:Claude"]);
+    const io = streams(true, ["1p", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
+    expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie), matched by name\n");
+    expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+  });
+
+  test("Two prefix matches give none: with auggie-acp and auggie-beta listed, auggie is an x row", async () => {
+    const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "claude": { "command": "bunx", "args": ["x"] },\n  },\n}\n`, ["--paseo-providers", "auggie-acp,auggie-beta,claude-acp,claude"]);
+    const io = streams(false);
+    await runSetupCommand(["paseo", "--check"], io, context(w));
+    expect(io.out()).toContain("  1 claude  [direct only]                            Provider: claude\n  x auggie  (no provider available)\n");
+  });
+
   test("Components block heading: --check lists the components, the available providers and the harnesses with x for those without one; the exit status as before", async () => {
     const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct" },\n  },\n}\n`, ["--paseo-providers", "claude:Claude,pi:Pi:unavailable"]);
     const io = streams(false);

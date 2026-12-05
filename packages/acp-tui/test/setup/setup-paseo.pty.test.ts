@@ -80,13 +80,13 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp", "fallback": "direct" },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "paseo-auggie": { "command": "paseo-acp-bridge", "args": [] },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "paseo-claude": { "command": "paseo-acp-bridge", "args": [] },\n  },\n  "default_agent_server": "claude",\n}\n`;
     w.writeConfig(text);
     w.stub("paseo");
-    w.bridge(["--paseo-providers", "claude:Claude:unavailable,opencode:OpenCode:unavailable,auggie-acp:Auggie ACP,claude-acp:Claude (custom)"]);
+    w.bridge(["--paseo-providers", "claude:Claude:unavailable,opencode:OpenCode:unavailable,auggie-acp:Auggie ACP:unavailable,claude-acp:Claude (custom)"]);
     const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
     sessions.push(s);
     await s.waitFor("enter accept", 20000);
     const screen = s.screenText().join("\n");
     expect(screen).toContain(
-      "\nAvailable providers:\n  auggie-acp\n  claude-acp\n\nHow should each harness enabled for acp-tui run?\n\n" +
+      "\nAvailable providers:\n  claude-acp\n\nHow should each harness enabled for acp-tui run?\n\n" +
         "> 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude (custom))\n" +
         "  x opencode      (no provider available)\n" +
         "  x paseo-auggie  (no provider available)\n" +
@@ -99,6 +99,26 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys("Esc");
     expect(await s.wait(15000)).toBe(1);
     expect(s.screenText().join("\n")).toContain("  x paseo-claude  (no provider available)\nSetup cancelled; nothing was written.");
+    expect(readFileSync(w.file, "utf8")).toBe(text);
+  });
+
+  test("Commented provider line and Provider matched by name: auggie from its commented line and goose by prefix are rows to choose with where the provider came from", async () => {
+    const w = paseoWorld("acp-tui-setup-paseo-pty-");
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n    "claude": { "command": "bunx", "args": ["x"] },\n    "goose": { "command": "goose", "args": ["acp"] },\n  },\n  "default_agent_server": "auggie",\n}\n`;
+    w.writeConfig(text);
+    w.stub("paseo");
+    w.bridge(["--paseo-providers", "auggie-acp:Auggie,claude:Claude,claude-acp:Claude ACP,goose-acp:Goose"]);
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("enter accept", 20000);
+    expect(s.screenText().join("\n")).toContain(
+      "How should each harness enabled for acp-tui run?\n\n" +
+        "> 1 auggie  [direct only]                            Provider: auggie-acp (Auggie), from a commented line\n" +
+        "  2 claude  [direct only]                            Provider: claude (Claude)\n" +
+        "  3 goose   [direct only]                            Provider: goose-acp (Goose), matched by name\n",
+    );
+    s.sendKeys("Esc");
+    expect(await s.wait(15000)).toBe(1);
     expect(readFileSync(w.file, "utf8")).toBe(text);
   });
 

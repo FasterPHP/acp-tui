@@ -51,4 +51,4 @@ A harness can run through [Paseo](configuration.md#paseo) when Paseo has a provi
 | `pi` | `pi` |
 | `agy` | `antigravity` |
 
-Auggie, Cursor CLI, Goose and Qwen Code have no Paseo provider. When Paseo's daemon answers, its own list of providers wins: a provider it does not list is not offered, and an entry whose name is a provider it lists is offered with that provider. An entry's own `paseo_provider` always wins, listed or not, so a provider you configured in Paseo yourself works too.
+Auggie, Cursor CLI, Goose and Qwen Code have no built-in Paseo provider. When Paseo's daemon answers, its own list of providers wins: a provider it does not list is not offered, an entry whose name is a provider it lists is offered with that provider, and failing that, an entry is offered the one available provider whose ID starts with its name and a hyphen (`auggie-acp` for `auggie`). A commented-out `// "paseo_provider": "<id>"` line in the entry counts before all of these when the daemon lists that provider (or gave no list). An entry's own `paseo_provider` always wins, listed or not, so a provider you configured in Paseo yourself works too.

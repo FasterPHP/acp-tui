@@ -20,6 +20,10 @@
 // - A removal that would take a comment with it is refused: nothing is written, and the keys to set
 //   by hand are printed.
 //
+// - A key to set that the entry has only as a commented-out line (`// "paseo_provider": "x",`, see
+//   `commentedKeys`) is uncommented in place, with the value set, before the rest is planned, so the
+//   entry never gains a second line for it; commas are added where the uncommented line needs them.
+//
 // The default is set as `acp-tui setup` sets it (`planSetup` with no harness to add). Line endings
 // and a byte order mark are kept. The result is checked before it is returned (`checkPaseoSetup`).
 //
@@ -161,6 +165,10 @@ interface Edit {
 }
 
 // jsonc-parser's SyntaxKind (a const enum, which isolated modules cannot read).
+const OPEN_BRACE = 1;
+const CLOSE_BRACE = 2;
+const OPEN_BRACKET = 3;
+const CLOSE_BRACKET = 4;
 const COMMA = 5;
 const LINE_COMMENT = 12;
 const BLOCK_COMMENT = 13;
@@ -184,6 +192,137 @@ function commaAfter(text: string, offset: number): boolean {
   return scanner.scan() === COMMA;
 }
 
+/** A key an entry has only as a commented-out line: its value and the comment's place in the text
+ *  (without a byte order mark). */
+export interface CommentedKey {
+  readonly key: PaseoKey;
+  readonly value: string;
+  readonly offset: number;
+  readonly length: number;
+  /** The commented line ends with a comma. */
+  readonly comma: boolean;
+}
+
+const COMMENTED_KEY = /^\/\/\s*("(?:paseo_provider|fallback|paseo_start)")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*(,?)\s*$/;
+
+/** The `agent_servers` object node of a text without its byte order mark. */
+function serversNode(body: string): Node | undefined {
+  const root = parseTree(body, [], { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
+  const servers = root?.type === "object" ? root.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
+  return servers?.type === "object" ? servers : undefined;
+}
+
+/**
+ * The Paseo keys each `agent_servers` entry has only as commented-out lines, by entry name: a line
+ * comment alone on its line, directly inside the entry's braces (not in a nested object or array),
+ * reading `// "paseo_provider": "<id>"` (or `fallback`, `paseo_start`), with or without a space after
+ * `//` and a trailing comma. Block comments, comments after a property and comments elsewhere do not
+ * count; a key that is also active in the entry is left out; of two commented lines for one key the
+ * first counts. Offsets are in the text without its byte order mark.
+ */
+export function commentedKeys(text: string): Map<string, Map<PaseoKey, CommentedKey>> {
+  const body = text.startsWith("\uFEFF") ? text.slice(1) : text;
+  const out = new Map<string, Map<PaseoKey, CommentedKey>>();
+  const servers = serversNode(body);
+  const starts = lineStarts(body);
+  for (const property of servers?.children ?? []) {
+    const name = property.children?.[0]?.value;
+    const object = property.children?.[1];
+    if (typeof name !== "string" || object?.type !== "object") continue;
+    const active = new Set((object.children ?? []).map((p) => p.children?.[0]?.value));
+    const found = new Map<PaseoKey, CommentedKey>();
+    const scanner = createScanner(body, false);
+    scanner.setPosition(object.offset);
+    const end = object.offset + object.length;
+    let depth = 0;
+    for (;;) {
+      const kind = scanner.scan();
+      const offset = scanner.getTokenOffset();
+      if (kind === EOF || offset >= end) break;
+      if (kind === OPEN_BRACE || kind === OPEN_BRACKET) depth++;
+      else if (kind === CLOSE_BRACE || kind === CLOSE_BRACKET) depth--;
+      else if (kind === LINE_COMMENT && depth === 1) {
+        const line = position(starts, offset).line - 1;
+        if (body.slice(starts[line]!, offset).trim() !== "") continue;
+        const length = scanner.getTokenLength();
+        const match = COMMENTED_KEY.exec(body.slice(offset, offset + length));
+        if (match === null) continue;
+        let key: PaseoKey;
+        let value: unknown;
+        try {
+          key = JSON.parse(match[1]!) as PaseoKey;
+          value = JSON.parse(match[2]!);
+        } catch {
+          continue;
+        }
+        if (typeof value !== "string" || value === "" || active.has(key) || found.has(key)) continue;
+        found.set(key, { key, value, offset, length, comma: match[3] === "," });
+      }
+    }
+    if (found.size > 0) out.set(name, found);
+  }
+  return out;
+}
+
+/**
+ * The text with the commented lines of `uncomment` (per entry, the keys to set and their values)
+ * made active in place, at the comment's indentation: `// "paseo_provider": "x"` becomes
+ * `"paseo_provider": "<value>"`. A comma is added after the live property before an uncommented line
+ * when it has none, and after an uncommented line when a property or another uncommented line follows
+ * it in the entry; a comma the commented line had is kept. Works on the text without a byte order mark.
+ */
+function uncommentKeys(body: string, uncomment: ReadonlyMap<string, readonly { readonly key: PaseoKey; readonly value: string }[]>): string {
+  if (uncomment.size === 0) return body;
+  const commented = commentedKeys(body);
+  const servers = serversNode(body);
+  const edits: Edit[] = [];
+  for (const [name, ops] of uncomment) {
+    const object = servers?.children?.find((p) => p.children?.[0]?.value === name)?.children?.[1];
+    const lines = commented.get(name);
+    if (object?.type !== "object" || lines === undefined) continue;
+    const chosen = ops.flatMap((op) => {
+      const line = lines.get(op.key);
+      return line === undefined ? [] : [{ line, value: op.value }];
+    });
+    chosen.sort((a, b) => a.line.offset - b.line.offset);
+    // The live tokens of the entry (comments skipped), with their kinds and ends.
+    const tokens: { kind: number; offset: number; end: number }[] = [];
+    const scanner = createScanner(body, true);
+    scanner.setPosition(object.offset);
+    const objectEnd = object.offset + object.length;
+    for (;;) {
+      const kind = scanner.scan();
+      const offset = scanner.getTokenOffset();
+      if (kind === EOF || offset >= objectEnd) break;
+      tokens.push({ kind, offset, end: offset + scanner.getTokenLength() });
+    }
+    const commas = new Set<number>();
+    chosen.forEach(({ line, value }, i) => {
+      const before = [...tokens].reverse().find((t) => t.offset < line.offset)!;
+      const previous = i > 0 ? chosen[i - 1]!.line : undefined;
+      // The live property before needs a comma unless an uncommented line comes after it.
+      if ((previous === undefined || previous.offset < before.offset) && before.kind !== OPEN_BRACE && before.kind !== COMMA) commas.add(before.end);
+      const after = tokens.find((t) => t.offset > line.offset);
+      const followed = i < chosen.length - 1 || (after !== undefined && after.kind !== CLOSE_BRACE && after.kind !== COMMA);
+      edits.push({ offset: line.offset, length: line.length, text: `${pair(line.key, value)}${line.comma || followed ? "," : ""}` });
+    });
+    for (const offset of commas) edits.push({ offset, length: 0, text: "," });
+  }
+  return applyEdits(body, edits);
+}
+
+/** `edits` applied in order of offset (an insertion before a removal at the same place). */
+function applyEdits(body: string, edits: readonly Edit[]): string {
+  const ordered = edits.map((e, i) => ({ e, i })).sort((a, b) => a.e.offset - b.e.offset || a.e.length - b.e.length || a.i - b.i);
+  let out = "";
+  let from = 0;
+  for (const { e } of ordered) {
+    out += body.slice(from, e.offset) + e.text;
+    from = e.offset + e.length;
+  }
+  return out + body.slice(from);
+}
+
 /**
  * Plans `rows` (only rows whose value changed) and the default (`defaultName`, null to leave it) for
  * the file's text. Returns the new text and the changes with their lines, or why nothing is written
@@ -191,19 +330,30 @@ function commaAfter(text: string, offset: number): boolean {
  */
 export function planPaseoSetup(text: string, choice: { readonly rows: readonly PaseoRowChoice[]; readonly defaultName: string | null }, platform: Platform = process.platform, options: PaseoPlanOptions = {}): PaseoPlan | PaseoRefusal {
   const bom = text.startsWith("﻿") ? "﻿" : "";
-  const body = text.slice(bom.length);
+  const original = text.slice(bom.length);
   const errors: ParseError[] = [];
-  const root = parseTree(body, errors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
+  const root = parseTree(original, errors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
   if (errors.length > 0) {
-    const at = position(lineStarts(body), errors[0]!.offset);
+    const at = position(lineStarts(original), errors[0]!.offset);
     const message = `does not parse: ${printParseErrorCode(errors[0]!.error)} at line ${at.line}, column ${at.column}`;
     return { ok: false, reason: "parse", message, failures: [message], manual: [] };
   }
-  const servers = root?.type === "object" ? root.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
-  const parsedServers = (parse(body, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {};
-  const planned = choice.rows.map((row) => ({ name: row.name, to: row.to, ops: keyOps(parsedServers[row.name], row.to, row.provider) })).filter((r) => r.ops.length > 0);
+  const originalServers = root?.type === "object" ? root.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
+  const parsedServers = (parse(original, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {};
+  const planned = choice.rows.map((row) => ({ name: row.name, to: row.to, provider: row.provider, ops: keyOps(parsedServers[row.name], row.to, row.provider) })).filter((r) => r.ops.length > 0);
   const manual = manualPaseoLines(planned, choice.defaultName);
-  if (planned.length > 0 && servers?.type !== "object") return { ok: false, reason: "shape", message: "has no agent_servers object", failures: ["the file has no agent_servers object"], manual };
+  if (planned.length > 0 && originalServers?.type !== "object") return { ok: false, reason: "shape", message: "has no agent_servers object", failures: ["the file has no agent_servers object"], manual };
+
+  // Keys to set that the entry has only as commented lines are uncommented first; the edits below are
+  // then planned on that text, where those keys already read as wanted.
+  const uncomment = new Map(planned.map((row) => [row.name, row.ops.filter((o): o is { key: PaseoKey; value: string } => o.value !== undefined)]));
+  const body = uncommentKeys(original, uncomment);
+  const bodyErrors: ParseError[] = [];
+  const bodyRoot = body === original ? root : parseTree(body, bodyErrors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
+  if (bodyErrors.length > 0) return { ok: false, reason: "check", message: "could not be changed safely (uncommenting a line broke the file)", failures: ["uncommenting a line broke the file"], manual };
+  const servers = bodyRoot?.type === "object" ? bodyRoot.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
+  const bodyServers = body === original ? parsedServers : ((parse(body, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {});
+  const editRows = planned.map((row) => ({ name: row.name, ops: keyOps(bodyServers[row.name], row.to, row.provider) }));
 
   const starts = lineStarts(body);
   const lineOf = (offset: number) => position(starts, offset).line - 1;
@@ -221,7 +371,8 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
 
   const edits: Edit[] = [];
   const refusals: string[] = [];
-  for (const row of planned) {
+  for (const row of editRows) {
+    if (row.ops.length === 0) continue;
     const property = servers!.children?.find((p) => p.children?.[0]?.value === row.name);
     const object = property?.children?.[1];
     if (object?.type !== "object") {
@@ -303,16 +454,7 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
   }
   if (refusals.length > 0) return { ok: false, reason: "comment", message: `cannot be changed safely (${refusals.join("; ")})`, failures: refusals, manual };
 
-  // Apply in order of offset (an insertion before a removal at the same place).
-  const ordered = edits.map((e, i) => ({ e, i })).sort((a, b) => a.e.offset - b.e.offset || a.e.length - b.e.length || a.i - b.i);
-  let out = "";
-  let from = 0;
-  for (const { e } of ordered) {
-    out += body.slice(from, e.offset) + e.text;
-    from = e.offset + e.length;
-  }
-  out += body.slice(from);
-  let edited = bom + out;
+  let edited = bom + applyEdits(body, edits);
 
   // The default, as `acp-tui setup` sets it.
   let defaultChange: Extract<SetupChange, { kind: "default" }> | null = null;

@@ -9,7 +9,9 @@
 //    run setup paseo again; exit 1, nothing asked.
 // 3. `--check`, or no terminal and no `--harness`: list the harnesses as the question would, then
 //    exit 0 when everything is present, else 1.
-// 4. One checklist row per entry with a Paseo provider available (providers.ts), three values each,
+// 4. One checklist row per entry with a Paseo provider available (providers.ts: the entry's own, a
+//    commented-out `paseo_provider` line, the built-in map, the entry's name or its name as a prefix;
+//    the detail says when it came from a comment or the prefix), three values each,
 //    then the entries with none listed dim with `x` for their number, never focused or changed. Then,
 //    with more than one entry, the default (the current one focused; choosing it changes nothing).
 //    `--harness <name>=<value>` and `--default` instead.
@@ -28,7 +30,7 @@ import { choiceRowLines, linesAsked } from "../prompt.ts";
 import { confirm, isTerminal, setupPrompter, type SetupContext, type SetupIo } from "../setup-command.ts";
 import { undoCommand, writeSetup } from "../write.ts";
 import { bridgeMissingLines, checkBlock, checkPaseo, everythingPresent, type PaseoCheck } from "./check.ts";
-import { entryValue, opsText, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
+import { commentedKeys, entryValue, opsText, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
 import { harnessProviders, type HarnessProvider } from "./providers.ts";
 
 export const SETUP_PASEO_HELP = `Usage: acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]
@@ -137,6 +139,8 @@ export const PASEO_LISTING_HEADING = "Harnesses enabled for acp-tui:";
 /** The row's detail: the provider (with the daemon's label), and what to know about it. */
 function rowDetail(provider: HarnessProvider, entry: unknown): string {
   const parts = [`Provider: ${provider.provider}${provider.label !== null && provider.label !== provider.provider ? ` (${provider.label})` : ""}`];
+  if (provider.source === "comment") parts.push("from a commented line");
+  else if (provider.source === "prefix") parts.push("matched by name");
   if (provider.offer === "unavailable-in-paseo") parts.push("unavailable in Paseo");
   const object = (entry ?? {}) as Record<string, unknown>;
   if (entryValue(entry) === "paseo" && object["fallback"] !== "direct") parts.push("no fallback");
@@ -221,9 +225,14 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   // the question's rows are those with a provider available (`choosable`), then the rest (`listedOnly`)
   // shown with `x` and left as they are.
   const entries = rawEntries(file.text);
+  const commented = commentedKeys(file.text ?? "");
   const listed = check.daemon.state === "connected" || check.daemon.state === "unreachable" ? check.daemon.providers : null;
   const providers = harnessProviders(
-    file.entries.map((name) => ({ name, paseoProvider: ((entries[name] ?? {}) as Record<string, unknown>)["paseo_provider"] as string | undefined })),
+    file.entries.map((name) => ({
+      name,
+      paseoProvider: ((entries[name] ?? {}) as Record<string, unknown>)["paseo_provider"] as string | undefined,
+      commentedProvider: commented.get(name)?.get("paseo_provider")?.value ?? null,
+    })),
     listed,
   );
   const offered = providers.filter((p) => p.provider !== null);
