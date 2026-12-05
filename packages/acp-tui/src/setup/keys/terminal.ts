@@ -10,12 +10,24 @@
 // signal raised again with its default action). In raw mode Ctrl+C is the byte 3, not `SIGINT`:
 // `interrupt()` prints `^C`, restores and exits with status 130, as the cooked prompt's Ctrl+C does.
 //
+// The keyboard lists are drawn on the alternate screen (keys/list.ts). `enterAltScreen(record)`
+// switches to it (`CSI ? 1049 h`); the first thing `restore()` does then is switch back (`CSI ? 1049 l`)
+// and write `record()` on the main screen (the prompter's final drawings of the lists), so every way
+// out (the caller's `finally`, Ctrl+C, an exception, `SIGTERM`, the process exiting) leaves the
+// alternate screen exactly once and a crash never strands the user there. `interrupt()` leaves it
+// before printing `^C`, so the `^C` lands on the main screen.
+//
 // On Windows no resize event is used: the list polls the size on each key (`KeyIo.columns` and
 // `KeyIo.rows`).
 //
 // No OpenTUI here (test/setup/import-graph.test.ts).
 import { realClock, type Clock } from "./decode.ts";
 import { SHOW_CURSOR, type KeyIo } from "./list.ts";
+
+/** The alternate screen entered (the cursor saved, the screen cleared) and left (the main screen and
+ *  the cursor back as they were). */
+export const ENTER_ALT_SCREEN = "\x1b[?1049h";
+export const LEAVE_ALT_SCREEN = "\x1b[?1049l";
 
 export interface RawInput {
   readonly isTTY?: boolean | undefined;
@@ -56,7 +68,11 @@ export interface KeyTerminalOptions {
 
 export interface KeyTerminal {
   readonly io: KeyIo;
-  /** Raw input off, attributes reset, cursor shown, stdin released, handlers removed. Idempotent. */
+  /** Switches to the alternate screen; `restore()` switches back once and writes `record()` on the
+   *  main screen. A second call while there does nothing. */
+  enterAltScreen(record: () => string): void;
+  /** The alternate screen left (with its record), raw input off, attributes reset, cursor shown,
+   *  stdin released, handlers removed. Idempotent. */
   restore(): void;
   /** Ctrl+C: `^C`, restore, exit 130. */
   interrupt(): void;
@@ -92,10 +108,24 @@ export function openKeyTerminal(options: KeyTerminalOptions = {}): KeyTerminal |
   };
   const watchResize = platform !== "win32" && typeof stdout.on === "function";
 
+  // The record to write when the alternate screen is left; `null` while on the main screen.
+  let altRecord: (() => string) | null = null;
+  const leaveAltScreen = (): void => {
+    if (altRecord === null) return;
+    const record = altRecord;
+    altRecord = null;
+    stdout.write(LEAVE_ALT_SCREEN);
+    try {
+      stdout.write(record());
+    } catch {
+      // The record is a courtesy; leaving the alternate screen is what matters.
+    }
+  };
   const handlers: [string, (...args: never[]) => void][] = [];
   const restore = (): void => {
     if (restored) return;
     restored = true;
+    leaveAltScreen();
     for (const [event, handler] of handlers) proc.removeListener(event, handler);
     stdin.removeListener("data", onData);
     if (watchResize) stdout.removeListener?.("resize", onResize);
@@ -153,8 +183,14 @@ export function openKeyTerminal(options: KeyTerminalOptions = {}): KeyTerminal |
   };
   return {
     io,
+    enterAltScreen: (record) => {
+      if (restored || altRecord !== null) return;
+      altRecord = record;
+      stdout.write(ENTER_ALT_SCREEN);
+    },
     restore,
     interrupt: () => {
+      leaveAltScreen();
       stdout.write("^C\r\n");
       restore();
       proc.exit(130);

@@ -29,8 +29,12 @@ function childPid(s: PtySession): number {
   return Number(match[1]);
 }
 
-/** The terminal is back in cooked mode with echo, and the cursor was shown after it was hidden. */
+/** The terminal is back in cooked mode with echo, the cursor was shown after it was hidden, and the
+ *  alternate screen the list was drawn on was entered once and left once, so the main screen shows. */
 function expectRestored(s: PtySession): void {
+  expect(s.rawOutput().split("\x1b[?1049h")).toHaveLength(2);
+  expect(s.rawOutput().split("\x1b[?1049l")).toHaveLength(2);
+  expect(s.term.buffer.active.type).toBe("normal");
   const text = s.scrollbackText().join("\n");
   const stty = text.slice(text.indexOf("status="));
   expect(stty).toMatch(/(^|\s)icanon(\s|$)/m);
@@ -67,12 +71,14 @@ describe.skipIf(WINDOWS)("Terminal restored after the keyboard list, under a PTY
     expectRestored(s);
   }, 30000);
 
-  test("Ctrl+C in the keyboard list: ^C, status 130, nothing printed after, the terminal restored", async () => {
+  test("Ctrl+C leaves the alternate screen: ^C on the main screen below the list's final drawing, status 130, nothing printed after, the terminal restored", async () => {
     const s = run("prompter");
     await s.waitFor("enter accept", 20000);
     s.sendKeys("Down", "Ctrl+C");
     await s.waitFor("speed", 20000);
     const text = s.scrollbackText().join("\n");
+    expect(text).toContain("pid=");
+    expect(text).toMatch(/ {2}\[x\] 1 claude\n {2}\[ \] 2 codex\n\^C/);
     expect(text).toContain("^C");
     expect(text).toContain("status=130");
     expect(text).not.toContain("result=");
@@ -105,6 +111,7 @@ describe.skipIf(WINDOWS)("Terminal restored after the keyboard list, under a PTY
     const text = s.scrollbackText().join("\n");
     expect(text).toContain("test hook threw");
     expect(text).toContain("status=1");
+    expect(text).toContain("record");
     expectRestored(s);
   }, 30000);
 

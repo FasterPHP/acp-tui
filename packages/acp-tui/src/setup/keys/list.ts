@@ -1,43 +1,47 @@
 // The keyboard list (setup-paseo-and-npm, design D1; spec tui-harness-setup "Keyboard checklist" and
-// "Keyboard checklist keys and marks"): one small widget for the setup questions, drawn below the
-// command line on the main screen, never on the alternate screen, with no OpenTUI.
+// "Keyboard checklist keys and marks"): one small widget for the setup questions, with no OpenTUI.
+// It is drawn on the terminal's alternate screen, as a full-screen picker is: the prompter
+// (`prompt.ts`) enters the alternate screen before the first list of a command and leaves it when
+// the questions are over, printing each list's final drawing on the main screen as the record of what
+// was chosen. The widget itself assumes it owns the screen and draws from its top.
+//
+// Why the alternate screen: when a window shrinks, the terminal pushes the top rows of the visible
+// screen into the scrollback, so any redraw in place on the main screen leaves the top part of each
+// earlier drawing in the scrollback, where `CSI J` cannot reach it (and `CSI 3J` would wipe the
+// user's history). The alternate screen has no scrollback.
 //
 // The heading and the notes are wrapped at word boundaries to the same width (a word longer than
-// the width is cut), so a question is never lost in a narrow pane; only a row's detail is cut. The
-// heading is part of the redrawn block, so a resize draws it again with the list.
+// the width is cut), so a question is never lost in a narrow pane; only a row's detail is cut.
 //
 // Two kinds: a `checklist`, where every row has a value from its own set (a tick box's two, or more,
-// as `setup paseo`'s three-way choice), and a `pick`, where one row is chosen. Drawing uses only CR,
-// `CSI <n> A` (up) and `CSI 2K` (erase the line): never `CSI s` and `CSI u` (JediTerm ignores them),
-// and an absolute position only after a resize (below). Every line (heading, rows, notes, hint) is
-// cut or wrapped to the terminal's width less one column, so no line wraps and the count of lines to
-// move up is exact; the detail at a row's end is what is cut, with `…`. While the list is live the
-// cursor is hidden and parked at the start of the line below it. When the list ends it is drawn a
-// last time with no focus marker and no hint row, and the cursor shown, so the scrollback keeps the
-// answer.
+// as `setup paseo`'s three-way choice), and a `pick`, where one row is chosen. Every drawing goes to
+// the top left (`CSI H`) and writes each line after erasing it (`CSI 2K`), then erases the rest of
+// the screen (`CSI J`): never `CSI s` and `CSI u` (JediTerm ignores them), and no movement relative to
+// an earlier drawing. Every line (preamble, heading, rows, notes, hint) is cut or wrapped to the
+// terminal's width less one column, so no line wraps; the detail at a row's end is what is cut, with
+// `…`. While the list is live the cursor is hidden and parked at the start of the line below it.
+// When the list ends it is drawn a last time with no focus marker and no hint row, and the cursor
+// shown; that final drawing is also handed to `onFinal`, so the prompter can print it on the main
+// screen and carry it in the next list's preamble.
 //
-// A resize makes the old lines' height unknowable (terminals reflow wrapped lines, each its own
-// way), so moving up by the count drawn would leave copies behind. Instead the visible screen is
-// cleared (`CSI H`, then `CSI J`; never `CSI 3J`, so the scrollback stays) and the whole live block,
-// heading included, drawn again at the top. Resize events are debounced (`RESIZE_DEBOUNCE_MS`), so
-// a drag draws once, at the end; a key that arrives while one is pending, or after a size change
-// with no event (Windows, where the size is polled per key), redraws first.
+// A resize clears the screen (`CSI H`, then `CSI 2J`; there is no scrollback to keep) and draws the
+// whole thing again for the new size. Resize events are debounced (`RESIZE_DEBOUNCE_MS`), so a drag
+// draws once, at the end; a key that arrives while one is pending, or after a size change with no
+// event (Windows, where the size is polled per key), redraws first.
 //
-// What the same command printed above the list (setup paseo's components and providers blocks, an
-// earlier list's final drawing, the blank lines between) is handed in as the `preamble`. The caller
-// has already printed it, so the first drawing does not repeat it; the clear after a resize wipes
-// it, so `redrawAtTop` writes it again above the heading, wrapped (a text line) or drawn again (an
-// earlier list) at the new width. It stays above the live block and is never moved over, so later
-// redraws leave it alone. Before any resize it does not count towards the height (the printed
-// blocks scroll away above the list as the terminal fills); in the redraw after a resize it does:
-// the scrolling window shrinks for it, and when not even `MIN_VISIBLE_ROWS` rows would fit beside
-// it, the redraw leaves it out rather than give up the list.
+// What the same command printed above the list on the main screen (setup paseo's components and
+// providers blocks, an earlier list's final drawing, the blank lines between) is handed in as the
+// `preamble`, and every drawing shows it above the heading, wrapped (a text line) or drawn again (an
+// earlier list) at the current width, so the alternate screen reads as the main screen did. It counts
+// towards the height: when the preamble, the heading, the notes, the hint and `MIN_VISIBLE_ROWS` rows
+// do not fit, the preamble's oldest lines are dropped first, and its last lines, nearest the
+// question, are kept.
 //
 // A list taller than the terminal is shown as a window that scrolls with the focus: the live drawing
-// (heading, visible rows, notes, hint) never takes more than the terminal's height less one line,
-// since moving up stops at the top of the screen. Hidden rows are counted by `↑ n more` and
-// `↓ n more` in place of the first and last visible row. The final drawing goes to the scrollback
-// and holds every row.
+// (preamble, heading, visible rows, notes, hint) never takes more than the terminal's height less one
+// line, so the line below it, where the cursor waits, never scrolls the screen. Hidden rows are
+// counted by `↑ n more` and `↓ n more` in place of the first and last visible row. The final drawing
+// handed to `onFinal` holds every row.
 //
 // A row may be muted (a harness that was not found): drawn dim, but its value still
 // changes. A disabled row (a harness with no Paseo provider available) is listed but cannot be
@@ -126,8 +130,8 @@ export interface DrawnBlock {
 export type PreambleItem = string | DrawnBlock;
 
 interface ListCommon {
-  /** What the same command printed above the list, already on the screen: not drawn by the first
-   *  drawing, drawn again above the heading after a resize clears the screen (see the header). */
+  /** What the same command printed above the list on the main screen: drawn above the heading by
+   *  every drawing, its oldest lines dropped first when the screen is short (see the header). */
   readonly preamble?: readonly PreambleItem[];
   /** Lines above the rows, wrapped to the terminal's width and drawn again with the list. */
   readonly heading?: readonly string[];
@@ -187,9 +191,12 @@ const DIM_OFF = `${CSI}22m`;
 export const HIDE_CURSOR = `${CSI}?25l`;
 export const SHOW_CURSOR = `${CSI}?25h`;
 const ERASE_LINE = `${CSI}2K`;
-/** Home, then erase from there to the end of the screen: the visible screen cleared, the scrollback
- *  kept (no `CSI 3J`). Used only after a resize. */
-export const CLEAR_SCREEN = `${CSI}H${CSI}J`;
+/** Home, then the whole screen erased: the alternate screen cleared after a resize. */
+export const CLEAR_SCREEN = `${CSI}H${CSI}2J`;
+/** Home: where every drawing starts. */
+const HOME = `${CSI}H`;
+/** Erase from the cursor to the end of the screen: what an earlier, taller drawing left below. */
+const ERASE_BELOW = `${CSI}J`;
 /** How long the list waits after the last resize event before drawing again. */
 export const RESIZE_DEBOUNCE_MS = 50;
 
@@ -316,12 +323,14 @@ function preambleLines(spec: ListSpec, limit: number, noColor: boolean): string[
   return (spec.preamble ?? []).flatMap((item) => (typeof item === "string" ? wrapped([item], limit) : item.lines(limit, noColor)));
 }
 
-/** The preamble's lines as a terminal `height` lines high can hold them: all of them, or none when
- *  they would leave fewer than `MIN_VISIBLE_ROWS` rows (or all, when there are fewer). */
+/** The preamble's lines as a terminal `height` lines high can hold them beside the heading, the
+ *  notes, the hint and `MIN_VISIBLE_ROWS` rows (or all, when there are fewer): all of them, or the
+ *  last ones, the oldest dropped first. */
 function keptPreamble(spec: ListSpec, height: number | undefined, limit: number, noColor: boolean): string[] {
   const lines = preambleLines(spec, limit, noColor);
   if (height === undefined || lines.length === 0) return lines;
-  return chromeLines(spec, limit) + lines.length + Math.min(MIN_VISIBLE_ROWS, spec.rows.length) <= height - 1 ? lines : [];
+  const room = Math.max(0, height - 1 - chromeLines(spec, limit) - Math.min(MIN_VISIBLE_ROWS, spec.rows.length));
+  return room >= lines.length ? lines : lines.slice(lines.length - room);
 }
 
 /** How many slots the live list has for rows (markers included) in a terminal `height` lines high,
@@ -417,7 +426,8 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
 const block = (texts: readonly string[]): string => texts.map((t) => `${ERASE_LINE}${t}\r\n`).join("");
 
 /**
- * Asks with a keyboard list over `io`: draws `spec` below the cursor, handles keys until Enter
+ * Asks with a keyboard list over `io`: draws `spec` from the top of the screen (the caller has put
+ * the terminal on the alternate screen), handles keys until Enter
  * (accept), Esc, `q` or Ctrl+D (cancel) or Ctrl+C (interrupt), then draws it a last time without the
  * focus marker and shows the cursor. Keys: Up and Down (and `k`, `j`) move, Home and End, a digit
  * from 1 to 9 moves the focus to the row of that number, each passing over disabled rows; in a
@@ -450,20 +460,13 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
     let drawnColumns = io.columns();
     let drawnHeight = io.rows?.();
     const limit = () => Math.max(1, drawnColumns - 1);
-    // The preamble's lines drawn by the last redraw after a resize: none before the first resize,
-    // when the printed blocks simply scroll away above the list as the terminal fills.
-    let above = 0;
-    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight, limit()) }, state.focus);
-    let drawnLines = 0;
+    let window: Window = { start: 0, size: rows.length };
+    /** The whole screen drawn from its top: the preamble's kept lines, then the list. */
     const draw = (live: boolean, chosen?: number): void => {
-      window = follow(rows.length, window, state.focus);
+      const preamble = keptPreamble(spec, drawnHeight, limit(), noColor);
+      window = follow(rows.length, { start: window.start, size: windowSize(spec, drawnHeight, limit(), preamble.length) }, state.focus);
       const texts = lines(spec, state, limit(), noColor, live, window, chosen);
-      const up = drawnLines > 0 ? `\r${CSI}${drawnLines}A` : "";
-      // The final drawing has no hint row: the line it held is erased and becomes the line below.
-      const leftover = drawnLines > texts.length ? Array.from({ length: drawnLines - texts.length }, () => ERASE_LINE + "\r\n").join("") : "";
-      const back = drawnLines > texts.length ? `${CSI}${drawnLines - texts.length}A` : "";
-      io.write(up + block(texts) + leftover + back);
-      drawnLines = texts.length;
+      io.write(HOME + block([...preamble, ...texts]) + ERASE_BELOW);
     };
     const sizeChanged = (): boolean => io.columns() !== drawnColumns || io.rows?.() !== drawnHeight;
     const clock = io.clock ?? realClock;
@@ -475,17 +478,12 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       resizeTimer = null;
       resizePending = false;
     };
-    /** The visible screen cleared and the live block drawn again at its top, for the new size. */
+    /** The screen cleared and everything drawn again for the new size. */
     const redrawAtTop = (): void => {
       cancelResize();
       drawnColumns = io.columns();
       drawnHeight = io.rows?.();
-      const preamble = keptPreamble(spec, drawnHeight, limit(), noColor);
-      above = preamble.length;
-      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), above) };
-      // The preamble goes back above the list, outside the block the redraws move over.
-      io.write(CLEAR_SCREEN + preamble.map((line) => `${line}\r\n`).join(""));
-      drawnLines = 0;
+      io.write(CLEAR_SCREEN);
       draw(true);
     };
 
@@ -498,8 +496,7 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       for (const stop of stops.splice(0)) stop();
       decoder.dispose();
       try {
-        // The final drawing moves up over the live one: after a resize not yet drawn for, that is
-        // drawn again first, so the count is right.
+        // After a resize not yet drawn for, the screen is cleared before the final drawing.
         if (resizePending || sizeChanged()) redrawAtTop();
         const chosen = spec.kind === "pick" && outcome.kind === "accept" ? state.focus : undefined;
         draw(false, chosen);
@@ -559,8 +556,6 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       state.values.splice(0, state.values.length, ...values);
       const kept = rows.findIndex((r) => r.id === focusId);
       state.focus = kept >= 0 && selectable(rows[kept]!) ? kept : rows.findIndex(selectable);
-      // The notes may have changed their count of lines: the window is sized again.
-      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), above) };
       return true;
     };
     const handle = (key: Key): void => {

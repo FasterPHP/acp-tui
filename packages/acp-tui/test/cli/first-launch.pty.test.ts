@@ -123,7 +123,7 @@ describe.skipIf(WINDOWS)("First-launch harness prompt (tui-harness-setup)", () =
     expect(readFileSync(w.file, "utf8")).toMatch(/^ {2}"default_agent_server": "claude",$/m);
   });
 
-  test("Nothing chosen: q writes nothing, prints the no-harness message and exits 1 without the alternate screen", async () => {
+  test("Nothing chosen: q writes nothing, prints the no-harness message and exits 1; only the list's alternate screen, entered and left once, and the app never starts", async () => {
     const w = world();
     session = startPty([BUN, CLI], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ...KEYS } });
     const s = session;
@@ -131,7 +131,9 @@ describe.skipIf(WINDOWS)("First-launch harness prompt (tui-harness-setup)", () =
     s.sendKeys({ text: "q" });
     expect(await s.wait(15000)).toBe(1);
     expect(existsSync(w.file)).toBe(false);
-    expect(s.rawOutput()).not.toContain("\x1b[?1049h");
+    // The keyboard list's stay on the alternate screen is the only one: the app's renderer never ran.
+    expect(s.rawOutput().split("\x1b[?1049h")).toHaveLength(2);
+    expect(s.rawOutput().split("\x1b[?1049l")).toHaveLength(2);
     expect(s.screenText().join(" ").replace(/\s+/g, " ")).toContain("acp-tui: no harness is enabled yet.");
   });
 

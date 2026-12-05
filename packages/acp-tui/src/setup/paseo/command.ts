@@ -256,7 +256,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   let defaultName: string | null = null;
   const suggested = file.currentDefault ?? file.previousDefault;
   const prompter = setupPrompter(io, parsed.plain, env);
-  // The keyboard list draws the blocks above it again after a resize clears the screen.
+  // The keyboard list draws the blocks above it on the alternate screen.
   prompter.printed(checked);
   try {
     if (named) {
@@ -273,7 +273,8 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
         out(["", `None of your harnesses has a Paseo provider available (${listedOnly.map((p) => p.name).join(", ")}); give an entry paseo_provider by hand. Nothing was written.`]);
         return 1;
       }
-      const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList });
+      // With a default question to follow, the keyboard lists stay on the alternate screen between them.
+      const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList }, { more: file.entries.length > 1 });
       if (answer === null) {
         out(["Setup cancelled; nothing was written."]);
         return 1;

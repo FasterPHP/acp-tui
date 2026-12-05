@@ -19,6 +19,20 @@ const TWO = `{
 }
 `;
 
+const QUESTION = "How should each harness enabled for acp-tui run?";
+const DEFAULT_Q = "Which should acp-tui start by default?";
+/** The components and providers blocks' lines with text, in order. */
+const BLOCK_LINES = ["Paseo components detected:", "  paseo     ~/bin/paseo", "  bridge    ~/bin/paseo-acp-bridge", "  daemon    running at 127.0.0.1:6767", "Available providers:", "  claude", "  codex"];
+const ENTER = "\x1b[?1049h";
+const LEAVE = "\x1b[?1049l";
+const count = (screen: readonly string[], text: string) => screen.filter((l) => l === text).length;
+/** Every text is on the screen, in this order. */
+function order(screen: readonly string[], texts: readonly string[]): void {
+  const at = texts.map((t) => screen.indexOf(t));
+  for (const i of at) expect(i).toBeGreaterThanOrEqual(0);
+  expect([...at].sort((x, y) => x - y)).toEqual(at);
+}
+
 const sessions: PtySession[] = [];
 afterEach(async () => {
   for (const s of sessions.splice(0)) await s.dispose();
@@ -76,43 +90,80 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expectWritten(w);
   });
 
-  test("Resize keeps the blocks above: after several resizes the components and providers blocks are on the screen exactly once above one copy of the list, and above the default question too", async () => {
+  test("Lists on the alternate screen: the Paseo question and the default question share one stay on it, entered once and left once before the preview; the main screen then holds the blocks once and each answered list's final drawing once", async () => {
     const w = world();
     const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
     sessions.push(s);
     await s.waitFor("enter accept", 20000);
-    const once = (screen: string[], text: string) => screen.filter((l) => l === text).length;
-    const order = (screen: string[], texts: readonly string[]) => {
-      const at = texts.map((t) => screen.indexOf(t));
-      for (const i of at) expect(i).toBeGreaterThanOrEqual(0);
-      expect([...at].sort((x, y) => x - y)).toEqual(at);
-    };
-    const QUESTION = "How should each harness enabled for acp-tui run?";
+    expect(s.term.buffer.active.type).toBe("alternate");
+    s.sendKeys("Space", "Enter");
+    await s.waitFor("enter choose", 5000);
+    // Still the same stay: the default question did not leave and enter again.
+    expect(s.rawOutput().split(ENTER)).toHaveLength(2);
+    expect(s.rawOutput()).not.toContain(LEAVE);
+    s.sendKeys("Enter");
+    await s.waitFor("? [Y/n]", 5000);
+    expect(s.term.buffer.active.type).toBe("normal");
+    const raw = s.rawOutput();
+    expect(raw.split(ENTER)).toHaveLength(2);
+    expect(raw.split(LEAVE)).toHaveLength(2);
+    expect(raw.indexOf(LEAVE)).toBeLessThan(raw.indexOf("Setup will change"));
+    s.sendKeys({ text: "n" }, "Enter");
+    expect(await s.wait(15000)).toBe(1);
+    const main = s.scrollbackText();
+    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q, "Nothing was written."]) expect(count(main, text)).toBe(1);
+    order(main, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q, "Nothing was written."]);
+    expect(main.filter((l) => / 1 claude {2}\[Paseo: start in Paseo\]/.test(l))).toHaveLength(1);
+    expect(main.filter((l) => l === "✓ 1 claude")).toHaveLength(1);
+    expect(main.some((l) => l.includes("enter accept") || l.includes("enter choose"))).toBe(false);
+    expect(readFileSync(w.file, "utf8")).toBe(TWO);
+  });
+
+  test("Resize on the alternate screen redraws once: after resizes, narrower and shorter, the alternate screen holds one copy of the blocks and the list, the oldest block lines dropped when short; afterwards the main screen holds the blocks once and each answered list once", async () => {
+    const w = world();
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("enter accept", 20000);
     // Each width cuts codex's row with an ellipsis at that width less one, which only the redraw
-    // after the resize can draw (the terminal's own reflow never adds one).
-    const resized = async (cols: number) => {
-      s.resize(cols, 30);
-      await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === cols - 1) && p.screenText().some((l) => l.includes("enter accept")), 5000);
+    // after the resize can draw.
+    const resized = async (cols: number, rows: number, hint: string) => {
+      s.resize(cols, rows);
+      await s.waitFor((p) => p.term.rows === rows && p.screenText().some((l) => / 2 codex /.test(l) && l.endsWith("…") && Bun.stringWidth(l) === cols - 1) && p.screenText().some((l) => l.includes(hint)), 5000);
     };
-    for (const cols of [70, 60, 80, 66]) {
-      await resized(cols);
+    for (const [cols, rows] of [[70, 30], [60, 14], [80, 12], [66, 30]] as const) {
+      await resized(cols, rows, "enter accept");
       const screen = s.screenText();
-      for (const text of ["Paseo components detected:", "Available providers:", QUESTION]) expect(once(screen, text)).toBe(1);
-      order(screen, ["Paseo components detected:", "  daemon    running at 127.0.0.1:6767", "Available providers:", "  codex", QUESTION]);
+      expect(screen.filter((l) => l !== "").length).toBeLessThanOrEqual(rows - 1);
+      for (const text of ["Paseo components detected:", "Available providers:", QUESTION]) expect(count(screen, text)).toBeLessThanOrEqual(1);
+      expect(count(screen, QUESTION)).toBe(1);
       expect(screen.filter((l) => / 1 claude /.test(l))).toHaveLength(1);
       expect(screen.filter((l) => l.includes("enter accept"))).toHaveLength(1);
+      if (rows === 30) order(screen, ["Paseo components detected:", "  daemon    running at 127.0.0.1:6767", "Available providers:", "  codex", QUESTION]);
+      else {
+        // Short: the block lines nearest the question are the ones kept, the oldest dropped.
+        const kept = screen.slice(0, screen.indexOf(QUESTION)).filter((l) => l !== "");
+        expect(kept.length).toBeGreaterThan(0);
+        expect(kept).not.toContain("Paseo components detected:");
+        expect(BLOCK_LINES.slice(BLOCK_LINES.length - kept.length)).toEqual(kept);
+      }
     }
     s.sendKeys("Enter");
     await s.waitFor("enter choose", 5000);
-    s.resize(64, 30);
-    // The cut line is in the preamble, written before the list: wait for the list's hint too.
-    await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === 63) && p.screenText().some((l) => l.includes("enter choose")), 5000);
+    await resized(64, 30, "enter choose");
     const screen = s.screenText();
-    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, "Which should acp-tui start by default?"]) expect(once(screen, text)).toBe(1);
-    order(screen, ["Paseo components detected:", "Available providers:", QUESTION, "Which should acp-tui start by default?"]);
+    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]) expect(count(screen, text)).toBe(1);
+    order(screen, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]);
     expect(screen.filter((l) => l.includes("enter choose"))).toHaveLength(1);
-    s.sendKeys("Esc");
-    expect(await s.wait(15000)).toBe(1);
+    // Nothing changed, so no preview: the report follows the record at once.
+    s.sendKeys("Enter");
+    expect(await s.wait(15000)).toBe(0);
+    const main = s.scrollbackText();
+    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]) expect(count(main, text)).toBe(1);
+    order(main, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]);
+    expect(main.findIndex((l) => l.startsWith("Nothing needs changing"))).toBeGreaterThan(main.indexOf("✓ 1 claude"));
+    expect(main.filter((l) => / 1 claude {2}\[direct only\]/.test(l))).toHaveLength(1);
+    expect(main.filter((l) => l === "✓ 1 claude")).toHaveLength(1);
+    expect(s.rawOutput()).not.toContain("\x1b[3J");
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
   });
 
@@ -177,5 +228,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys({ text: "y" }, "Enter");
     expect(await s.wait(15000)).toBe(0);
     expectWritten(w);
+    // No alternate screen in line mode: everything stays on the main screen.
+    expect(s.rawOutput()).not.toContain("\x1b[?1049");
   });
 });

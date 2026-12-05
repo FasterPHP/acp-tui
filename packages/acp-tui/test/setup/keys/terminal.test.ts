@@ -179,6 +179,76 @@ describe("Terminal restored after the keyboard list", () => {
     expectRestored(w);
   });
 
+  describe("Lists on the alternate screen", () => {
+    const ENTER = "\x1b[?1049h";
+    const LEAVE = "\x1b[?1049l";
+    const times = (text: string, part: string) => text.split(part).length - 1;
+    /** Opens a terminal, enters the alternate screen with a record, and returns the world. */
+    const onAlt = () => {
+      const w = open();
+      w.term!.enterAltScreen(() => "record line\r\n");
+      expect(w.stdout.output()).toBe(ENTER);
+      return w;
+    };
+
+    test("enter once: a second enter does nothing; restore leaves once, then writes the record on the main screen, then shows the cursor", () => {
+      const w = onAlt();
+      w.term!.enterAltScreen(() => "other\r\n");
+      w.term!.restore();
+      w.term!.restore();
+      const out = w.stdout.output();
+      expect(times(out, ENTER)).toBe(1);
+      expect(times(out, LEAVE)).toBe(1);
+      expect(out).toBe(`${ENTER}${LEAVE}record line\r\n\x1b[0m\x1b[?25h`);
+      expectRestored(w);
+    });
+
+    test("Ctrl+C leaves the alternate screen: left with the record before ^C, exit 130, never left twice", () => {
+      const w = onAlt();
+      w.term!.interrupt();
+      // A test's exit returns: the caller's finally restores again.
+      w.term!.restore();
+      const out = w.stdout.output();
+      expect(times(out, LEAVE)).toBe(1);
+      expect(out.indexOf(LEAVE)).toBeLessThan(out.indexOf("record line"));
+      expect(out.indexOf("record line")).toBeLessThan(out.indexOf("^C"));
+      expect(w.proc.exits).toEqual([130]);
+      expectRestored(w);
+    });
+
+    for (const [name, emit] of [
+      ["SIGTERM", (w: ReturnType<typeof open>) => w.proc.emit("SIGTERM")],
+      ["SIGHUP", (w: ReturnType<typeof open>) => w.proc.emit("SIGHUP")],
+      ["an uncaught exception", (w: ReturnType<typeof open>) => w.proc.emit("uncaughtException", new Error("hook threw"))],
+      ["the process exiting", (w: ReturnType<typeof open>) => w.proc.emit("exit", 0)],
+    ] as const) {
+      test(`${name} leaves the alternate screen exactly once`, () => {
+        const w = onAlt();
+        emit(w);
+        w.term!.restore();
+        expect(times(w.stdout.output(), LEAVE)).toBe(1);
+        expectRestored(w);
+      });
+    }
+
+    test("a record that throws still leaves the alternate screen and restores", () => {
+      const w = open();
+      w.term!.enterAltScreen(() => {
+        throw new Error("record failed");
+      });
+      w.term!.restore();
+      expect(times(w.stdout.output(), LEAVE)).toBe(1);
+      expectRestored(w);
+    });
+
+    test("never entered: restore writes no alternate-screen sequence; entering after restore does nothing", () => {
+      const w = open();
+      w.term!.restore();
+      w.term!.enterAltScreen(() => "late\r\n");
+      expect(w.stdout.output()).not.toContain("\x1b[?1049");
+    });
+  });
+
   test("Raw input refused: no setRawMode, or it throws, gives null", () => {
     expect(open("linux", "missing").term).toBeNull();
     const thrown = open("linux", "throws");

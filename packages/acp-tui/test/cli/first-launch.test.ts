@@ -13,7 +13,7 @@ import { commentedDefault } from "../../src/config/default-file.ts";
 import { codexAcpInstallHint } from "../../src/agent/command.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
-import { KEY, screen } from "../setup/keys/screen.ts";
+import { fakeKeys, KEY, screen } from "../setup/keys/screen.ts";
 import { WINDOWS } from "../windows.ts";
 
 /** On Windows, the writer check with the file owned by the user (every file reports mode 0666 there). */
@@ -206,8 +206,7 @@ describe("First-launch prompt: keyboard list or lines", () => {
   test("Keyboard list: claude found and ticked, Down, Space and Enter add codex, Enter picks claude; the terminal is restored before the launch", async () => {
     const w = world(null, ["claude"]);
     const s = screen({ cols: 160, rows: 40 });
-    const record = { opened: 0, restored: 0 };
-    const keys = (): KeyTerminal => (record.opened++, { io: s.io, restore: () => void record.restored++, interrupt: () => {} });
+    const { open: keys, record } = fakeKeys(s);
     const waitFor = async (text: string) => {
       for (let i = 0; i < 500 && !s.lines().some((l) => l.includes(text)); i++) await Bun.sleep(2);
     };

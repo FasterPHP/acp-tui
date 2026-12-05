@@ -45,7 +45,7 @@ import { withoutHarnessNotice } from "../config/harness-notice.ts";
 import { selectableHarnesses } from "../../src/config/harness-choice.ts";
 import { mergeEnvironment } from "../../src/agent/which.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
-import { KEY, screen } from "../setup/keys/screen.ts";
+import { fakeKeys, KEY, screen } from "../setup/keys/screen.ts";
 import { codexAcpInstallHint } from "../../src/agent/command.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
@@ -1027,8 +1027,7 @@ describe("install-cli asks (harness-setup)", () => {
     const home = scratch();
     const bin = join(home, "bin");
     const s = screen({ cols: 160, rows: 40 });
-    const record = { opened: 0, restored: 0 };
-    const keys = (): KeyTerminal => (record.opened++, { io: s.io, restore: () => void record.restored++, interrupt: () => {} });
+    const { open: keys, record } = fakeKeys(s);
     const { io, out } = collect([]);
     const pending = installMain(["--dir", bin], { ...io, keys }, envOf(home, stubs(["claude"], WINDOWS)));
     const waitFor = async (text: string) => {

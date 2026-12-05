@@ -416,16 +416,20 @@ export interface Prompter {
   harnessChoice(options: ChecklistOptions): Promise<PromptOutcome>;
   /** The default question alone (as `askDefault`): `null` for a cancel. */
   defaultChoice(names: readonly string[], suggested?: string | null, notInstalled?: ReadonlySet<string>): Promise<string | null>;
-  /** A checklist whose rows take two or more values (as `askChoices`): `null` for a cancel. */
-  choices(spec: ChoicesSpec): Promise<Record<string, string> | null>;
-  /** The line reader, for the questions that stay line based (a `[Y/n]` confirmation). */
+  /** A checklist whose rows take two or more values (as `askChoices`): `null` for a cancel. With
+   *  `more`, another keyboard question follows an answer, so the lists stay on the alternate screen
+   *  (the caller must then print nothing but blank lines, recorded with `printed`, before it). */
+  choices(spec: ChoicesSpec, options?: { readonly more?: boolean }): Promise<Record<string, string> | null>;
+  /** The line reader, for the questions that stay line based (a `[Y/n]` confirmation). Leaves the
+   *  alternate screen first. */
   lines(): PromptIo;
   /** Records lines the caller has printed on stdout (blank lines included) since the screen was
-   *  last meaningful, so a keyboard list asked next draws them again above itself after a resize.
+   *  last meaningful, so a keyboard list asked next draws them above itself on the alternate screen.
    *  Each keyboard list's final drawing (and the blank line between the checklist and the default
    *  question) is recorded by the prompter itself. Printing is still the caller's. */
   printed(lines: readonly string[]): void;
-  /** Closes the line reader if it was opened. */
+  /** Leaves the alternate screen if a list left it there, and closes the line reader if it was
+   *  opened. */
   close(): void;
 }
 
@@ -461,8 +465,12 @@ function harnessList(options: ChecklistOptions): { rows: ListRow[]; notes: strin
 
 /**
  * Opens the setup questions' front end. Each question tries the keyboard list first (unless
- * `linesAsked`), entering raw input for that question only and restoring the terminal before it
- * returns; Ctrl+C there prints `^C`, restores and exits 130. The line prompt is used instead when
+ * `linesAsked`), entering raw input and the alternate screen for it and restoring both before it
+ * returns, unless the caller says another list follows (`choices`' `more`; the checklist and its
+ * default question are one call): the lists of a command then share one stay on the alternate
+ * screen. Leaving it prints each list's final drawing on the main screen, below what the command
+ * printed there before, as the record of the answers. Ctrl+C there leaves the alternate screen,
+ * prints `^C`, restores and exits 130. The line prompt is used instead when
  * raw input is refused, and when the terminal is too short for the list's heading, notes, hint and
  * three rows (`listFits`; a taller list scrolls within the terminal); from then on every later
  * question uses the line prompt too.
@@ -472,33 +480,69 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
   const openKeys = options.keys ?? (() => openKeyTerminal(options.env !== undefined ? { env: options.env } : {}));
   let reader: (PromptIo & { close?(): void }) | null = null;
   const lines = (): PromptIo => (reader ??= (options.lines ?? (() => lineIo()))());
-  // What is on the screen above the next keyboard list: the caller's printed lines and the earlier
-  // lists' final drawings, in order. A list redraws it after a resize (keys/list.ts, `preamble`).
+  // What is on the main screen above the next keyboard list: the caller's printed lines and the
+  // earlier lists' final drawings, in order. Every drawing of a list shows it (keys/list.ts,
+  // `preamble`).
   const above: PreambleItem[] = [];
   const withContext = <S extends ListSpec>(spec: S): S => ({ ...spec, preamble: [...above], onFinal: (drawing) => void above.push(drawing) });
+  // The raw terminal held open while the lists are on the alternate screen (one across the questions
+  // of a command that asks several in a row), and where in `above` its session began: what was
+  // recorded from there on is printed on the main screen when it is left.
+  let held: KeyTerminal | null = null;
+  let altStart = 0;
+  const record = (term: KeyTerminal) => (): string => {
+    const limit = Math.max(1, term.io.columns() - 1);
+    const noColor = term.io.noColor === true;
+    return above
+      .slice(altStart)
+      .flatMap((item) => (typeof item === "string" ? [item] : item.lines(limit, noColor)))
+      .map((line) => `${line}\r\n`)
+      .join("");
+  };
+  /** Leaves the alternate screen if the lists are on it: the held terminal restored, which switches
+   *  back and prints the record of the lists (keys/terminal.ts). */
+  const leave = (): void => {
+    const term = held;
+    held = null;
+    term?.restore();
+  };
 
-  /** Runs `ask` on a raw terminal, or returns `null` when raw input is refused or the terminal is
-   *  too short for `spec`, the first list `ask` shows. */
-  const withKeys = async <T>(spec: ListSpec, ask: (term: KeyTerminal) => Promise<T>): Promise<{ value: T } | null> => {
-    if (kind === "lines") return null;
+  /** Runs `ask` on a raw terminal on the alternate screen, or returns `null` when raw input is
+   *  refused or the terminal is too short for `spec`, the first list `ask` shows. The terminal stays
+   *  open and on the alternate screen afterwards only when `more` says another list follows. */
+  const withKeys = async <T>(spec: ListSpec, ask: (term: KeyTerminal) => Promise<T>, more?: (value: T) => boolean): Promise<{ value: T } | null> => {
+    if (kind === "lines") {
+      leave();
+      return null;
+    }
     // A line reader left open would read stdin beside the raw listener: closed first, reopened by
     // the next line question.
     reader?.close?.();
     reader = null;
-    const term = openKeys();
+    const term = held ?? openKeys();
     if (term === null) {
       kind = "lines";
       return null;
     }
     if (!listFits(spec, term.io.rows?.(), term.io.columns())) {
-      term.restore();
       kind = "lines";
+      // Leaves the alternate screen too, when an earlier list is on it.
+      held = null;
+      term.restore();
       return null;
     }
+    if (held === null) {
+      altStart = above.length;
+      held = term;
+      term.enterAltScreen(record(term));
+    }
+    let keep = false;
     try {
-      return { value: await ask(term) };
+      const value = await ask(term);
+      keep = more?.(value) === true;
+      return { value };
     } finally {
-      term.restore();
+      if (!keep) leave();
     }
   };
   /** The pick of the default on a raw terminal: `undefined` after Ctrl+C (exited, or a test's exit
@@ -547,7 +591,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
         }
         const ticked = outcome.kind === "accept" ? names.filter((n) => outcome.values[n] === "on") : null;
         return choiceAfterChecklist(ticked, current, (candidates, suggested, notInstalled) => {
-          term.io.write("\r\n");
+          // A blank line between the checklist and the question, on both screens.
           above.push("");
           return pickDefault(term, candidates, suggested, notInstalled);
         });
@@ -558,7 +602,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       const asked = await withKeys(pickSpec(names, suggested, notInstalled), (term) => pickDefault(term, names, suggested, notInstalled));
       return asked !== null ? asked.value : askDefault(lines(), names, suggested, notInstalled);
     },
-    choices: async (spec) => {
+    choices: async (spec, choiceOptions) => {
       // A blank line under the heading, as the line form leaves one.
       const heading = spec.heading !== undefined && spec.heading.length > 0 && spec.heading.at(-1) !== "" ? [...spec.heading, ""] : spec.heading;
       const list: ChecklistSpec = { kind: "checklist", ...spec, ...(heading !== undefined ? { heading } : {}) };
@@ -569,12 +613,16 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
           return null;
         }
         return outcome.kind === "accept" ? { ...outcome.values } : null;
-      });
+      }, (answer) => choiceOptions?.more === true && answer !== null);
       return asked !== null ? asked.value : askChoices(lines(), spec);
     },
-    lines,
+    lines: () => {
+      leave();
+      return lines();
+    },
     printed: (printed) => void above.push(...printed),
     close: () => {
+      leave();
       reader?.close?.();
       reader = null;
     },

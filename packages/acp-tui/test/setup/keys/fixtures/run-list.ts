@@ -4,6 +4,8 @@
 //   uncaught     a stdin listener throws on `!`: an uncaught exception while the list is shown
 //   flow         the list's writes throw after `!`: the error reaches the caller, restored in finally
 //   then-line    the checklist through openPrompter, then a cooked line read (a `[Y/n]` question)
+// The last two enter the alternate screen themselves, as the prompter does, with `record` as the
+// record printed on leaving it.
 import { askList, type ChecklistSpec } from "../../../../src/setup/keys/list.ts";
 import { openKeyTerminal } from "../../../../src/setup/keys/terminal.ts";
 import { openPrompter } from "../../../../src/setup/prompt.ts";
@@ -33,6 +35,7 @@ if (mode === "prompter" || mode === "then-line") {
 } else {
   const term = openKeyTerminal();
   if (term === null) throw new Error("raw input refused");
+  term.enterAltScreen(() => "record\r\n");
   if (mode === "uncaught") {
     process.stdin.on("data", (chunk) => {
       if (String(chunk).includes("!")) throw new Error("test hook threw");

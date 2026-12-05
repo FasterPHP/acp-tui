@@ -23,10 +23,10 @@ const THREE: readonly ListValue[] = [
   { id: "direct-start", mark: "Paseo: start direct, move when wanted", letter: "d" },
 ];
 
-/** Positioning the list must never use while no resize happens: save and restore the cursor (CSI
- *  and DEC forms), absolute rows or columns, the alternate screen. (After a resize it clears the
- *  screen from `CSI H`; the resize tests check that.) */
-const FORBIDDEN = /\x1b\[s|\x1b\[u|\x1b7|\x1b8|\x1b\[\d*(;\d*)?[Hf]|\x1b\[\d*[Gd`]|\x1b\[\?(1049|47|1047)[hl]/;
+/** Positioning the list must never use: save and restore the cursor (CSI and DEC forms, which
+ *  JediTerm ignores), absolute rows or columns other than the top left (`CSI H`, where every drawing
+ *  starts), and the alternate screen itself (the prompter enters and leaves it, not the list). */
+const FORBIDDEN = /\x1b\[s|\x1b\[u|\x1b7|\x1b8|\x1b\[\d+(;\d*)?[Hf]|\x1b\[;\d*[Hf]|\x1b\[f|\x1b\[\d*[Gd`]|\x1b\[\?(1049|47|1047)[hl]/;
 
 /** The visible screen's lines, right-trimmed. */
 function screenLines(s: Screen): string[] {
@@ -213,14 +213,13 @@ describe("Keyboard checklist", () => {
     expect(await pending).toEqual({ kind: "cancel" });
   });
 
-  test("Answer kept in the scrollback: the final drawing has the values, no focus marker and no hint, and the cursor is shown", async () => {
-    const s = screen({ prefill: "$ acp-tui setup\r\n" });
+  test("Final drawing: the values, no focus marker and no hint, drawn from the top over the live list, and the cursor shown", async () => {
+    const s = screen();
     const pending = askList(s.io, HARNESSES);
     await s.keys(KEY.down, KEY.space, KEY.enter);
     await pending;
     await s.flush();
     expect(s.lines()).toEqual([
-      "$ acp-tui setup",
       "Choose the harnesses acp-tui may start:",
       "",
       "  [x] 1 claude    Claude Code  found: ~/.local/bin/claude",
@@ -229,9 +228,10 @@ describe("Keyboard checklist", () => {
       "  [ ] 4 auggie    Auggie       not found",
     ]);
     expect(s.cursorShown()).toBe(true);
-    // The cursor waits at the start of the line below the list, where the next output goes.
+    // The cursor waits at the start of the line below the list.
     expect(s.term.buffer.active.cursorX).toBe(0);
-    expect(s.term.buffer.active.baseY + s.term.buffer.active.cursorY).toBe(7);
+    expect(s.term.buffer.active.baseY + s.term.buffer.active.cursorY).toBe(6);
+    expect(s.output()).not.toMatch(FORBIDDEN);
   });
 });
 
@@ -739,11 +739,11 @@ describe("Preamble", () => {
   const TEN: ChecklistSpec = { kind: "checklist", heading: ["Choose:"], rows: Array.from({ length: 10 }, (_, i) => ({ id: `r${i + 1}`, name: `row${i + 1}` })) };
   const count = (lines: readonly string[], text: string) => lines.filter((l) => l === text).length;
 
-  test("Resize keeps the blocks above: the first drawing does not repeat them; after several resizes they are drawn once above one copy of the list, keys keep them, the final drawing follows them", async () => {
-    const s = screen({ cols: 80, prefill: `$ acp-tui setup paseo\r\n${printed(BLOCKS)}` });
+  test("Preamble drawn by every drawing: the first shows the blocks above the list; after several resizes they are there once above one copy of the list, keys keep them, the final drawing follows them", async () => {
+    const s = screen({ cols: 80 });
     const pending = askList(s.io, { ...HARNESSES, preamble: BLOCKS });
     await s.flush();
-    expect(count(s.lines(), "Paseo components detected:")).toBe(1);
+    expect(screenLines(s).slice(0, 7)).toEqual([...BLOCKS, "Choose the harnesses acp-tui may start:", ""]);
     for (const cols of [50, 70, 40, 60]) {
       await s.resize(cols);
       await afterResize(s);
@@ -762,13 +762,15 @@ describe("Preamble", () => {
     expect(view.slice(0, 5)).toEqual(BLOCKS);
     expect(view.filter((l) => l.includes("codex"))).toEqual(["  [x] 2 codex     Codex        not found"]);
     expect(view.some((l) => l.includes("move ·"))).toBe(false);
+    expect(s.output()).not.toMatch(FORBIDDEN);
   });
 
-  test("A long preamble line is wrapped to the new width less one, its indent kept", async () => {
+  test("A long preamble line is wrapped to the width less one, its indent kept, and again after a resize", async () => {
     const line = "  daemon    Paseo is not running (127.0.0.1:6767), start it with the command below";
-    const s = screen({ cols: 100, prefill: printed([line]) });
+    const s = screen({ cols: 60 });
     const pending = askList(s.io, { ...HARNESSES, preamble: [line] });
     await s.flush();
+    expect(screenLines(s).slice(0, 2)).toEqual(["  daemon Paseo is not running (127.0.0.1:6767), start it", "  with the command below"]);
     await s.resize(40);
     await afterResize(s);
     const view = screenLines(s);
@@ -778,70 +780,60 @@ describe("Preamble", () => {
     await pending;
   });
 
-  test("No resize, no shrink: a short pane shows the same rows with a preamble as without one", async () => {
-    const slots = async (preamble?: readonly string[]) => {
-      const s = screen({ rows: 12, prefill: printed(preamble ?? []) });
-      const pending = askList(s.io, { ...TEN, ...(preamble !== undefined ? { preamble } : {}) });
-      await s.keys(KEY.down, KEY.down, KEY.down);
-      const view = screenLines(s);
-      const drawn = view.slice(view.indexOf("Choose:"), view.indexOf(CHECKLIST_HINT) + 1);
-      await s.keys("q");
-      await pending;
-      return drawn;
-    };
-    const without = await slots();
-    // 12 lines less one, less the heading and the hint: nine slots.
-    expect(without).toHaveLength(11);
-    expect(await slots(["one", "two", ""])).toEqual(without);
-  });
-
-  test("Window shrinks first after a resize: in a short terminal the redrawn preamble counts towards the height, so the list scrolls in fewer rows and the whole block stays within the height less one", async () => {
-    const s = screen({ rows: 12, prefill: printed(["one", "two", ""]) });
-    const pending = askList(s.io, { ...TEN, preamble: ["one", "two", ""] });
-    await s.flush();
-    await s.resize(80, true, 11);
-    await afterResize(s);
-    const view = screenLines(s);
-    expect(view.slice(0, 4)).toEqual(["one", "two", "", "Choose:"]);
-    const hint = view.indexOf(CHECKLIST_HINT);
-    expect(hint).toBe(9);
-    expect(view.slice(4, hint)).toEqual(["> [ ] 1  row1", "  [ ] 2  row2", "  [ ] 3  row3", "  [ ] 4  row4", "  ↓ 6 more"]);
-    for (let i = 0; i < 9; i++) await s.keys(KEY.down);
-    expect(screenLines(s).slice(0, 3)).toEqual(["one", "two", ""]);
-    expect(screenLines(s)).toContain("> [ ] 10 row10");
-    await s.keys("q");
-    await pending;
-  });
-
-  test("Preamble dropped: when three rows would not fit beside it, the redraw leaves it out and the list stays a keyboard list", async () => {
+  test("Short terminal keeps the last preamble lines: the preamble counts towards the height, its oldest lines are dropped first so that three rows fit, the whole drawing stays within the height less one", async () => {
     const preamble = Array.from({ length: 6 }, (_, i) => `block line ${i + 1}`);
-    const s = screen({ rows: 20, prefill: printed(preamble) });
+    // 12 lines: 11 for the drawing, less the heading, the hint and three rows: six preamble lines fit.
+    const s = screen({ rows: 12 });
     const pending = askList(s.io, { ...TEN, preamble });
     await s.flush();
-    await s.resize(80, true, 8);
+    let view = screenLines(s);
+    expect(view.slice(0, 7)).toEqual([...preamble, "Choose:"]);
+    expect(view.indexOf(CHECKLIST_HINT)).toBe(10);
+    expect(view.slice(7, 10)).toEqual(["> [ ] 1  row1", "  [ ] 2  row2", "  ↓ 8 more"]);
+    // Shorter: 9 lines leave room for three preamble lines, the last three.
+    await s.resize(80, true, 9);
     await afterResize(s);
-    const view = screenLines(s);
+    view = screenLines(s);
+    expect(view.slice(0, 4)).toEqual(["block line 4", "block line 5", "block line 6", "Choose:"]);
+    expect(view.indexOf(CHECKLIST_HINT)).toBe(7);
+    // Shorter still: 6 lines leave none; the list stays a keyboard list.
+    await s.resize(80, true, 6);
+    await afterResize(s);
+    view = screenLines(s);
     expect(view.some((l) => l.startsWith("block line"))).toBe(false);
     expect(view[0]).toBe("Choose:");
-    expect(view.indexOf(CHECKLIST_HINT)).toBe(6);
-    // Taller again, it comes back.
+    expect(view.indexOf(CHECKLIST_HINT)).toBe(4);
+    // Taller again, it comes back, and the focus moves within the window it leaves.
     await s.resize(80, true, 20);
     await afterResize(s);
     expect(screenLines(s).slice(0, 7)).toEqual([...preamble, "Choose:"]);
+    for (let i = 0; i < 9; i++) await s.keys(KEY.down);
+    expect(screenLines(s).slice(0, 6)).toEqual(preamble);
+    expect(screenLines(s)).toContain("> [ ] 10 row10");
+    expect(screenLines(s).filter((l) => l !== "").length).toBeLessThanOrEqual(19);
     await s.keys(KEY.enter);
     expect((await pending).kind).toBe("accept");
   });
 
-  test("An earlier list in the preamble: its final drawing (onFinal) is drawn again at the new width above the next list after a resize", async () => {
+  test("An earlier list in the preamble: its final drawing (onFinal) is drawn above the next list, and again at the new width after a resize", async () => {
     const s = screen({ cols: 80 });
     let drawing: DrawnBlock | null = null;
     const first = askList(s.io, { ...HARNESSES, onFinal: (d) => (drawing = d) });
     await s.keys(KEY.down, KEY.space, KEY.enter);
     await first;
     expect(drawing).not.toBeNull();
-    s.io.write("\r\n");
     const second = askList(s.io, { kind: "pick", heading: ["Which should acp-tui start by default?"], rows: [{ id: "claude", name: "claude" }, { id: "codex", name: "codex" }], preamble: [drawing!, ""] });
     await s.flush();
+    expect(screenLines(s).slice(0, 8)).toEqual([
+      "Choose the harnesses acp-tui may start:",
+      "",
+      "  [x] 1 claude    Claude Code  found: ~/.local/bin/claude",
+      "  [x] 2 codex     Codex        not found",
+      "  [ ] 3 opencode  OpenCode     not found",
+      "  [ ] 4 auggie    Auggie       not found",
+      "",
+      "Which should acp-tui start by default?",
+    ]);
     await s.resize(40);
     await afterResize(s);
     const view = screenLines(s);

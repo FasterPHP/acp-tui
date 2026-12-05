@@ -12,7 +12,7 @@ import { undoCommand } from "../../src/setup/write.ts";
 import { codexAcpInstallHint } from "../../src/agent/command.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
-import { KEY, screen } from "./keys/screen.ts";
+import { fakeKeys, KEY, screen } from "./keys/screen.ts";
 import { main } from "../../src/cli.ts";
 import { WINDOWS } from "../windows.ts";
 
@@ -392,8 +392,7 @@ describe("Setup reports its changes", () => {
 describe("Setup's questions: keyboard list or lines", () => {
   /** A raw terminal over a headless xterm, counting how often it is opened and restored. */
   function keyed(s: ReturnType<typeof screen>) {
-    const record = { opened: 0, restored: 0 };
-    const keys = (): KeyTerminal => (record.opened++, { io: s.io, restore: () => void record.restored++, interrupt: () => {} });
+    const { open: keys, record } = fakeKeys(s);
     return { keys, record };
   }
   const waitFor = async (s: ReturnType<typeof screen>, text: string) => {
@@ -414,7 +413,7 @@ describe("Setup's questions: keyboard list or lines", () => {
     await waitFor(s, "enter choose");
     await s.keys(KEY.enter);
     expect(await pending).toBe(0);
-    expect(record).toEqual({ opened: 1, restored: 1 });
+    expect(record).toEqual({ opened: 1, restored: 1, interrupted: 0, entered: 1, left: 1 });
     expect(Object.keys(entries(h.text())).sort()).toEqual(["claude", "opencode"]);
     expect(io.asked()).toBe(1);
     expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
