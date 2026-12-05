@@ -28,9 +28,10 @@
 // has already printed it, so the first drawing does not repeat it; the clear after a resize wipes
 // it, so `redrawAtTop` writes it again above the heading, wrapped (a text line) or drawn again (an
 // earlier list) at the new width. It stays above the live block and is never moved over, so later
-// redraws leave it alone. It counts towards the height from the first drawing on: the scrolling
-// window shrinks for it, and when not even `MIN_VISIBLE_ROWS` rows would fit beside it, the redraw
-// leaves it out rather than give up the list.
+// redraws leave it alone. Before any resize it does not count towards the height (the printed
+// blocks scroll away above the list as the terminal fills); in the redraw after a resize it does:
+// the scrolling window shrinks for it, and when not even `MIN_VISIBLE_ROWS` rows would fit beside
+// it, the redraw leaves it out rather than give up the list.
 //
 // A list taller than the terminal is shown as a window that scrolls with the focus: the live drawing
 // (heading, visible rows, notes, hint) never takes more than the terminal's height less one line,
@@ -449,8 +450,10 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
     let drawnColumns = io.columns();
     let drawnHeight = io.rows?.();
     const limit = () => Math.max(1, drawnColumns - 1);
-    const above = (): number => keptPreamble(spec, drawnHeight, limit(), noColor).length;
-    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight, limit(), above()) }, state.focus);
+    // The preamble's lines drawn by the last redraw after a resize: none before the first resize,
+    // when the printed blocks simply scroll away above the list as the terminal fills.
+    let above = 0;
+    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight, limit()) }, state.focus);
     let drawnLines = 0;
     const draw = (live: boolean, chosen?: number): void => {
       window = follow(rows.length, window, state.focus);
@@ -478,7 +481,8 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       drawnColumns = io.columns();
       drawnHeight = io.rows?.();
       const preamble = keptPreamble(spec, drawnHeight, limit(), noColor);
-      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), preamble.length) };
+      above = preamble.length;
+      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), above) };
       // The preamble goes back above the list, outside the block the redraws move over.
       io.write(CLEAR_SCREEN + preamble.map((line) => `${line}\r\n`).join(""));
       drawnLines = 0;
@@ -556,7 +560,7 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       const kept = rows.findIndex((r) => r.id === focusId);
       state.focus = kept >= 0 && selectable(rows[kept]!) ? kept : rows.findIndex(selectable);
       // The notes may have changed their count of lines: the window is sized again.
-      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), above()) };
+      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), above) };
       return true;
     };
     const handle = (key: Key): void => {

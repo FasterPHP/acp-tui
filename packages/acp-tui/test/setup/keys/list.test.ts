@@ -778,12 +778,27 @@ describe("Preamble", () => {
     await pending;
   });
 
-  test("Window shrinks first: in a short terminal the preamble counts towards the height, so the list scrolls in fewer rows and the whole block stays within the height less one", async () => {
-    const s = screen({ rows: 12 });
+  test("No resize, no shrink: a short pane shows the same rows with a preamble as without one", async () => {
+    const slots = async (preamble?: readonly string[]) => {
+      const s = screen({ rows: 12, prefill: printed(preamble ?? []) });
+      const pending = askList(s.io, { ...TEN, ...(preamble !== undefined ? { preamble } : {}) });
+      await s.keys(KEY.down, KEY.down, KEY.down);
+      const view = screenLines(s);
+      const drawn = view.slice(view.indexOf("Choose:"), view.indexOf(CHECKLIST_HINT) + 1);
+      await s.keys("q");
+      await pending;
+      return drawn;
+    };
+    const without = await slots();
+    // 12 lines less one, less the heading and the hint: nine slots.
+    expect(without).toHaveLength(11);
+    expect(await slots(["one", "two", ""])).toEqual(without);
+  });
+
+  test("Window shrinks first after a resize: in a short terminal the redrawn preamble counts towards the height, so the list scrolls in fewer rows and the whole block stays within the height less one", async () => {
+    const s = screen({ rows: 12, prefill: printed(["one", "two", ""]) });
     const pending = askList(s.io, { ...TEN, preamble: ["one", "two", ""] });
     await s.flush();
-    // 12 lines less one, less the heading, the hint and three preamble lines: six slots.
-    expect(s.lines().filter((l) => /^(  |> )\[/.test(l) || /more$/.test(l))).toHaveLength(6);
     await s.resize(80, true, 11);
     await afterResize(s);
     const view = screenLines(s);
