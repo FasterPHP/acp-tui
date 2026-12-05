@@ -357,11 +357,11 @@ describe("Keyboard checklist keys and marks", () => {
     expect(await pending).toEqual({ kind: "cancel" });
   });
 
-  test("a fixed row keeps its value: drawn muted, Space and arrows leave it", async () => {
+  test("a fixed row keeps its value: drawn plainly, Space and arrows leave it", async () => {
     const s = screen();
     const pending = askList(s.io, { kind: "checklist", rows: [{ id: "opencode", name: "opencode", detail: "already enabled", value: "on", fixed: true }, { id: "claude", name: "claude" }] });
     await s.keys(KEY.down);
-    expect(s.output()).toContain("\x1b[2mopencode\x1b[22m");
+    expect(s.output()).not.toContain("\x1b[2mopencode");
     await s.keys(KEY.up, KEY.space, KEY.right, KEY.left);
     expect(rows(s)[0]).toBe("> [x] 1 opencode  already enabled");
     await s.keys(KEY.enter);

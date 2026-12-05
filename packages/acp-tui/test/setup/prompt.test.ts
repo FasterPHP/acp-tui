@@ -542,8 +542,8 @@ describe("Harnesses not installed", () => {
     expect(out).toContain("\x1b[2mcodex\x1b[22m");
     expect(out).toContain("\x1b[2mauggie\x1b[22m");
     expect(out).not.toContain("\x1b[2mclaude");
-    // opencode is fixed (already enabled): muted as before, by its own flag.
-    expect(out).toContain("\x1b[2mopencode\x1b[22m");
+    // opencode is fixed (already enabled): drawn plainly, its text says why.
+    expect(out).not.toContain("\x1b[2mopencode");
     await s.keys("q");
     expect(await pending).toEqual({ kind: "cancel" });
   });

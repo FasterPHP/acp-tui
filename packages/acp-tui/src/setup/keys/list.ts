@@ -22,7 +22,7 @@
 // `↓ n more` in place of the first and last visible row. The final drawing goes to the scrollback
 // and holds every row.
 //
-// A row may be muted (a harness that was not found): drawn dim like a fixed row, but its value still
+// A row may be muted (a harness that was not found): drawn dim, but its value still
 // changes. A list given a `refresh` callback reads its rows again on `r` (the harness checklist
 // looks for the harnesses again): each row's detail, muting and starting value are replaced, while
 // the focus and every value the user changed stay. The widget does not know what a refresh does.
@@ -72,9 +72,9 @@ export interface ListRow {
   readonly values?: readonly ListValue[];
   /** The starting value's id; default the first value. */
   readonly value?: string;
-  /** A fixed row keeps its value: drawn muted, skipped by Space, Left and Right. */
+  /** A fixed row keeps its value: drawn plainly, skipped by Space, Left and Right. */
   readonly fixed?: boolean;
-  /** A muted row is drawn dim (as a fixed row is) but its value still changes: a harness that was
+  /** A muted row is drawn dim but its value still changes: a harness that was
    *  not found. Nothing beyond the row's own text under `NO_COLOR`. */
   readonly muted?: boolean;
 }
@@ -328,7 +328,8 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     if (markFirst) spans.push({ text: `${pad(scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
     spans.push({ text: `${String(i + 1).padEnd(numberWidth)} `, style: null });
     const name = scrub(row.name);
-    const muted = row.fixed === true || row.muted === true;
+    // A fixed row is drawn plainly (its text says why it cannot change); only a muted row is dim.
+    const muted = row.muted === true;
     // A muted row stays dim under the focus, so moving onto it does not make it look available.
     spans.push({ text: name, style: focused ? (muted ? "reverse-dim" : "reverse") : muted ? "dim" : null });
     let rest = " ".repeat(nameWidth - width(name));
