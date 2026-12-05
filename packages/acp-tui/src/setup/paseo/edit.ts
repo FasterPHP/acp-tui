@@ -4,15 +4,18 @@
 // keys inside the chosen entries, plus the default:
 //
 // | value          | label                                   | the entry after writing                                          |
-// | `direct`       | `direct only`                           | `"paseo_start": "never"` when it has `paseo_provider` (kept, with `fallback`); else unchanged |
-// | `paseo`        | `Paseo: start in Paseo`                 | `paseo_provider`, `"fallback": "direct"`, `"paseo_start": "always"` |
-// | `direct-start` | `Paseo: start direct, move when wanted` | `paseo_provider`, `"paseo_start": "on_move"`; `fallback` kept     |
+// | `direct`       | `direct only`                           | `"paseo_start": "never"` when it has `paseo_provider` (kept, with `paseo_fallback`); else unchanged |
+// | `paseo`        | `Paseo: start in Paseo`                 | `paseo_provider`, `"paseo_fallback": "direct"`, `"paseo_start": "always"` |
+// | `direct-start` | `Paseo: start direct, move when wanted` | `paseo_provider`, `"paseo_start": "on_move"`; `paseo_fallback` kept |
 //
 // Setup writes `paseo_start` with every choice it writes, so the file says which one was made; an
 // entry that never had a `paseo_provider` gains no Paseo keys for `direct only`. A row left as it
 // was whose entry has `paseo_provider` but no `paseo_start` (written by hand) gains `paseo_start`
 // with its current value, `always`, and nothing else (`fill`). Setup only sets keys, never removes
-// one.
+// one. `fallback`, the old name of `paseo_fallback` (acp-tui 0.6.0 and 0.7.0), is brought in line
+// the same way: whenever setup writes, an active `fallback` key in any entry is renamed in place to
+// `paseo_fallback`, its value kept (`renameOldFallback`), unless the entry has `paseo_fallback` too;
+// such a rename alone is a change worth writing, as a `fill` is.
 //
 // The edits are made on the text, planned from the parse tree, so every byte outside them stays
 // (jsonc-parser's `modify` was tried and rejected: it reformats the property before an insertion,
@@ -26,6 +29,8 @@
 // - A key to set that the entry has only as a commented-out line (`// "paseo_provider": "x",`, see
 //   `commentedKeys`) is uncommented in place, with the value set, before the rest is planned, so the
 //   entry never gains a second line for it; commas are added where the uncommented line needs them.
+//   A commented `// "fallback": ...` line counts as `paseo_fallback` and is renamed as it is
+//   uncommented.
 //
 // The default is set as `acp-tui setup` sets it (`planSetup` with no harness to add). Line endings
 // and a byte order mark are kept. The result is checked before it is returned (`checkPaseoSetup`).
@@ -35,6 +40,7 @@ import { createScanner, parse, parseTree, printParseErrorCode, type Node, type P
 import { sameValue } from "../../config/effective.ts";
 import { lineStarts, parseConfigText, position, type ParsedSource } from "../../config/load.ts";
 import type { Env, Platform } from "../../platform/paths.ts";
+import type { ConfigProblem } from "../../config/problems.ts";
 import { checkedProblems, planSetup, problemKey, type SetupChange } from "../edit.ts";
 
 /** The three choices per harness. */
@@ -50,8 +56,26 @@ export const PASEO_VALUES: readonly { readonly id: PaseoValue; readonly label: s
 export const paseoLabel = (value: PaseoValue): string => PASEO_VALUES.find((v) => v.id === value)!.label;
 
 /** The keys `setup paseo` may change in an entry. */
-export type PaseoKey = "paseo_provider" | "fallback" | "paseo_start";
-export const PASEO_KEYS: readonly PaseoKey[] = ["paseo_provider", "fallback", "paseo_start"];
+export type PaseoKey = "paseo_provider" | "paseo_fallback" | "paseo_start";
+export const PASEO_KEYS: readonly PaseoKey[] = ["paseo_provider", "paseo_fallback", "paseo_start"];
+
+/** The old name of `paseo_fallback`, which setup renames wherever it writes. */
+export const OLD_FALLBACK_KEY = "fallback";
+
+/** Whether an entry still has the old key `fallback` and not `paseo_fallback`: setup renames it. */
+export function hasOldFallback(entry: unknown): boolean {
+  const object = entry !== null && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  return Object.hasOwn(object, OLD_FALLBACK_KEY) && !Object.hasOwn(object, "paseo_fallback");
+}
+
+/** `entry` as it reads once its old `fallback` key is renamed (`hasOldFallback`). */
+export function withFallbackRenamed(entry: unknown): Record<string, unknown> {
+  const object = entry !== null && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  if (!hasOldFallback(object)) return { ...object };
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(object)) out[key === OLD_FALLBACK_KEY ? "paseo_fallback" : key] = value;
+  return out;
+}
 
 /** One key to set. */
 export interface KeyOp {
@@ -80,11 +104,12 @@ export function missingStart(entry: unknown): boolean {
   return typeof own === "string" && own !== "" && !Object.hasOwn(object, "paseo_start");
 }
 
-/** The keys to change so that `entry` reads as `to` with `provider` (only those that differ). With
- *  `fill` (a row the user left as it was) only a missing `paseo_start` is written, with the entry's
- *  current value; `fallback` is never added then, since its absence is a choice of its own. */
+/** The keys to change so that `entry` reads as `to` with `provider` (only those that differ), an old
+ *  `fallback` key read as the `paseo_fallback` it is renamed to. With `fill` (a row the user left as
+ *  it was) only a missing `paseo_start` is written, with the entry's current value;
+ *  `paseo_fallback` is never added then, since its absence is a choice of its own. */
 export function keyOps(entry: unknown, to: PaseoValue, provider: string, fill = false): KeyOp[] {
-  const object = entry !== null && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  const object = withFallbackRenamed(entry);
   const ops: KeyOp[] = [];
   const set = (key: PaseoKey, value: string) => {
     if (object[key] !== value) ops.push({ key, value });
@@ -101,7 +126,7 @@ export function keyOps(entry: unknown, to: PaseoValue, provider: string, fill = 
   // The entry's own provider is kept (design D7); only a missing one is set.
   if (!hasProvider) set("paseo_provider", provider);
   if (to === "paseo") {
-    set("fallback", "direct");
+    set("paseo_fallback", "direct");
     set("paseo_start", "always");
   } else set("paseo_start", "on_move");
   return ops;
@@ -123,9 +148,11 @@ export interface PaseoRowChoice {
   readonly fill?: boolean;
 }
 
-/** A change for the report; `line` is the entry's line (or the default's) in the new text. */
+/** A change for the report; `line` is the entry's line (or the default's) in the new text. `rename`:
+ *  the entry's old `fallback` key renamed to `paseo_fallback`, its value kept. */
 export type PaseoChange =
   | { readonly kind: "entry"; readonly name: string; readonly to: PaseoValue; readonly ops: readonly KeyOp[]; readonly line: number }
+  | { readonly kind: "rename"; readonly name: string; readonly line: number }
   | Extract<SetupChange, { kind: "default" }>;
 
 export interface PaseoPlan {
@@ -150,19 +177,22 @@ export interface PaseoPlanOptions {
   readonly fault?: (text: string) => string;
 }
 
-/** A key and its value as JSON (`"fallback": "direct"`). */
+/** A key and its value as JSON (`"paseo_fallback": "direct"`). */
 const pair = (key: string, value: string): string => `${JSON.stringify(key)}: ${JSON.stringify(value)}`;
 
-/** What a change does to its entry, in words: `set "paseo_provider": "claude" and "fallback":
+/** What a change does to its entry, in words: `set "paseo_provider": "claude" and "paseo_fallback":
  *  "direct"`. */
 export function opsText(ops: readonly KeyOp[]): string {
   const join = (items: string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
   return ops.length > 0 ? `set ${join(ops.map((o) => pair(o.key, o.value)))}` : "";
 }
 
-/** The lines to change the file by hand: per entry, the keys to set; then the default. */
-export function manualPaseoLines(changes: readonly { readonly name: string; readonly ops: readonly KeyOp[] }[], defaultName: string | null): string[] {
-  const lines: string[] = [];
+/** The rename of an old `fallback` key, in words. */
+export const RENAME_TEXT = 'renamed "fallback" to "paseo_fallback"';
+
+/** The lines to change the file by hand: the old keys to rename; per entry, the keys to set; then the default. */
+export function manualPaseoLines(changes: readonly { readonly name: string; readonly ops: readonly KeyOp[] }[], defaultName: string | null, renamed: readonly string[] = []): string[] {
+  const lines: string[] = renamed.map((name) => `in the ${name} entry of agent_servers: rename "fallback" to "paseo_fallback"`);
   for (const { name, ops } of changes) {
     if (ops.length === 0) continue;
     lines.push(`in the ${name} entry of agent_servers: set ${ops.map((o) => pair(o.key, o.value)).join(", ")}`);
@@ -208,7 +238,7 @@ export interface CommentedKey {
   readonly indent: string;
 }
 
-const COMMENTED_KEY = /^\/\/([ \t]*)("(?:paseo_provider|fallback|paseo_start)")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*(,?)\s*$/;
+const COMMENTED_KEY = /^\/\/([ \t]*)("(?:paseo_provider|paseo_fallback|fallback|paseo_start)")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*(,?)\s*$/;
 
 /** The `agent_servers` object node of a text without its byte order mark. */
 function serversNode(body: string): Node | undefined {
@@ -220,10 +250,11 @@ function serversNode(body: string): Node | undefined {
 /**
  * The Paseo keys each `agent_servers` entry has only as commented-out lines, by entry name: a line
  * comment alone on its line, directly inside the entry's braces (not in a nested object or array),
- * reading `// "paseo_provider": "<id>"` (or `fallback`, `paseo_start`), with or without a space after
- * `//` and a trailing comma. Block comments, comments after a property and comments elsewhere do not
- * count; a key that is also active in the entry is left out; of two commented lines for one key the
- * first counts. Offsets are in the text without its byte order mark.
+ * reading `// "paseo_provider": "<id>"` (or `paseo_fallback`, `paseo_start`), with or without a space
+ * after `//` and a trailing comma; a line with the old name `fallback` counts as `paseo_fallback`.
+ * Block comments, comments after a property and comments elsewhere do not count; a key that is also
+ * active in the entry (for `paseo_fallback`, under either name) is left out; of two commented lines
+ * for one key the first counts. Offsets are in the text without its byte order mark.
  */
 export function commentedKeys(text: string): Map<string, Map<PaseoKey, CommentedKey>> {
   const body = text.startsWith("\uFEFF") ? text.slice(1) : text;
@@ -255,12 +286,13 @@ export function commentedKeys(text: string): Map<string, Map<PaseoKey, Commented
         let key: PaseoKey;
         let value: unknown;
         try {
-          key = JSON.parse(match[2]!) as PaseoKey;
+          const written = JSON.parse(match[2]!) as PaseoKey | typeof OLD_FALLBACK_KEY;
+          key = written === OLD_FALLBACK_KEY ? "paseo_fallback" : written;
           value = JSON.parse(match[3]!);
         } catch {
           continue;
         }
-        if (typeof value !== "string" || value === "" || active.has(key) || found.has(key)) continue;
+        if (typeof value !== "string" || value === "" || active.has(key) || (key === "paseo_fallback" && active.has(OLD_FALLBACK_KEY)) || found.has(key)) continue;
         found.set(key, { key, value, offset, length, comma: match[4] === ",", indent: offset === starts[line] ? match[1]! : "" });
       }
     }
@@ -316,6 +348,26 @@ function uncommentKeys(body: string, uncomment: ReadonlyMap<string, readonly { r
   return applyEdits(body, edits);
 }
 
+/** The text with every entry's active old `fallback` key renamed in place to `paseo_fallback` (the
+ *  key's string only; its value, comments and layout stay), except in an entry that also has
+ *  `paseo_fallback`; and the names of the entries renamed. Works on the text without a byte order mark. */
+function renameOldFallback(body: string): { readonly body: string; readonly renamed: readonly string[] } {
+  const servers = serversNode(body);
+  const edits: Edit[] = [];
+  const renamed: string[] = [];
+  for (const property of servers?.children ?? []) {
+    const name = property.children?.[0]?.value;
+    const object = property.children?.[1];
+    if (typeof name !== "string" || object?.type !== "object") continue;
+    const keys = (object.children ?? []).map((p) => p.children?.[0]);
+    const old = keys.find((k) => k?.value === OLD_FALLBACK_KEY);
+    if (old === undefined || keys.some((k) => k?.value === "paseo_fallback")) continue;
+    edits.push({ offset: old.offset, length: old.length, text: JSON.stringify("paseo_fallback") });
+    renamed.push(name);
+  }
+  return { body: applyEdits(body, edits), renamed };
+}
+
 /** `edits` applied in order of offset (an insertion before a removal at the same place). */
 function applyEdits(body: string, edits: readonly Edit[]): string {
   const ordered = edits.map((e, i) => ({ e, i })).sort((a, b) => a.e.offset - b.e.offset || a.e.length - b.e.length || a.i - b.i);
@@ -346,13 +398,15 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
   const originalServers = root?.type === "object" ? root.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
   const parsedServers = (parse(original, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {};
   const planned = choice.rows.map((row) => ({ name: row.name, to: row.to, provider: row.provider, fill: row.fill === true, ops: keyOps(parsedServers[row.name], row.to, row.provider, row.fill === true) })).filter((r) => r.ops.length > 0);
-  const manual = manualPaseoLines(planned, choice.defaultName);
+  // Old `fallback` keys renamed first, in every entry; the rest is planned on that text.
+  const { body: renamedBody, renamed } = renameOldFallback(original);
+  const manual = manualPaseoLines(planned, choice.defaultName, renamed);
   if (planned.length > 0 && originalServers?.type !== "object") return { ok: false, reason: "shape", message: "has no agent_servers object", failures: ["the file has no agent_servers object"], manual };
 
-  // Keys to set that the entry has only as commented lines are uncommented first; the edits below are
+  // Keys to set that the entry has only as commented lines are uncommented next; the edits below are
   // then planned on that text, where those keys already read as wanted.
   const uncomment = new Map(planned.map((row) => [row.name, row.ops]));
-  const body = uncommentKeys(original, uncomment);
+  const body = uncommentKeys(renamedBody, uncomment);
   const bodyErrors: ParseError[] = [];
   const bodyRoot = body === original ? root : parseTree(body, bodyErrors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
   if (bodyErrors.length > 0) return { ok: false, reason: "check", message: "could not be changed safely (uncommenting a line broke the file)", failures: ["uncommenting a line broke the file"], manual };
@@ -432,20 +486,24 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
     edited = set.text;
     defaultChange = (set.changes.find((c) => c.kind === "default") as Extract<SetupChange, { kind: "default" }> | undefined) ?? null;
   }
-  if (planned.length === 0 && defaultChange === null) return { ok: true, text, changes: [] };
+  if (planned.length === 0 && defaultChange === null && renamed.length === 0) return { ok: true, text, changes: [] };
 
   // Each entry's line in the new text.
   const finalBody = edited.slice(bom.length);
   const finalStarts = lineStarts(finalBody);
   const finalServers = parseTree(finalBody, [], { allowTrailingComma: true })?.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1];
-  const changes: PaseoChange[] = planned.map((row) => {
-    const key = finalServers?.children?.find((p) => p.children?.[0]?.value === row.name)?.children?.[0];
-    return { kind: "entry", name: row.name, to: row.to, ops: row.ops, line: key === undefined ? 0 : position(finalStarts, key.offset).line };
-  });
+  const entryLine = (name: string): number => {
+    const key = finalServers?.children?.find((p) => p.children?.[0]?.value === name)?.children?.[0];
+    return key === undefined ? 0 : position(finalStarts, key.offset).line;
+  };
+  const changes: PaseoChange[] = [
+    ...renamed.map((name): PaseoChange => ({ kind: "rename", name, line: entryLine(name) })),
+    ...planned.map((row): PaseoChange => ({ kind: "entry", name: row.name, to: row.to, ops: row.ops, line: entryLine(row.name) })),
+  ];
   if (defaultChange !== null) changes.push(defaultChange);
 
   const checked = options.fault ? options.fault(edited) : edited;
-  const failures = checkPaseoSetup(text, checked, { entries: Object.fromEntries(planned.map((r) => [r.name, r.ops])), defaultName: choice.defaultName }, { platform, ...(options.env ? { env: options.env } : {}) });
+  const failures = checkPaseoSetup(text, checked, { entries: Object.fromEntries(planned.map((r) => [r.name, r.ops])), defaultName: choice.defaultName, renamed }, { platform, ...(options.env ? { env: options.env } : {}) });
   if (failures.length > 0) return { ok: false, reason: "check", message: `could not be changed safely (${failures.join("; ")})`, failures, manual };
   return { ok: true, text: checked, changes };
 }
@@ -462,11 +520,12 @@ function rawServers(text: string): Record<string, unknown> | null {
 /**
  * The result check of `setup paseo` (design D8): `after` parses; `agent_servers` has exactly the
  * names it had; each entry in `expected.entries` equals the old entry with exactly those keys set,
- * and every other entry reads the same; the default is `expected.defaultName` (or as
+ * and every other entry reads the same (an entry in `expected.renamed` with its old `fallback`
+ * key renamed to `paseo_fallback` first); the default is `expected.defaultName` (or as
  * before when null); every other setting reads the same; and the configuration check reports no
  * problem it did not report before. Returns what fails, or nothing.
  */
-export function checkPaseoSetup(before: string, after: string, expected: { readonly entries: Readonly<Record<string, readonly KeyOp[]>>; readonly defaultName: string | null }, options: { readonly platform?: Platform; readonly env?: Env } = {}): string[] {
+export function checkPaseoSetup(before: string, after: string, expected: { readonly entries: Readonly<Record<string, readonly KeyOp[]>>; readonly defaultName: string | null; readonly renamed?: readonly string[] }, options: { readonly platform?: Platform; readonly env?: Env } = {}): string[] {
   const platform = options.platform ?? process.platform;
   const env = options.env ?? process.env;
   const oldServers = rawServers(before);
@@ -482,8 +541,10 @@ export function checkPaseoSetup(before: string, after: string, expected: { reado
   for (const name of oldNames) {
     if (!(name in newServers)) continue;
     const ops = expected.entries[name];
-    const want = ops === undefined ? oldServers[name] : applyOps(oldServers[name], ops);
-    if (!sameValue(want, newServers[name])) failures.push(ops === undefined ? `the ${name} entry changed` : `the ${name} entry is not as planned`);
+    const renamed = expected.renamed?.includes(name) === true;
+    const old = renamed ? withFallbackRenamed(oldServers[name]) : oldServers[name];
+    const want = ops === undefined ? old : applyOps(old, ops);
+    if (!sameValue(want, newServers[name])) failures.push(ops === undefined && !renamed ? `the ${name} entry changed` : `the ${name} entry is not as planned`);
   }
 
   const parseText = (text: string) => parseConfigText(text, "config.jsonc", { platform, knownAgents: [] });
@@ -499,7 +560,11 @@ export function checkPaseoSetup(before: string, after: string, expected: { reado
     const key = section as keyof ParsedSource["sections"];
     if (!sameValue(old.sections[key], now.sections[key])) failures.push(`${section} changed`);
   }
-  const oldProblems = new Set(checkedProblems(before, platform, env).map(problemKey));
+  // A problem an old `fallback` key had before its rename is the same problem under the new name; the
+  // notice that it is the old name is gone, which is not a new problem.
+  const renamedEntry = (p: ConfigProblem) => (expected.renamed ?? []).some((name) => p.path === `agent_servers.${name}` || p.path.startsWith(`agent_servers.${name}.`));
+  const asRenamed = (p: ConfigProblem) => (renamedEntry(p) ? problemKey(p).replace(/(?<!paseo_)\bfallback\b/g, "paseo_fallback") : problemKey(p));
+  const oldProblems = new Set(checkedProblems(before, platform, env).map(asRenamed));
   for (const p of checkedProblems(after, platform, env).filter((p) => !oldProblems.has(problemKey(p)))) failures.push(`a new problem: ${p.path === "" ? "" : `${p.path} `}${p.message}`);
   return failures;
 }

@@ -55,7 +55,7 @@ export interface AgentEntry {
   readonly harnessDirectories?: readonly string[];
   /** The entry's `paseo_provider`: the harness runs through the Paseo bridge (src/agent/transport.ts). */
   readonly paseoProvider?: string;
-  /** The entry's `fallback`: with `direct`, its own command runs when the bridge cannot. */
+  /** The entry's `paseo_fallback` (once `fallback`): with `direct`, its own command runs when the bridge cannot. */
   readonly fallback?: "direct";
   /** The entry's `paseo_start`: `on_move` and `never` run new sessions by its own command, `never`
    *  as if it had no `paseo_provider` (absent: `always`, through Paseo). */
@@ -172,7 +172,7 @@ export function catalogueFromSource(source: ParsedSource, options: { refused?: s
       ...(entry.additional_directory_args !== undefined ? { additionalDirectoryArgs: entry.additional_directory_args } : {}),
       ...(entry.additional_directories !== undefined && entry.additional_directories.length > 0 ? { harnessDirectories: entry.additional_directories } : {}),
       ...(entry.paseo_provider !== undefined ? { paseoProvider: entry.paseo_provider } : {}),
-      ...(entry.fallback !== undefined ? { fallback: entry.fallback } : {}),
+      ...((entry.paseo_fallback ?? entry.fallback) !== undefined ? { fallback: (entry.paseo_fallback ?? entry.fallback)! } : {}),
       ...(entry.paseo_start !== undefined ? { paseoStart: entry.paseo_start } : {}),
     });
   }

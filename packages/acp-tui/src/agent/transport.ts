@@ -46,7 +46,7 @@ export interface EntryRun extends HarnessRun {
   readonly transport?: Transport;
   /** The entry's `paseo_provider`, whichever transport this run uses. */
   readonly paseoProvider?: string;
-  /** The entry's `fallback`. */
+  /** The entry's `paseo_fallback`. */
   readonly fallback?: "direct";
   /** For an entry with `paseo_provider`: its own command, for the direct fallback. */
   readonly directRun?: HarnessRun;
@@ -141,7 +141,7 @@ export interface EntryRunOptions {
  * in the index (its own command, no notice, and the bridge not looked up: spec tui-paseo "Sessions
  * that start direct"), the entry has `"paseo_start": "never"` and the session is not recorded
  * through Paseo (its own command and nothing of Paseo, exactly as without `paseo_provider`, unless
- * `options.start` asks for Paseo), or the bridge is not found and the entry has `"fallback": "direct"` (its own
+ * `options.start` asks for Paseo), or the bridge is not found and the entry has `"paseo_fallback": "direct"` (its own
  * command, with the fallback's notice). Throws `PaseoBridgeMissingError` when the bridge
  * is not found otherwise (a session recorded through Paseo is never opened directly: the direct
  * harness does not know its ID), and `PaseoProviderGoneError` for a session recorded through Paseo
@@ -185,7 +185,7 @@ type RunFields = HarnessRun & Pick<EntryRun, "transport" | "directRun" | "transp
  * `launch` switched to its entry's own command, with the fallback's notice (`running <name>
  * directly: this session is not in Paseo`): for a missing bridge, and for the "Paseo is not
  * running" card's `run <name> directly`. Null when the launch has no direct run to fall back to
- * (an entry without `paseo_provider`). Only for an entry with `"fallback": "direct"`; the caller
+ * (an entry without `paseo_provider`). Only for an entry with `"paseo_fallback": "direct"`; the caller
  * checks `fallback` (the card offers the choice only then).
  */
 export function directFallback<T extends RunFields & { readonly agentName: string }>(launch: T): T | null {

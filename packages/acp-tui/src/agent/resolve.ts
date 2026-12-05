@@ -102,7 +102,7 @@ export interface LaunchDescription {
   readonly transport?: Transport;
   /** The entry's `paseo_provider`, whichever transport runs it. */
   readonly paseoProvider?: string;
-  /** The entry's `fallback`. */
+  /** The entry's `paseo_fallback`. */
   readonly fallback?: "direct";
   /** For an entry with `paseo_provider`: its own command (the direct fallback, `directFallback`). */
   readonly directRun?: HarnessRun;

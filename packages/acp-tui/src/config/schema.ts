@@ -201,10 +201,17 @@ const AgentServer = z
       .min(1)
       .optional()
       .describe("Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, for example claude), never inferred. acp-tui then starts the bridge named in paseo.command with --provider <this>, in place of this entry's command and args (kept for fallback), so the session is one Paseo can see. Read only from your own file."),
+    paseo_fallback: z
+      .literal("direct")
+      .optional()
+      .describe("Only \"direct\", and only with paseo_provider, for a session that starts through Paseo: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly instead, and say so. Without it such a session never runs directly. In acp-tui 0.6.0 and 0.7.0 this was fallback, which is still accepted."),
+    // The old name of `paseo_fallback` (acp-tui 0.6.0 and 0.7.0): still read as it, with a notice
+    // in `config --check` (load.ts), and kept here so the JSON Schema accepts it, marked deprecated.
     fallback: z
       .literal("direct")
       .optional()
-      .describe("Only \"direct\", and only with paseo_provider, for a session that starts through Paseo: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly instead, and say so. Without it such a session never runs directly."),
+      .meta({ deprecated: true })
+      .describe("The old name of paseo_fallback, which it still works as; rename it."),
     // Absent means "always" (a hand-written entry with only paseo_provider runs through Paseo); no
     // zod default, which would make the refine below fire on every entry without paseo_provider.
     paseo_start: listed(z.enum(PASEO_STARTS).optional(), {
@@ -217,6 +224,7 @@ const AgentServer = z
       note: "A session reopens the way it was recorded, whichever this says.",
     }),
   })
+  .refine((entry) => entry.paseo_fallback === undefined || entry.paseo_provider !== undefined, { message: "needs paseo_provider", path: ["paseo_fallback"] })
   .refine((entry) => entry.fallback === undefined || entry.paseo_provider !== undefined, { message: "needs paseo_provider", path: ["fallback"] })
   .refine((entry) => entry.paseo_start === undefined || entry.paseo_provider !== undefined, { message: "needs paseo_provider", path: ["paseo_start"] })
   .describe("A harness in Zed's shape (Zed calls it an agent server): command, args and env; with paseo_provider, run through Paseo.");

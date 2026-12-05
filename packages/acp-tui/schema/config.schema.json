@@ -71,8 +71,14 @@
             "type": "string",
             "minLength": 1
           },
+          "paseo_fallback": {
+            "description": "Only \"direct\", and only with paseo_provider, for a session that starts through Paseo: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly instead, and say so. Without it such a session never runs directly. In acp-tui 0.6.0 and 0.7.0 this was fallback, which is still accepted.",
+            "type": "string",
+            "const": "direct"
+          },
           "fallback": {
-            "description": "Only \"direct\", and only with paseo_provider, for a session that starts through Paseo: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly instead, and say so. Without it such a session never runs directly.",
+            "deprecated": true,
+            "description": "The old name of paseo_fallback, which it still works as; rename it.",
             "type": "string",
             "const": "direct"
           },

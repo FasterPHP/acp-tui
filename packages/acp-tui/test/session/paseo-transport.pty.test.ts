@@ -88,7 +88,7 @@ describe.skipIf(process.platform === "win32")("Paseo transport", () => {
     const w = listWorld();
     const repo = w.dir("repo");
     bunOnly(w);
-    configure(w, { fake: { args: ["--scenario", "basic"], extra: { paseo_provider: "fake2", fallback: "direct" } } });
+    configure(w, { fake: { args: ["--scenario", "basic"], extra: { paseo_provider: "fake2", paseo_fallback: "direct" } } });
     const s = (session = w.start(["fake"], { cwd: repo, cols: 120 }));
     await s.waitFor((p) => screen(p).includes("running fake directly: this session is not in Paseo"), 20000);
     await s.waitFor(READY, 10000);

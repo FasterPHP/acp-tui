@@ -20,7 +20,7 @@ export interface PaseoCardQuestion {
   readonly startCommand: string | null;
   /** Paseo Desktop is installed (the bridge's `desktop`): the card adds `, or open Paseo Desktop`. */
   readonly desktop: boolean;
-  /** Whether `run <name> directly` is offered (an entry with `"fallback": "direct"`). */
+  /** Whether `run <name> directly` is offered (an entry with `"paseo_fallback": "direct"`). */
   readonly direct: boolean;
   /** A `try again` found the daemon still down: the first line says so. */
   readonly still: boolean;

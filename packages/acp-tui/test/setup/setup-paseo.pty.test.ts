@@ -83,7 +83,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys("Enter");
     await s.waitFor("? [Y/n]", 5000);
     // The line is wider than the terminal, so it wraps once.
-    expect(s.screenText().join("\n")).toContain('claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line\n3)');
+    expect(s.screenText().join("\n")).toContain('claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always";\n line 3)');
     s.sendKeys({ text: "y" }, "Enter");
     expect(await s.wait(15000)).toBe(0);
     expect(s.screenText().join("\n")).toContain("wrote your configuration\n  ~/config/acp-tui/config.jsonc");
@@ -175,7 +175,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
 
   test("No provider rows dimmed: harnesses with no provider available are x rows after the others, dim, passed over by Down, and Enter keeps them in the final drawing", async () => {
     const w = paseoWorld("acp-tui-setup-paseo-pty-");
-    const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp", "fallback": "direct" },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "paseo-auggie": { "command": "paseo-acp-bridge", "args": [] },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "paseo-claude": { "command": "paseo-acp-bridge", "args": [] },\n  },\n  "default_agent_server": "claude",\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp", "paseo_fallback": "direct" },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "paseo-auggie": { "command": "paseo-acp-bridge", "args": [] },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "paseo-claude": { "command": "paseo-acp-bridge", "args": [] },\n  },\n  "default_agent_server": "claude",\n}\n`;
     w.writeConfig(text);
     w.stub("paseo");
     w.bridge(["--paseo-providers", "claude:Claude:unavailable,opencode:OpenCode:unavailable,auggie-acp:Auggie ACP:unavailable,claude-acp:Claude (custom)"]);
@@ -202,7 +202,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
 
   test("Commented provider line and Provider matched by name: auggie from its commented line and goose by prefix are rows to choose, with no note of where the provider came from", async () => {
     const w = paseoWorld("acp-tui-setup-paseo-pty-");
-    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n    "claude": { "command": "bunx", "args": ["x"] },\n    "goose": { "command": "goose", "args": ["acp"] },\n  },\n  "default_agent_server": "auggie",\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "paseo_fallback": "direct"\n    },\n    "claude": { "command": "bunx", "args": ["x"] },\n    "goose": { "command": "goose", "args": ["acp"] },\n  },\n  "default_agent_server": "auggie",\n}\n`;
     w.writeConfig(text);
     w.stub("paseo");
     w.bridge(["--paseo-providers", "auggie-acp:Auggie,claude:Claude,claude-acp:Claude ACP,goose-acp:Goose"]);

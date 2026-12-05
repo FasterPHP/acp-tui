@@ -632,7 +632,8 @@ export function parseConfigText(source: string | null, file: string, options: Pa
         if (oddName) loader.problem(nameNode, [written, name], "warning", oddName);
         const before = loader.problems.length;
         if (loader.validate(AgentServerSchema as unknown as AnySchema, entryNode, [written, name])) {
-          entries[name] = withEntryDirectories(loader, entryNode!, [written, name], name, valueOf(entryNode) as Record<string, unknown>, { file, kind, home: options.home ?? homeDirectory(), platform });
+          const entry = withOldFallback(loader, entryNode!, [written, name], valueOf(entryNode) as Record<string, unknown>);
+          entries[name] = withEntryDirectories(loader, entryNode!, [written, name], name, entry, { file, kind, home: options.home ?? homeDirectory(), platform });
           validAgents.add(name);
           if (platform === "win32") {
             const args = findNodeAtLocation(entryNode!, ["args"]);
@@ -688,6 +689,24 @@ export function parseConfigText(source: string | null, file: string, options: Pa
   }
 
   return { file, kind, status: "ok", sections, rejected, invalidAgents, notices: loader.notices, problems: loader.problems };
+}
+
+/**
+ * `fallback`, the old name of an entry's `paseo_fallback` (acp-tui 0.6.0 and 0.7.0), read as the new
+ * key with a notice for `config --check`, as `default_agent` is; when the entry has both, the new
+ * one wins and a warning says the old one is ignored. The entry is returned with `paseo_fallback`
+ * only.
+ */
+function withOldFallback(loader: Loader, entryNode: Node, path: readonly (string | number)[], entry: Record<string, unknown>): Record<string, unknown> {
+  if (!Object.hasOwn(entry, "fallback")) return entry;
+  const { fallback, ...rest } = entry;
+  const keyNode = entryNode.children?.find((p) => p.children?.[0]?.value === "fallback")?.children?.[0];
+  if (Object.hasOwn(entry, "paseo_fallback")) {
+    loader.problem(keyNode, [...path, "fallback"], "warning", "is ignored: paseo_fallback is set, and fallback is only its old name");
+    return rest;
+  }
+  loader.notice(keyNode, [...path, "fallback"], "is the old name of paseo_fallback, which it still works as; rename it", "paseo_fallback");
+  return { ...rest, paseo_fallback: fallback };
 }
 
 /**

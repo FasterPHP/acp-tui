@@ -30,7 +30,7 @@ import { choiceRowLines, linesAsked } from "../prompt.ts";
 import { confirm, isTerminal, setupPrompter, type SetupContext, type SetupIo } from "../setup-command.ts";
 import { undoCommand, writeSetup } from "../write.ts";
 import { bridgeMissingLines, checkBlock, checkPaseo, everythingPresent, type PaseoCheck } from "./check.ts";
-import { commentedKeys, entryValue, missingStart, opsText, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
+import { commentedKeys, entryValue, hasOldFallback, missingStart, opsText, RENAME_TEXT, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
 import { harnessProviders, type HarnessProvider } from "./providers.ts";
 
 export const SETUP_PASEO_HELP = `Usage: acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]
@@ -49,10 +49,11 @@ Enter accepts and Esc cancels:
                                          session to Paseo" moves one
 
 With more than one harness it asks which acp-tui starts by default. It
-changes only paseo_provider, fallback and paseo_start in the harnesses you
-change, and the default, and adds paseo_start to an entry that has
-paseo_provider without it; before writing it shows the changes, asks, and
-keeps a backup.
+changes only paseo_provider, paseo_fallback and paseo_start in the
+harnesses you change, and the default, adds paseo_start to an entry that
+has paseo_provider without it and renames the old key fallback to
+paseo_fallback; before writing it shows the changes, asks, and keeps a
+backup.
 
   --check            Print the checks and exit: 0 when Paseo, the bridge
                      and the daemon are all there, else 1. Without a
@@ -138,6 +139,8 @@ function rawEntries(text: string | null): Record<string, unknown> {
 export const NO_PROVIDER_DETAIL = "(no provider available)";
 /** In the listing, after the detail of an entry with `paseo_provider` but no `paseo_start`. */
 export const NO_START_NOTE = "no paseo_start yet";
+/** In the listing, after the detail of an entry that still has the old key `fallback`. */
+export const OLD_FALLBACK_NOTE = "fallback is now paseo_fallback";
 /** The question above the rows. */
 export const PASEO_QUESTION = "How should each harness enabled for acp-tui run?";
 /** The heading of the harnesses as `--check` lists them. */
@@ -148,13 +151,14 @@ function rowDetail(provider: HarnessProvider, entry: unknown): string {
   const parts = [`Provider: ${provider.provider}${provider.label !== null && provider.label !== provider.provider ? ` (${provider.label})` : ""}`];
   if (provider.offer === "unavailable-in-paseo") parts.push("unavailable in Paseo");
   const object = (entry ?? {}) as Record<string, unknown>;
-  if (entryValue(entry) === "paseo" && object["fallback"] !== "direct") parts.push("no fallback");
+  if (entryValue(entry) === "paseo" && (object["paseo_fallback"] ?? object["fallback"]) !== "direct") parts.push("no fallback");
   return parts.join(", ");
 }
 
 /** A change as the preview and the report list it. */
 function changeLine(change: PaseoChange): string {
   if (change.kind === "entry") return `${change.name}: ${paseoLabel(change.to)} (${opsText(change.ops)}; line ${change.line})`;
+  if (change.kind === "rename") return `${change.name}: ${RENAME_TEXT} (line ${change.line})`;
   return `${describeChange(change)} (line ${change.line})`;
 }
 
@@ -233,8 +237,10 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     ...choosable.map((p) => ({ id: p.name, name: p.name, detail: rowDetail(p, entries[p.name]), value: start.get(p.name)! })),
     ...listedOnly.map((p) => ({ id: p.name, name: p.name, detail: NO_PROVIDER_DETAIL, disabled: true, muted: true })),
   ];
-  // The listing (`--check`, or no terminal) also says which entries setup would give `paseo_start`.
-  const listedRows = rowsSpec.map((row) => (row.disabled !== true && missingStart(entries[row.id]) ? { ...row, detail: `${row.detail}, ${NO_START_NOTE}` } : row));
+  // The listing (`--check`, or no terminal) also says which entries setup would give `paseo_start`,
+  // and which still use the old key `fallback`.
+  const note = (row: ListRow): string[] => [...(row.disabled !== true && missingStart(entries[row.id]) ? [NO_START_NOTE] : []), ...(hasOldFallback(entries[row.id]) ? [OLD_FALLBACK_NOTE] : [])];
+  const listedRows = rowsSpec.map((row) => (note(row).length > 0 ? { ...row, detail: [row.detail, ...note(row)].join(", ") } : row));
   const listing = (): string[] => [
     "",
     PASEO_LISTING_HEADING,

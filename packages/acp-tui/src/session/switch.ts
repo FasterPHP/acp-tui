@@ -938,7 +938,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       return refuse(moveEnded(message(error)));
     }
     const bridgeProgram = run.paseoRun?.command ?? "paseo-acp-bridge";
-    // A missing bridge with `"fallback": "direct"` gives the direct run: not a bridge either.
+    // A missing bridge with `"paseo_fallback": "direct"` gives the direct run: not a bridge either.
     if (run.transport !== "paseo") return refuse(moveEnded(`${commandDisplayName(bridgeProgram)} was not found on the PATH`));
     const base: AgentBase = { agentName: found.name, agentSource: using.launch.agentSource, ...run };
     const sessionDirectory = directory();

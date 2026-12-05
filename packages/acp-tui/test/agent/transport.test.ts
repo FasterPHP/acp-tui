@@ -61,7 +61,7 @@ describe("entryRun", () => {
   });
 
   test("Fallback when the bridge is missing: the entry's own command, with the notice", () => {
-    const c = catalogue({ fake: { command: "fake", args: ["a"], paseo_provider: "fake2", fallback: "direct" } });
+    const c = catalogue({ fake: { command: "fake", args: ["a"], paseo_provider: "fake2", paseo_fallback: "direct" } });
     const run = entryRun(c.agents.get("fake")!, c, { exists: absent });
     expect([run.command, ...run.args]).toEqual(["fake", "a"]);
     expect(run.transport).toBe("direct");
@@ -78,7 +78,7 @@ describe("entryRun", () => {
   });
 
   test("a session recorded through Paseo is never opened directly: the missing bridge is the error even with a fallback", () => {
-    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", fallback: "direct" } });
+    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", paseo_fallback: "direct" } });
     expect(() => entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: absent })).toThrow(PaseoBridgeMissingError);
   });
 
@@ -88,7 +88,7 @@ describe("entryRun", () => {
   });
 
   test("directFallback switches a Paseo launch to the entry's own command with the notice; null without a direct run", () => {
-    const c = catalogue({ claude: { ...CLAUDE, fallback: "direct" } });
+    const c = catalogue({ claude: { ...CLAUDE, paseo_fallback: "direct" } });
     const run = { agentName: "claude", ...entryRun(c.agents.get("claude")!, c, { exists: present }) };
     const direct = directFallback(run)!;
     expect([direct.command, ...direct.args]).toEqual(["claude-agent-acp", "--x"]);
@@ -140,7 +140,7 @@ describe("entryRun with paseo_start", () => {
     expect(run.paseoRun).toEqual({ command: "paseo-acp-bridge", args: ["--provider", "fake2"] });
     expect(listMetaFor(run)).toBeUndefined();
     // With a fallback too: still no lookup and no notice.
-    const withFallback = catalogue({ fake: { ...DIRECT_START, fallback: "direct" } });
+    const withFallback = catalogue({ fake: { ...DIRECT_START, paseo_fallback: "direct" } });
     const again = entryRun(withFallback.agents.get("fake")!, withFallback, { exists: neverLooked });
     expect(again.transport).toBe("direct");
     expect(again.transportNotices).toBeUndefined();
@@ -157,7 +157,7 @@ describe("entryRun with paseo_start", () => {
   });
 
   test("a session of a direct-start entry recorded through Paseo opens through the bridge, and a missing bridge is the error even with a fallback", () => {
-    const c = catalogue({ fake: { ...DIRECT_START, fallback: "direct" } });
+    const c = catalogue({ fake: { ...DIRECT_START, paseo_fallback: "direct" } });
     const run = entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: present });
     expect([run.command, ...run.args]).toEqual(["paseo-acp-bridge", "--provider", "fake2"]);
     expect(run.transport).toBe("paseo");
@@ -176,7 +176,7 @@ describe("entryRun with paseo_start never", () => {
   const neverLooked = () => {
     throw new Error("the bridge was looked up");
   };
-  const NEVER = { command: "fake", args: ["a"], paseo_provider: "fake2", paseo_start: "never", fallback: "direct" };
+  const NEVER = { command: "fake", args: ["a"], paseo_provider: "fake2", paseo_start: "never", paseo_fallback: "direct" };
 
   test("Start never behaves as no provider: a new or direct session runs the entry's own command with nothing of Paseo", () => {
     const c = catalogue({ fake: NEVER });

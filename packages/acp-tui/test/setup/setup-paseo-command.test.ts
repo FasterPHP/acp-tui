@@ -202,7 +202,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["1p", "", "2", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
-    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n`);
+    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n`);
     // The preview listed the changes; the report says only what it did not.
     expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nwrote your configuration\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
@@ -210,8 +210,8 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(out).toContain(
       `[Y/n] \nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
     );
-    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", fallback: "direct", paseo_start: "always" });
-    expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always" },`);
+    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", paseo_fallback: "direct", paseo_start: "always" });
+    expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct", "paseo_start": "always" },`);
   });
 
   test("Setup adds paseo_start to hand-written entries: codex with paseo_provider and no paseo_start, its row left as it was, gains only \"paseo_start\": \"always\" (no fallback); --check lists it and writes nothing", async () => {
@@ -236,6 +236,30 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(again.out()).toContain("Nothing needs changing");
   });
 
+  test("Setup renames fallback to paseo_fallback: --check notes the old key; a run with nothing else to change renames it in place, listed in the preview and in the report under --yes", async () => {
+    const OLD = TWO_STARTED.replace(`"paseo_provider": "codex", "paseo_start": "always" }`, `"paseo_provider": "codex", "fallback": "direct", "paseo_start": "always" }`);
+    const w = world(OLD);
+    const check = streams(false);
+    await runSetupCommand(["paseo", "--check"], check, context(w));
+    expect(check.out()).toContain("  2 codex   [Paseo: start in Paseo]                  Provider: codex, fallback is now paseo_fallback\n");
+    expect(readFileSync(w.file, "utf8")).toBe(OLD);
+    const io = streams(true, ["", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
+    expect(io.out()).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: renamed "fallback" to "paseo_fallback" (line 4)\n`);
+    expect(readFileSync(w.file, "utf8")).toBe(OLD.replace(`"fallback"`, `"paseo_fallback"`));
+    expect(backups(w).length).toBe(1);
+    // Brought in line, a second run has nothing to change.
+    const again = streams(true, ["", ""]);
+    expect(await runSetupCommand(["paseo", "--plain"], again, context(w))).toBe(0);
+    expect(again.out()).toContain("Nothing needs changing");
+    // Without a preview the report lists the rename.
+    const quiet = world(OLD);
+    const yes = streams(false);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=never", "--yes"], yes, context(quiet))).toBe(0);
+    expect(yes.out()).toContain(`  codex: renamed "fallback" to "paseo_fallback" (line 4)\n`);
+    expect(entry(readFileSync(quiet.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_fallback: "direct", paseo_start: "always" });
+  });
+
   test("Setup adds paseo_start with --harness and --default too: setting only claude still gives codex its paseo_start", async () => {
     const w = world(TWO);
     const io = streams(false);
@@ -245,7 +269,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("Report does not repeat the preview: after the confirmation the change is listed once, in the preview; with --yes (no preview) the report lists it", async () => {
-    const line = `claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)`;
+    const line = `claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)`;
     const asked = world(TWO_STARTED);
     const io = streams(true, ["1p", "", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(asked))).toBe(0);
@@ -303,9 +327,9 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(await run("on_move")).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "on_move" });
     expect(await run("always")).toBe(0);
-    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always", fallback: "direct" });
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always", paseo_fallback: "direct" });
     expect(await run("never")).toBe(0);
-    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never", fallback: "direct" });
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never", paseo_fallback: "direct" });
     expect(readFileSync(w.file, "utf8").split(`"paseo_start"`).length - 1).toBe(1);
   });
 
@@ -351,7 +375,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("No provider rows dimmed: in the line form a harness whose provider is unavailable is an x row after the others, in file order, with no SGR; a Paseo entry with an unavailable provider stays selectable", async () => {
-    const text = `{\n  "agent_servers": {\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp" },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "fallback": "direct" },\n  },\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp" },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "paseo_fallback": "direct" },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "claude-acp:Claude ACP,opencode:OpenCode:unavailable,codex:Codex:unavailable"]);
     const io = streams(true, ["q"]);
     await runSetupCommand(["paseo", "--plain"], io, context(w));
@@ -378,13 +402,13 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("Commented provider line: auggie with commented paseo_provider and fallback is a row to choose; start in Paseo uncomments both in place, one paseo_provider line, and config --check is clean", async () => {
-    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n  },\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "paseo_fallback": "direct"\n    },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "auggie-acp:Auggie,claude:Claude"]);
     const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie)\n");
     const after = readFileSync(w.file, "utf8");
-    expect(after).toBe(text.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback": "direct"`, `"fallback": "direct",\n      "paseo_start": "always"`));
+    expect(after).toBe(text.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "paseo_fallback": "direct"`, `"paseo_fallback": "direct",\n      "paseo_start": "always"`));
     expect(after.split(`"paseo_provider"`).length - 1).toBe(1);
     expect(backups(w).length).toBe(1);
     const check = Bun.spawnSync([process.execPath, join(import.meta.dir, "../../src/cli.ts"), "config", "--check"], { cwd: w.home, env: w.env });
@@ -392,15 +416,15 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("Commented fallback line uncommented: --harness auggie=always with paseo_provider commented and the daemon not answering uses the comment and uncomments fallback", async () => {
-    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp"\n      // "fallback": "direct",\n    },\n  },\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp"\n      // "paseo_fallback": "direct",\n    },\n  },\n}\n`;
     const w = world(text, ["--paseo-daemon", "down"]);
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--harness", "auggie=always", "--yes"], io, context(w))).toBe(0);
-    expect(readFileSync(w.file, "utf8")).toBe(text.replace(`//"paseo_provider": "auggie-acp"`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback": "direct",`, `"fallback": "direct",\n      "paseo_start": "always",`));
+    expect(readFileSync(w.file, "utf8")).toBe(text.replace(`//"paseo_provider": "auggie-acp"`, `"paseo_provider": "auggie-acp",`).replace(`// "paseo_fallback": "direct",`, `"paseo_fallback": "direct",\n      "paseo_start": "always",`));
   });
 
   test("Direct only leaves comments alone: accepting auggie at direct only writes nothing and keeps its commented lines", async () => {
-    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n  },\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "paseo_fallback": "direct"\n    },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "auggie-acp:Auggie"]);
     expect(await runSetupCommand(["paseo", "--harness", "auggie=never", "--yes"], streams(false), context(w))).toBe(0);
     expect(readFileSync(w.file, "utf8")).toBe(text);
@@ -413,11 +437,11 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie)\n");
-    expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct", paseo_start: "always" });
+    expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", paseo_fallback: "direct", paseo_start: "always" });
   });
 
   test("No source notes in details: auggie from its commented line and claude by prefix (claude-acp, past the unavailable claude) show only the provider; opencode is an x row", async () => {
-    const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"] },\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp",\n      //"fallback": "direct"\n    },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n  },\n}\n`;
+    const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"] },\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp",\n      //"paseo_fallback": "direct"\n    },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "claude:Claude:unavailable,codex:Codex:unavailable,opencode:OpenCode:unavailable,pi:Pi:unavailable,muse:Muse:unavailable,auggie-acp:Auggie (ACP),claude-acp:Claude (ACP)"]);
     const io = streams(false);
     await runSetupCommand(["paseo", "--check"], io, context(w));
@@ -435,7 +459,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("Components block heading: --check lists the components, the available providers and the harnesses with x for those without one; the exit status as before", async () => {
-    const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct" },\n  },\n}\n`, ["--paseo-providers", "claude:Claude,pi:Pi:unavailable"]);
+    const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct" },\n  },\n}\n`, ["--paseo-providers", "claude:Claude,pi:Pi:unavailable"]);
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--check"], io, context(w))).toBe(0);
     expect(io.out()).toBe(
@@ -453,10 +477,10 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   test("Check fails: a test hook breaks the planned edit of the claude entry; nothing is written, the keys to set in the claude entry are printed, exit 1", async () => {
     const w = world(TWO);
     const io = streams(false);
-    const fault = (t: string) => t.replace(`"fallback": "direct"`, `"fallback": "never"`);
+    const fault = (t: string) => t.replace(`"paseo_fallback": "direct"`, `"paseo_fallback": "never"`);
     expect(await runSetupCommand(["paseo", "--harness", "claude=always", "--yes"], io, context(w, { fault }))).toBe(1);
     expect(io.err()).toContain("did not check out (the claude entry is not as planned");
-    expect(io.err()).toContain(`To do it by hand:\n  in the claude entry of agent_servers: set "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always"\n`);
+    expect(io.err()).toContain(`To do it by hand:\n  in the claude entry of agent_servers: set "paseo_provider": "claude", "paseo_fallback": "direct", "paseo_start": "always"\n`);
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
     expect(backups(w)).toEqual([]);
   });

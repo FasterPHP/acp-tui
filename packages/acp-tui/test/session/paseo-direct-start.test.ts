@@ -83,7 +83,7 @@ function world(options: WorldOptions = {}) {
     env,
     paseo_provider: "fake2",
     paseo_start: options.start ?? "on_move",
-    ...(options.fallback ? { fallback: "direct" } : {}),
+    ...(options.fallback ? { paseo_fallback: "direct" } : {}),
   };
   const catalogue = buildAgentCatalogue(JSON.stringify({ agent_servers: { fake: entry }, ...paseo }), join(dir, "config.jsonc"));
   expect(catalogue.problems).toEqual([]);
