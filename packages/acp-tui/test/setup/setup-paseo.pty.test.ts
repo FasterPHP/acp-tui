@@ -154,12 +154,18 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]) expect(count(screen, text)).toBe(1);
     order(screen, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]);
     expect(screen.filter((l) => l.includes("enter choose"))).toHaveLength(1);
+    // Answered narrower than the blocks' longest line, so the main screen reflows before it is shown again.
+    s.resize(34, 30);
+    await s.waitFor((p) => p.term.cols === 34 && p.screenText().some((l) => / 2 codex /.test(l) && l.endsWith("…") && Bun.stringWidth(l) === 33) && p.screenText().some((l) => l.includes("enter choose")), 5000);
     // Nothing changed, so no preview: the report follows the record at once.
     s.sendKeys("Enter");
     expect(await s.wait(15000)).toBe(0);
     const main = s.scrollbackText();
-    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]) expect(count(main, text)).toBe(1);
-    order(main, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]);
+    // The record is drawn at the width it is printed at: the questions wrap at 34 columns.
+    const question = "How should each harness enabled";
+    const defaultQuestion = "Which should acp-tui start by";
+    for (const text of ["Paseo components detected:", "Available providers:", question, defaultQuestion]) expect(count(main, text)).toBe(1);
+    order(main, ["Paseo components detected:", "  paseo     ~/bin/paseo", "Available providers:", "  codex", question, defaultQuestion, "✓ 1 claude"]);
     expect(main.findIndex((l) => l.startsWith("Nothing needs changing"))).toBeGreaterThan(main.indexOf("✓ 1 claude"));
     expect(main.filter((l) => / 1 claude {2}\[direct only\]/.test(l))).toHaveLength(1);
     expect(main.filter((l) => l === "✓ 1 claude")).toHaveLength(1);
