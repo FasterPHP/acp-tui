@@ -201,7 +201,8 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   else if (terminal) out([CHECKING]);
   const check: PaseoCheck = await checkPaseo({ ...context.paseo, bridge: file.catalogue.paseo ?? DEFAULT_PASEO_BRIDGE, env, platform });
   if (transient) io.stdout.write("\r\x1b[2K");
-  out(checkBlock(check, { short: (p) => shortPath(p, context) }));
+  const checked = checkBlock(check, { short: (p) => shortPath(p, context) });
+  out(checked);
   if (check.bridge === null) {
     out(["", ...bridgeMissingLines(check)]);
     return 1;
@@ -254,6 +255,8 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   let defaultName: string | null = null;
   const suggested = file.currentDefault ?? file.previousDefault;
   const prompter = setupPrompter(io, parsed.plain, env);
+  // The keyboard list draws the blocks above it again after a resize clears the screen.
+  prompter.printed(checked);
   try {
     if (named) {
       const without = [...parsed.harness.keys()].filter((n) => !start.has(n));
@@ -279,6 +282,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       for (const p of choosable) values.set(p.name, (answer[p.name] ?? start.get(p.name)!) as PaseoValue);
       if (file.entries.length > 1) {
         out([""]);
+        prompter.printed([""]);
         const picked = await prompter.defaultChoice(file.entries, suggested);
         if (picked === null) {
           out(["Setup cancelled; nothing was written."]);

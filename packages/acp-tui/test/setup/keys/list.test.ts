@@ -3,7 +3,7 @@
 // drawn on a headless xterm through an injected KeyIo.
 import { describe, expect, test } from "bun:test";
 import { ESC_DELAY_MS } from "../../../src/setup/keys/decode.ts";
-import { askList, CHECKLIST_HINT, CHECKLIST_REFRESH_HINT, CLEAR_SCREEN, listFits, PICK_HINT, RESIZE_DEBOUNCE_MS, type ChecklistSpec, type ListRow, type ListValue } from "../../../src/setup/keys/list.ts";
+import { askList, CHECKLIST_HINT, CHECKLIST_REFRESH_HINT, CLEAR_SCREEN, listFits, PICK_HINT, RESIZE_DEBOUNCE_MS, type ChecklistSpec, type DrawnBlock, type ListRow, type ListValue } from "../../../src/setup/keys/list.ts";
 import { KEY, screen, type Screen } from "./screen.ts";
 
 const HARNESSES: ChecklistSpec = {
@@ -729,5 +729,119 @@ describe("Heading wrapping", () => {
     // Unwrapped: heading 1 + hint 1 + notes 1 + three rows = 6 lines, so a height of 7 fits.
     expect(listFits(tall, 7)).toBe(true);
     expect(listFits(tall, 7, 34)).toBe(false);
+  });
+});
+
+describe("Preamble", () => {
+  const BLOCKS = ["Paseo components detected:", "  paseo     ~/bin/paseo", "", "Available providers:", "  claude"];
+  /** What the caller prints before the list, as `out()` does (LF, cooked output; CR LF here). */
+  const printed = (lines: readonly string[]) => lines.map((l) => `${l}\r\n`).join("");
+  const TEN: ChecklistSpec = { kind: "checklist", heading: ["Choose:"], rows: Array.from({ length: 10 }, (_, i) => ({ id: `r${i + 1}`, name: `row${i + 1}` })) };
+  const count = (lines: readonly string[], text: string) => lines.filter((l) => l === text).length;
+
+  test("Resize keeps the blocks above: the first drawing does not repeat them; after several resizes they are drawn once above one copy of the list, keys keep them, the final drawing follows them", async () => {
+    const s = screen({ cols: 80, prefill: `$ acp-tui setup paseo\r\n${printed(BLOCKS)}` });
+    const pending = askList(s.io, { ...HARNESSES, preamble: BLOCKS });
+    await s.flush();
+    expect(count(s.lines(), "Paseo components detected:")).toBe(1);
+    for (const cols of [50, 70, 40, 60]) {
+      await s.resize(cols);
+      await afterResize(s);
+      const view = screenLines(s);
+      expect(view.slice(0, 7)).toEqual([...BLOCKS, "Choose the harnesses acp-tui may start:", ""]);
+      expect(count(view, "Available providers:")).toBe(1);
+      expect(view.filter((l) => l.includes("codex"))).toHaveLength(1);
+      expect(view.filter((l) => l.includes("move ·"))).toHaveLength(1);
+    }
+    await s.keys(KEY.down, KEY.space);
+    expect(screenLines(s).slice(0, 5)).toEqual(BLOCKS);
+    expect(screenLines(s).filter((l) => l.includes("codex"))).toEqual(["> [x] 2 codex     Codex        not found"]);
+    await s.keys(KEY.enter);
+    await pending;
+    const view = screenLines(s);
+    expect(view.slice(0, 5)).toEqual(BLOCKS);
+    expect(view.filter((l) => l.includes("codex"))).toEqual(["  [x] 2 codex     Codex        not found"]);
+    expect(view.some((l) => l.includes("move ·"))).toBe(false);
+  });
+
+  test("A long preamble line is wrapped to the new width less one, its indent kept", async () => {
+    const line = "  daemon    Paseo is not running (127.0.0.1:6767), start it with the command below";
+    const s = screen({ cols: 100, prefill: printed([line]) });
+    const pending = askList(s.io, { ...HARNESSES, preamble: [line] });
+    await s.flush();
+    await s.resize(40);
+    await afterResize(s);
+    const view = screenLines(s);
+    expect(view.slice(0, 3)).toEqual(["  daemon Paseo is not running", "  (127.0.0.1:6767), start it with the", "  command below"]);
+    for (const l of view) expect(Bun.stringWidth(l)).toBeLessThanOrEqual(39);
+    await s.keys("q");
+    await pending;
+  });
+
+  test("Window shrinks first: in a short terminal the preamble counts towards the height, so the list scrolls in fewer rows and the whole block stays within the height less one", async () => {
+    const s = screen({ rows: 12 });
+    const pending = askList(s.io, { ...TEN, preamble: ["one", "two", ""] });
+    await s.flush();
+    // 12 lines less one, less the heading, the hint and three preamble lines: six slots.
+    expect(s.lines().filter((l) => /^(  |> )\[/.test(l) || /more$/.test(l))).toHaveLength(6);
+    await s.resize(80, true, 11);
+    await afterResize(s);
+    const view = screenLines(s);
+    expect(view.slice(0, 4)).toEqual(["one", "two", "", "Choose:"]);
+    const hint = view.indexOf(CHECKLIST_HINT);
+    expect(hint).toBe(9);
+    expect(view.slice(4, hint)).toEqual(["> [ ] 1  row1", "  [ ] 2  row2", "  [ ] 3  row3", "  [ ] 4  row4", "  ↓ 6 more"]);
+    for (let i = 0; i < 9; i++) await s.keys(KEY.down);
+    expect(screenLines(s).slice(0, 3)).toEqual(["one", "two", ""]);
+    expect(screenLines(s)).toContain("> [ ] 10 row10");
+    await s.keys("q");
+    await pending;
+  });
+
+  test("Preamble dropped: when three rows would not fit beside it, the redraw leaves it out and the list stays a keyboard list", async () => {
+    const preamble = Array.from({ length: 6 }, (_, i) => `block line ${i + 1}`);
+    const s = screen({ rows: 20, prefill: printed(preamble) });
+    const pending = askList(s.io, { ...TEN, preamble });
+    await s.flush();
+    await s.resize(80, true, 8);
+    await afterResize(s);
+    const view = screenLines(s);
+    expect(view.some((l) => l.startsWith("block line"))).toBe(false);
+    expect(view[0]).toBe("Choose:");
+    expect(view.indexOf(CHECKLIST_HINT)).toBe(6);
+    // Taller again, it comes back.
+    await s.resize(80, true, 20);
+    await afterResize(s);
+    expect(screenLines(s).slice(0, 7)).toEqual([...preamble, "Choose:"]);
+    await s.keys(KEY.enter);
+    expect((await pending).kind).toBe("accept");
+  });
+
+  test("An earlier list in the preamble: its final drawing (onFinal) is drawn again at the new width above the next list after a resize", async () => {
+    const s = screen({ cols: 80 });
+    let drawing: DrawnBlock | null = null;
+    const first = askList(s.io, { ...HARNESSES, onFinal: (d) => (drawing = d) });
+    await s.keys(KEY.down, KEY.space, KEY.enter);
+    await first;
+    expect(drawing).not.toBeNull();
+    s.io.write("\r\n");
+    const second = askList(s.io, { kind: "pick", heading: ["Which should acp-tui start by default?"], rows: [{ id: "claude", name: "claude" }, { id: "codex", name: "codex" }], preamble: [drawing!, ""] });
+    await s.flush();
+    await s.resize(40);
+    await afterResize(s);
+    const view = screenLines(s);
+    expect(view.slice(0, 8)).toEqual([
+      "Choose the harnesses acp-tui may start:",
+      "",
+      "  [x] 1 claude    Claude Code  found: …",
+      "  [x] 2 codex     Codex        not fou…",
+      "  [ ] 3 opencode  OpenCode     not fou…",
+      "  [ ] 4 auggie    Auggie       not fou…",
+      "",
+      "Which should acp-tui start by default?",
+    ]);
+    expect(view.filter((l) => l.includes("codex"))).toHaveLength(2);
+    await s.keys(KEY.enter);
+    expect(await second).toEqual({ kind: "accept", picked: "claude" });
   });
 });

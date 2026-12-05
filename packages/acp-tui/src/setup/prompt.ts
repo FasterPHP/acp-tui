@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { withTilde } from "../agent/examples.ts";
 import { selectableHarnesses, type HarnessChoice } from "../config/harness-choice.ts";
 import type { HarnessDetection } from "./detect.ts";
-import { askList, listFits, rowNumbers, selectable, type ChecklistSpec, type ListRow, type ListSpec, type ListValue, type PickSpec } from "./keys/list.ts";
+import { askList, listFits, rowNumbers, selectable, type ChecklistSpec, type ListRow, type ListSpec, type ListValue, type PickSpec, type PreambleItem } from "./keys/list.ts";
 import { openKeyTerminal, type KeyTerminal } from "./keys/terminal.ts";
 
 /** Where the questions are written and their answers read: one line at a time, `null` at the end of
@@ -420,6 +420,11 @@ export interface Prompter {
   choices(spec: ChoicesSpec): Promise<Record<string, string> | null>;
   /** The line reader, for the questions that stay line based (a `[Y/n]` confirmation). */
   lines(): PromptIo;
+  /** Records lines the caller has printed on stdout (blank lines included) since the screen was
+   *  last meaningful, so a keyboard list asked next draws them again above itself after a resize.
+   *  Each keyboard list's final drawing (and the blank line between the checklist and the default
+   *  question) is recorded by the prompter itself. Printing is still the caller's. */
+  printed(lines: readonly string[]): void;
   /** Closes the line reader if it was opened. */
   close(): void;
 }
@@ -467,6 +472,10 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
   const openKeys = options.keys ?? (() => openKeyTerminal(options.env !== undefined ? { env: options.env } : {}));
   let reader: (PromptIo & { close?(): void }) | null = null;
   const lines = (): PromptIo => (reader ??= (options.lines ?? (() => lineIo()))());
+  // What is on the screen above the next keyboard list: the caller's printed lines and the earlier
+  // lists' final drawings, in order. A list redraws it after a resize (keys/list.ts, `preamble`).
+  const above: PreambleItem[] = [];
+  const withContext = <S extends ListSpec>(spec: S): S => ({ ...spec, preamble: [...above], onFinal: (drawing) => void above.push(drawing) });
 
   /** Runs `ask` on a raw terminal, or returns `null` when raw input is refused or the terminal is
    *  too short for `spec`, the first list `ask` shows. */
@@ -500,7 +509,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
     return { kind: "pick", heading: [DEFAULT_QUESTION], rows, focus };
   };
   const pickDefault = async (term: KeyTerminal, names: readonly string[], suggested: string | null | undefined, notInstalled?: ReadonlySet<string>): Promise<string | null> => {
-    const outcome = await askList(term.io, pickSpec(names, suggested, notInstalled));
+    const outcome = await askList(term.io, withContext(pickSpec(names, suggested, notInstalled)));
     if (outcome.kind === "interrupt") {
       term.interrupt();
       return null;
@@ -531,7 +540,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
           : {}),
       };
       const asked = await withKeys(checklist, async (term) => {
-        const outcome = await askList(term.io, checklist);
+        const outcome = await askList(term.io, withContext(checklist));
         if (outcome.kind === "interrupt") {
           term.interrupt();
           return { kind: "cancel" } as const;
@@ -539,6 +548,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
         const ticked = outcome.kind === "accept" ? names.filter((n) => outcome.values[n] === "on") : null;
         return choiceAfterChecklist(ticked, current, (candidates, suggested, notInstalled) => {
           term.io.write("\r\n");
+          above.push("");
           return pickDefault(term, candidates, suggested, notInstalled);
         });
       });
@@ -553,7 +563,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       const heading = spec.heading !== undefined && spec.heading.length > 0 && spec.heading.at(-1) !== "" ? [...spec.heading, ""] : spec.heading;
       const list: ChecklistSpec = { kind: "checklist", ...spec, ...(heading !== undefined ? { heading } : {}) };
       const asked = await withKeys(list, async (term) => {
-        const outcome = await askList(term.io, list);
+        const outcome = await askList(term.io, withContext(list));
         if (outcome.kind === "interrupt") {
           term.interrupt();
           return null;
@@ -563,6 +573,7 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       return asked !== null ? asked.value : askChoices(lines(), spec);
     },
     lines,
+    printed: (printed) => void above.push(...printed),
     close: () => {
       reader?.close?.();
       reader = null;

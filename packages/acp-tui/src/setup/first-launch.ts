@@ -62,7 +62,9 @@ export async function firstLaunchPrompt(kind: "no-harness" | "no-default", catal
       choice = outcome.choice;
     } else {
       if (file.entries.length < 2 || file.previousDefault !== null) return "skipped";
-      io.stdout.write(`No default harness is set and ${file.entries.length} harnesses are configured.\n`);
+      const line = `No default harness is set and ${file.entries.length} harnesses are configured.`;
+      io.stdout.write(`${line}\n`);
+      prompter.printed([line]);
       const name = await prompter.defaultChoice(file.entries);
       if (name === null) return "declined";
       choice = { enabled: [], defaultName: name };

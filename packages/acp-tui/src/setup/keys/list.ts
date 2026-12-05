@@ -23,6 +23,15 @@
 // a drag draws once, at the end; a key that arrives while one is pending, or after a size change
 // with no event (Windows, where the size is polled per key), redraws first.
 //
+// What the same command printed above the list (setup paseo's components and providers blocks, an
+// earlier list's final drawing, the blank lines between) is handed in as the `preamble`. The caller
+// has already printed it, so the first drawing does not repeat it; the clear after a resize wipes
+// it, so `redrawAtTop` writes it again above the heading, wrapped (a text line) or drawn again (an
+// earlier list) at the new width. It stays above the live block and is never moved over, so later
+// redraws leave it alone. It counts towards the height from the first drawing on: the scrolling
+// window shrinks for it, and when not even `MIN_VISIBLE_ROWS` rows would fit beside it, the redraw
+// leaves it out rather than give up the list.
+//
 // A list taller than the terminal is shown as a window that scrolls with the focus: the live drawing
 // (heading, visible rows, notes, hint) never takes more than the terminal's height less one line,
 // since moving up stops at the top of the screen. Hidden rows are counted by `↑ n more` and
@@ -107,7 +116,18 @@ export interface ListRefresh {
   readonly notes?: readonly string[];
 }
 
+/** An earlier list's final drawing, drawn again at a given width (`limit` cells a line). */
+export interface DrawnBlock {
+  lines(limit: number, noColor: boolean): string[];
+}
+
+/** One item of a preamble: a text line (wrapped like the heading) or an earlier list's drawing. */
+export type PreambleItem = string | DrawnBlock;
+
 interface ListCommon {
+  /** What the same command printed above the list, already on the screen: not drawn by the first
+   *  drawing, drawn again above the heading after a resize clears the screen (see the header). */
+  readonly preamble?: readonly PreambleItem[];
   /** Lines above the rows, wrapped to the terminal's width and drawn again with the list. */
   readonly heading?: readonly string[];
   readonly rows: readonly ListRow[];
@@ -121,6 +141,9 @@ interface ListCommon {
    *  starting value; a changed one keeps its value; the focus stays on the same row. Without it,
    *  `r` does nothing. The default hint names `r refresh` when it is given. */
   readonly refresh?: () => ListRefresh;
+  /** Called once when the list ends, before its promise settles, with its final drawing, so the
+   *  next list can carry it in its preamble. */
+  readonly onFinal?: (drawing: DrawnBlock) => void;
 }
 
 export interface ChecklistSpec extends ListCommon {
@@ -287,11 +310,25 @@ export const MIN_VISIBLE_ROWS = 3;
 /** The lines the live list takes besides its rows: the heading, the notes and the hint. */
 const chromeLines = (spec: ListSpec, limit: number): number => wrapped(spec.heading, limit).length + wrapped(spec.notes, limit).length + 1;
 
-/** How many slots the live list has for rows (markers included) in a terminal `height` lines high. */
-function windowSize(spec: ListSpec, height: number | undefined, limit: number): number {
+/** The preamble's lines at `limit` cells: text lines scrubbed and wrapped, drawings drawn again. */
+function preambleLines(spec: ListSpec, limit: number, noColor: boolean): string[] {
+  return (spec.preamble ?? []).flatMap((item) => (typeof item === "string" ? wrapped([item], limit) : item.lines(limit, noColor)));
+}
+
+/** The preamble's lines as a terminal `height` lines high can hold them: all of them, or none when
+ *  they would leave fewer than `MIN_VISIBLE_ROWS` rows (or all, when there are fewer). */
+function keptPreamble(spec: ListSpec, height: number | undefined, limit: number, noColor: boolean): string[] {
+  const lines = preambleLines(spec, limit, noColor);
+  if (height === undefined || lines.length === 0) return lines;
+  return chromeLines(spec, limit) + lines.length + Math.min(MIN_VISIBLE_ROWS, spec.rows.length) <= height - 1 ? lines : [];
+}
+
+/** How many slots the live list has for rows (markers included) in a terminal `height` lines high,
+ *  with `above` lines of preamble over it. */
+function windowSize(spec: ListSpec, height: number | undefined, limit: number, above = 0): number {
   const count = spec.rows.length;
   if (height === undefined) return count;
-  return Math.min(count, Math.max(1, height - 1 - chromeLines(spec, limit)));
+  return Math.min(count, Math.max(1, height - 1 - above - chromeLines(spec, limit)));
 }
 
 /** Whether `spec` can be shown as a keyboard list in a terminal `height` lines high: its heading,
@@ -412,7 +449,8 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
     let drawnColumns = io.columns();
     let drawnHeight = io.rows?.();
     const limit = () => Math.max(1, drawnColumns - 1);
-    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight, limit()) }, state.focus);
+    const above = (): number => keptPreamble(spec, drawnHeight, limit(), noColor).length;
+    let window: Window = follow(rows.length, { start: 0, size: windowSize(spec, drawnHeight, limit(), above()) }, state.focus);
     let drawnLines = 0;
     const draw = (live: boolean, chosen?: number): void => {
       window = follow(rows.length, window, state.focus);
@@ -439,8 +477,10 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       cancelResize();
       drawnColumns = io.columns();
       drawnHeight = io.rows?.();
-      window = { start: window.start, size: windowSize(spec, drawnHeight, limit()) };
-      io.write(CLEAR_SCREEN);
+      const preamble = keptPreamble(spec, drawnHeight, limit(), noColor);
+      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), preamble.length) };
+      // The preamble goes back above the list, outside the block the redraws move over.
+      io.write(CLEAR_SCREEN + preamble.map((line) => `${line}\r\n`).join(""));
       drawnLines = 0;
       draw(true);
     };
@@ -457,8 +497,14 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
         // The final drawing moves up over the live one: after a resize not yet drawn for, that is
         // drawn again first, so the count is right.
         if (resizePending || sizeChanged()) redrawAtTop();
-        draw(false, spec.kind === "pick" && outcome.kind === "accept" ? state.focus : undefined);
+        const chosen = spec.kind === "pick" && outcome.kind === "accept" ? state.focus : undefined;
+        draw(false, chosen);
         io.write(SHOW_CURSOR);
+        if (spec.onFinal !== undefined) {
+          const final = spec;
+          const kept: State = { focus: state.focus, values: [...state.values] };
+          spec.onFinal({ lines: (width, plain) => lines(final, kept, width, plain, false, undefined, chosen) });
+        }
       } catch (error) {
         reject(error);
         return;
@@ -510,7 +556,7 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       const kept = rows.findIndex((r) => r.id === focusId);
       state.focus = kept >= 0 && selectable(rows[kept]!) ? kept : rows.findIndex(selectable);
       // The notes may have changed their count of lines: the window is sized again.
-      window = { start: window.start, size: windowSize(spec, drawnHeight, limit()) };
+      window = { start: window.start, size: windowSize(spec, drawnHeight, limit(), above()) };
       return true;
     };
     const handle = (key: Key): void => {

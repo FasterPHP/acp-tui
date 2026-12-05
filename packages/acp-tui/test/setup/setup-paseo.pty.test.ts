@@ -76,6 +76,45 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expectWritten(w);
   });
 
+  test("Resize keeps the blocks above: after several resizes the components and providers blocks are on the screen exactly once above one copy of the list, and above the default question too", async () => {
+    const w = world();
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("enter accept", 20000);
+    const once = (screen: string[], text: string) => screen.filter((l) => l === text).length;
+    const order = (screen: string[], texts: readonly string[]) => {
+      const at = texts.map((t) => screen.indexOf(t));
+      for (const i of at) expect(i).toBeGreaterThanOrEqual(0);
+      expect([...at].sort((x, y) => x - y)).toEqual(at);
+    };
+    const QUESTION = "How should each harness enabled for acp-tui run?";
+    // Each width cuts codex's row with an ellipsis at that width less one, which only the redraw
+    // after the resize can draw (the terminal's own reflow never adds one).
+    const resized = async (cols: number) => {
+      s.resize(cols, 30);
+      await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === cols - 1), 5000);
+    };
+    for (const cols of [70, 60, 80, 66]) {
+      await resized(cols);
+      const screen = s.screenText();
+      for (const text of ["Paseo components detected:", "Available providers:", QUESTION]) expect(once(screen, text)).toBe(1);
+      order(screen, ["Paseo components detected:", "  daemon    running at 127.0.0.1:6767", "Available providers:", "  codex", QUESTION]);
+      expect(screen.filter((l) => / 1 claude /.test(l))).toHaveLength(1);
+      expect(screen.filter((l) => l.includes("enter accept"))).toHaveLength(1);
+    }
+    s.sendKeys("Enter");
+    await s.waitFor("enter choose", 5000);
+    s.resize(64, 30);
+    await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === 63), 5000);
+    const screen = s.screenText();
+    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, "Which should acp-tui start by default?"]) expect(once(screen, text)).toBe(1);
+    order(screen, ["Paseo components detected:", "Available providers:", QUESTION, "Which should acp-tui start by default?"]);
+    expect(screen.filter((l) => l.includes("enter choose"))).toHaveLength(1);
+    s.sendKeys("Esc");
+    expect(await s.wait(15000)).toBe(1);
+    expect(readFileSync(w.file, "utf8")).toBe(TWO);
+  });
+
   test("No provider rows dimmed: harnesses with no provider available are x rows after the others, dim, passed over by Down, and Enter keeps them in the final drawing", async () => {
     const w = paseoWorld("acp-tui-setup-paseo-pty-");
     const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp", "fallback": "direct" },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "paseo-auggie": { "command": "paseo-acp-bridge", "args": [] },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "paseo-claude": { "command": "paseo-acp-bridge", "args": [] },\n  },\n  "default_agent_server": "claude",\n}\n`;

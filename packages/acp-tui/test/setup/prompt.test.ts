@@ -6,6 +6,7 @@ import { PassThrough } from "node:stream";
 import type { WhichFunction } from "../../src/agent/which.ts";
 import { detectHarnesses, type HarnessDetection } from "../../src/setup/detect.ts";
 import { askChecklist, askChoices, askDefault, askHarnessChoice, checklistText, choicesText, lineIo, linesAsked, openPrompter, PROMPT_VAR, suggestedDefault, type ChecklistOptions, type ChoicesSpec, type PromptIo } from "../../src/setup/prompt.ts";
+import { RESIZE_DEBOUNCE_MS } from "../../src/setup/keys/list.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
 import { KEY, screen, type Screen } from "./keys/screen.ts";
 
@@ -305,6 +306,29 @@ describe("Prompt front end: the keyboard list", () => {
     expect(lines).toContain("  [x] 2  codex     OpenAI Codex        not found");
     expect(lines).toContain("Which should acp-tui start by default?");
     expect(lines).toContain("✓ 1 claude");
+  });
+
+  test("Resize at the default question: the answered checklist and the lines printed before it are drawn again above the question, once each", async () => {
+    const s = screen({ cols: 120, rows: 40, prefill: "Printed before:\r\n" });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    prompter.printed(["Printed before:"]);
+    const pending = prompter.harnessChoice(options(detected({ claude: `${HOME}/.local/bin/claude` })));
+    await answer(s, ["enter accept", [KEY.down, KEY.space, KEY.enter]]);
+    for (let i = 0; i < 200 && !s.lines().some((l) => l.includes("enter choose")); i++) await Bun.sleep(1);
+    await s.resize(80);
+    s.clock.advance(RESIZE_DEBOUNCE_MS);
+    await s.flush();
+    const b = s.term.buffer.active;
+    const view = Array.from({ length: s.term.rows }, (_, y) => b.getLine(b.viewportY + y)?.translateToString(true) ?? "");
+    expect(view[0]).toBe("Printed before:");
+    expect(view[1]).toBe("No harness is enabled yet. Choose the harnesses acp-tui may start:");
+    expect(view.filter((l) => l.includes("OpenAI Codex"))).toEqual(["  [x] 2  codex     OpenAI Codex        not found"]);
+    const question = view.indexOf("Which should acp-tui start by default?");
+    expect(question).toBeGreaterThan(view.indexOf("  [x] 2  codex     OpenAI Codex        not found"));
+    expect(view[question - 1]).toBe("");
+    expect(view.filter((l) => l === "Which should acp-tui start by default?")).toHaveLength(1);
+    await s.keys(KEY.enter);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
   });
 
   test("Picked with keys: the default question lists claude focused and codex, Down and Enter answer codex", async () => {
