@@ -3,12 +3,14 @@
 //
 // 1. the entry's own `paseo_provider`, kept as it is even when the daemon does not list it (a custom
 //    provider is the user's business);
-// 2. a commented-out `// "paseo_provider": "<id>"` line in the entry (edit.ts `commentedKeys`), when
-//    the daemon lists that provider or gave no list;
-// 3. with the daemon answering, the built-in map's provider when the daemon lists it, else a listed
-//    provider whose ID is the entry's name, else the one listed, available provider whose ID starts
-//    with the entry's name and a hyphen (`auggie` and `auggie-acp`; two such providers give none);
-// 4. without the daemon, the built-in map's provider.
+// 2. with the daemon answering, the first of these candidates that the daemon lists as available: a
+//    commented-out `// "paseo_provider": "<id>"` line in the entry (edit.ts `commentedKeys`), the
+//    built-in map's provider, the entry's own name, the one available provider whose ID starts with
+//    the entry's name and a hyphen (`auggie` and `auggie-acp`; two such providers give none). A
+//    candidate listed as unavailable never blocks a later one that is available (`claude` listed as
+//    unavailable, `claude-acp` available: `claude-acp`). With none available, the first listed
+//    candidate, marked unavailable, else none;
+// 3. without the daemon, the commented line's provider, else the built-in map's.
 //
 // The map holds only Paseo's built-in provider IDs (checked against a scratch daemon of the bridge's
 // pinned Paseo version, 0.18.1): Auggie, Cursor, Goose and Qwen have none. A provider the daemon
@@ -72,14 +74,25 @@ export function harnessProviders(entries: readonly ProviderEntry[], listed: read
     let provider: string | null;
     let source: HarnessProvider["source"];
     if (own !== null) [provider, source] = [own, "entry"];
-    else if (commented !== null && (listed === null || listed.some((p) => p.id === commented))) [provider, source] = [commented, "comment"];
     else if (listed !== null) {
+      // The candidates in order; the first the daemon lists as available wins, so a listed but
+      // unavailable one never blocks a later one that is available.
       const prefixed = listed.filter((p) => p.id.startsWith(`${entry.name}-`) && providerAvailable(p));
-      if (mapped !== null && listed.some((p) => p.id === mapped)) [provider, source] = [mapped, "map"];
-      else if (listed.some((p) => p.id === entry.name)) [provider, source] = [entry.name, "name"];
-      else if (prefixed.length === 1) [provider, source] = [prefixed[0]!.id, "prefix"];
-      else [provider, source] = [null, null];
-    } else if (mapped !== null) [provider, source] = [mapped, "map"];
+      const candidates: [string, NonNullable<HarnessProvider["source"]>][] = [];
+      if (commented !== null) candidates.push([commented, "comment"]);
+      if (mapped !== null) candidates.push([mapped, "map"]);
+      candidates.push([entry.name, "name"]);
+      if (prefixed.length === 1) candidates.push([prefixed[0]!.id, "prefix"]);
+      const status = (id: string) => listed.find((p) => p.id === id);
+      const available = candidates.find(([id]) => {
+        const known = status(id);
+        return known !== undefined && providerAvailable(known);
+      });
+      // None available: the first one listed (unavailable), so the row can say so, else none.
+      const chosen = available ?? candidates.find(([id]) => status(id) !== undefined);
+      [provider, source] = chosen ?? [null, null];
+    } else if (commented !== null) [provider, source] = [commented, "comment"];
+    else if (mapped !== null) [provider, source] = [mapped, "map"];
     else [provider, source] = [null, null];
     const known = provider === null ? undefined : listed?.find((p) => p.id === provider);
     const unavailable = known !== undefined && !providerAvailable(known);

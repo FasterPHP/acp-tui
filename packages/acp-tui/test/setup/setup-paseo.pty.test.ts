@@ -103,7 +103,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expect(readFileSync(w.file, "utf8")).toBe(text);
   });
 
-  test("Commented provider line and Provider matched by name: auggie from its commented line and goose by prefix are rows to choose with where the provider came from", async () => {
+  test("Commented provider line and Provider matched by name: auggie from its commented line and goose by prefix are rows to choose, with no note of where the provider came from", async () => {
     const w = paseoWorld("acp-tui-setup-paseo-pty-");
     const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n    "claude": { "command": "bunx", "args": ["x"] },\n    "goose": { "command": "goose", "args": ["acp"] },\n  },\n  "default_agent_server": "auggie",\n}\n`;
     w.writeConfig(text);
@@ -114,9 +114,9 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     await s.waitFor("enter accept", 20000);
     expect(s.screenText().join("\n")).toContain(
       "How should each harness enabled for acp-tui run?\n\n" +
-        "> 1 auggie  [direct only]                            Provider: auggie-acp (Auggie), from a commented line\n" +
+        "> 1 auggie  [direct only]                            Provider: auggie-acp (Auggie)\n" +
         "  2 claude  [direct only]                            Provider: claude (Claude)\n" +
-        "  3 goose   [direct only]                            Provider: goose-acp (Goose), matched by name\n",
+        "  3 goose   [direct only]                            Provider: goose-acp (Goose)\n",
     );
     s.sendKeys("Esc");
     expect(await s.wait(15000)).toBe(1);

@@ -10,8 +10,8 @@
 // 3. `--check`, or no terminal and no `--harness`: list the harnesses as the question would, then
 //    exit 0 when everything is present, else 1.
 // 4. One checklist row per entry with a Paseo provider available (providers.ts: the entry's own, a
-//    commented-out `paseo_provider` line, the built-in map, the entry's name or its name as a prefix;
-//    the detail says when it came from a comment or the prefix), three values each,
+//    commented-out `paseo_provider` line, the built-in map, the entry's name or its name as a prefix,
+//    the first the daemon lists as available), three values each,
 //    then the entries with none listed dim with `x` for their number, never focused or changed. Then,
 //    with more than one entry, the default (the current one focused; choosing it changes nothing).
 //    `--harness <name>=<value>` and `--default` instead.
@@ -138,8 +138,6 @@ export const PASEO_LISTING_HEADING = "Harnesses enabled for acp-tui:";
 /** The row's detail: the provider (with the daemon's label), and what to know about it. */
 function rowDetail(provider: HarnessProvider, entry: unknown): string {
   const parts = [`Provider: ${provider.provider}${provider.label !== null && provider.label !== provider.provider ? ` (${provider.label})` : ""}`];
-  if (provider.source === "comment") parts.push("from a commented line");
-  else if (provider.source === "prefix") parts.push("matched by name");
   if (provider.offer === "unavailable-in-paseo") parts.push("unavailable in Paseo");
   const object = (entry ?? {}) as Record<string, unknown>;
   if (entryValue(entry) === "paseo" && object["fallback"] !== "direct") parts.push("no fallback");

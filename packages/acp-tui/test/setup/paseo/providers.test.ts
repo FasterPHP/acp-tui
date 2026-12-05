@@ -79,4 +79,27 @@ describe("harnessProviders", () => {
     expect(harnessProviders([{ name: "auggie", commentedProvider: "gone" }], null)[0]).toMatchObject({ provider: "gone", source: "comment", offer: "available" });
     expect(harnessProviders([{ name: "auggie", commentedProvider: "auggie-acp" }], [{ id: "auggie-acp", label: "A", status: "unavailable" }])[0]).toMatchObject({ provider: "auggie-acp", offer: "none" });
   });
+
+  test("Unavailable map provider does not block prefix: with a daemon listing claude unavailable and claude-acp available, the claude row offers claude-acp, auggie its commented auggie-acp, opencode none", () => {
+    const listed = [
+      { id: "claude", label: "Claude", status: "unavailable" },
+      { id: "codex", label: "Codex", status: "unavailable" },
+      { id: "opencode", label: "OpenCode", status: "unavailable" },
+      { id: "pi", label: "Pi", status: "unavailable" },
+      { id: "muse", label: "Muse", status: "unavailable" },
+      { id: "auggie-acp", label: "Auggie (ACP)", status: "ready" },
+      { id: "claude-acp", label: "Claude (ACP)", status: "ready" },
+    ];
+    const offered = harnessProviders([{ name: "auggie", commentedProvider: "auggie-acp" }, { name: "claude" }, { name: "opencode" }], listed);
+    expect(offered.map((p) => [p.name, p.provider, p.source, p.offer])).toEqual([
+      ["auggie", "auggie-acp", "comment", "available"],
+      ["claude", "claude-acp", "prefix", "available"],
+      ["opencode", "opencode", "map", "none"],
+    ]);
+    // An unavailable commented provider does not block the map's available one either, nor the name.
+    expect(harnessProviders([{ name: "claude", commentedProvider: "claude" }], [{ id: "claude", label: "C", status: "unavailable" }, ...ready("claude-acp")])[0]).toMatchObject({ provider: "claude-acp", source: "prefix" });
+    expect(harnessProviders([{ name: "muse", commentedProvider: "gone" }], [{ id: "muse-x", label: "M", status: "ready" }, { id: "muse", label: "M", status: "unavailable" }])[0]).toMatchObject({ provider: "muse-x", source: "prefix", offer: "available" });
+    // The entry's own paseo_provider is still kept as it is.
+    expect(harnessProviders([{ name: "claude", paseoProvider: "claude" }], listed)[0]).toMatchObject({ provider: "claude", source: "entry", offer: "unavailable-in-paseo" });
+  });
 });

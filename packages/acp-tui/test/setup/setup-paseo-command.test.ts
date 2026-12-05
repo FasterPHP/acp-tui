@@ -311,12 +311,12 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"] });
   });
 
-  test("Commented provider line: auggie with commented paseo_provider and fallback is a row to choose with the comment detail; start in Paseo uncomments both in place, one paseo_provider line, and config --check is clean", async () => {
+  test("Commented provider line: auggie with commented paseo_provider and fallback is a row to choose; start in Paseo uncomments both in place, one paseo_provider line, and config --check is clean", async () => {
     const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "auggie-acp:Auggie,claude:Claude"]);
     const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
-    expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie), from a commented line\n");
+    expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie)\n");
     const after = readFileSync(w.file, "utf8");
     expect(after).toBe(text.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback": "direct"`, `"fallback": "direct",\n      "paseo_start": "always"`));
     expect(after.split(`"paseo_provider"`).length - 1).toBe(1);
@@ -341,13 +341,24 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(backups(w)).toEqual([]);
   });
 
-  test("Provider matched by name: auggie without Paseo keys and a daemon listing auggie-acp is a row with the name detail, and start in Paseo writes auggie-acp", async () => {
+  test("Provider matched by name: auggie without Paseo keys and a daemon listing auggie-acp is a row, and start in Paseo writes auggie-acp", async () => {
     const text = `{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "auggie-acp:Auggie,claude:Claude"]);
     const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
-    expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie), matched by name\n");
+    expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie)\n");
     expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct", paseo_start: "always" });
+  });
+
+  test("No source notes in details: auggie from its commented line and claude by prefix (claude-acp, past the unavailable claude) show only the provider; opencode is an x row", async () => {
+    const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"] },\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp",\n      //"fallback": "direct"\n    },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n  },\n}\n`;
+    const w = world(text, ["--paseo-providers", "claude:Claude:unavailable,codex:Codex:unavailable,opencode:OpenCode:unavailable,pi:Pi:unavailable,muse:Muse:unavailable,auggie-acp:Auggie (ACP),claude-acp:Claude (ACP)"]);
+    const io = streams(false);
+    await runSetupCommand(["paseo", "--check"], io, context(w));
+    const out = io.out();
+    expect(out).toContain("  1 claude    [direct only]                            Provider: claude-acp (Claude (ACP))\n  2 auggie    [direct only]                            Provider: auggie-acp (Auggie (ACP))\n  x opencode  (no provider available)\n");
+    expect(out).not.toContain("from a commented line");
+    expect(out).not.toContain("matched by name");
   });
 
   test("Two prefix matches give none: with auggie-acp and auggie-beta listed, auggie is an x row", async () => {
