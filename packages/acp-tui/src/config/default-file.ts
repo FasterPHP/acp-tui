@@ -398,12 +398,15 @@ export function defaultFileHeader(platform: NodeJS.Platform = process.platform, 
   const asPrinted =
     choice === undefined || isShippedChoice(choice)
       ? "Lines that are not commented out are in effect. Each holds its setting's built-in default, so this file as printed changes nothing: acp-tui behaves as it does with no file. Edit a value to change that setting."
-      : `Lines that are not commented out are in effect. Each holds its setting's built-in default, except the harnesses: ${CREATOR_TEXT[creator]} with ${harnessList(choice.enabled)} in effect under agent_servers and default_agent_server set to ${choice.defaultName}, where the default configuration has none. Edit a value to change that setting.`;
+      : "Lines that are not commented out are in effect. Each holds its setting's built-in default, except agent_servers and default_agent_server. Edit a value to change that setting.";
+  // Who wrote the file and what it chose: its own paragraph, ahead of "Making changes".
+  const written = choice === undefined || isShippedChoice(choice) ? [] : [`${CREATOR_TEXT[creator]} with ${harnessList(choice.enabled)} in effect under agent_servers and default_agent_server set to ${choice.defaultName}.`];
   return [
     {
       heading: "acp-tui configuration",
       paragraphs: [
         `${location.file} acp-tui config --path shows where acp-tui looks for it. It is JSONC: JSON that allows comments and trailing commas.`,
+        ...written,
       ],
     },
     {
