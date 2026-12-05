@@ -234,7 +234,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
       return 1;
     }
     if (planned.kind === "nothing") {
-      out([`Nothing to change; ${path} was not written.`]);
+      out(["", `Nothing to change; ${path} was not written.`]);
       return 0;
     }
     // The preview lists the changes, so the report leaves them out (`previewed`).

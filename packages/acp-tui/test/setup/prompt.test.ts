@@ -426,7 +426,6 @@ describe("Lists on the alternate screen", () => {
       "$ acp-tui setup paseo",
       ...BLOCK,
       "Choose how each harness uses Paseo:",
-      "",
       "  1 claude  [Paseo: start in Paseo]                  provider claude",
       "  2 codex   [direct only]                            provider codex",
       "  3 auggie  [direct only]                            no Paseo provider",

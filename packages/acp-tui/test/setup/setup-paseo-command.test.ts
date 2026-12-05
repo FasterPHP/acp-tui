@@ -132,7 +132,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["q"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(1);
     expect(io.out()).toContain("  daemon    Paseo is not running (127.0.0.1:6767)\n    start it with: paseo daemon start --home /tmp/x\n");
-    expect(io.out()).toContain("How should each harness enabled for acp-tui run?\n\n  1 claude  [direct only]");
+    expect(io.out()).toContain("How should each harness enabled for acp-tui run?\n  1 claude  [direct only]");
     // Line by line the Checking line stays, and no providers block is drawn without the daemon's list.
     expect(io.out()).toStartWith("Checking Paseo, the bridge and the daemon...\nPaseo components detected:\n");
     expect(io.out()).not.toContain("Available providers:");
@@ -357,7 +357,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     await runSetupCommand(["paseo", "--plain"], io, context(w));
     const out = io.out();
     expect(out).toContain(
-      "How should each harness enabled for acp-tui run?\n\n" +
+      "How should each harness enabled for acp-tui run?\n" +
         "  1 claude    [Paseo: start in Paseo]                  Provider: claude-acp (Claude ACP), no fallback\n" +
         "  2 codex     [Paseo: start in Paseo]                  Provider: codex (Codex), unavailable in Paseo\n" +
         "  x opencode  (no provider available)\n" +

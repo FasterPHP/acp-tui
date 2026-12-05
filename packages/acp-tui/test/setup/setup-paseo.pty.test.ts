@@ -72,7 +72,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expect(first).toContain("  daemon    running at 127.0.0.1:6767");
     expect(first).toContain(
       "Paseo components detected:\n  paseo     ~/bin/paseo\n  bridge    ~/bin/paseo-acp-bridge\n  daemon    running at 127.0.0.1:6767\n\nAvailable providers:\n  claude\n  codex\n\n" +
-        "How should each harness enabled for acp-tui run?\n\n> 1 claude  [direct only]                            Provider: claude (Claude)\n  2 codex   [Paseo: start in Paseo]                  Provider: codex (Codex), no fallback\n",
+        "How should each harness enabled for acp-tui run?\n> 1 claude  [direct only]                            Provider: claude (Claude)\n  2 codex   [Paseo: start in Paseo]                  Provider: codex (Codex), no fallback\n",
     );
     // With the keyboard list the Checking line is erased once the result is drawn.
     expect(first).not.toContain("Checking Paseo");
@@ -130,7 +130,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
       s.resize(cols, rows);
       await s.waitFor((p) => p.term.rows === rows && p.screenText().some((l) => / 2 codex /.test(l) && l.endsWith("…") && Bun.stringWidth(l) === cols - 1) && p.screenText().some((l) => l.includes(hint)), 5000);
     };
-    for (const [cols, rows] of [[70, 30], [60, 14], [80, 12], [66, 30]] as const) {
+    for (const [cols, rows] of [[70, 30], [60, 13], [80, 11], [66, 30]] as const) {
       await resized(cols, rows, "enter accept");
       const screen = s.screenText();
       expect(screen.filter((l) => l !== "").length).toBeLessThanOrEqual(rows - 1);
@@ -184,7 +184,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     await s.waitFor("enter accept", 20000);
     const screen = s.screenText().join("\n");
     expect(screen).toContain(
-      "\nAvailable providers:\n  claude-acp\n\nHow should each harness enabled for acp-tui run?\n\n" +
+      "\nAvailable providers:\n  claude-acp\n\nHow should each harness enabled for acp-tui run?\n" +
         "> 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude (custom))\n" +
         "  x opencode      (no provider available)\n" +
         "  x paseo-auggie  (no provider available)\n" +
@@ -196,7 +196,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     await s.waitFor("> 1 claude        [Paseo: start direct", 5000);
     s.sendKeys("Esc");
     expect(await s.wait(15000)).toBe(1);
-    expect(s.screenText().join("\n")).toContain("  x paseo-claude  (no provider available)\nSetup cancelled; nothing was written.");
+    expect(s.screenText().join("\n")).toContain("  x paseo-claude  (no provider available)\n\nSetup cancelled; nothing was written.");
     expect(readFileSync(w.file, "utf8")).toBe(text);
   });
 
@@ -210,7 +210,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     sessions.push(s);
     await s.waitFor("enter accept", 20000);
     expect(s.screenText().join("\n")).toContain(
-      "How should each harness enabled for acp-tui run?\n\n" +
+      "How should each harness enabled for acp-tui run?\n" +
         "> 1 auggie  [direct only]                            Provider: auggie-acp (Auggie)\n" +
         "  2 claude  [direct only]                            Provider: claude (Claude)\n" +
         "  3 goose   [direct only]                            Provider: goose-acp (Goose)\n",

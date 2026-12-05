@@ -1129,7 +1129,6 @@ It never installs or starts anything itself. `--check` prints the blocks and the
 
 ```text
 How should each harness enabled for acp-tui run?
-
 > 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude)
   x auggie        (no provider available)
   x opencode      (no provider available)

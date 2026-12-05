@@ -276,7 +276,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       // With a default question to follow, the keyboard lists stay on the alternate screen between them.
       const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList }, { more: file.entries.length > 1 });
       if (answer === null) {
-        out(["Setup cancelled; nothing was written."]);
+        out(["", "Setup cancelled; nothing was written."]);
         return 1;
       }
       // Only the rows to choose are answered; a row listed only keeps its value.
@@ -287,7 +287,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
         prompter.printed([""]);
         const picked = await prompter.defaultChoice(file.entries, suggested);
         if (picked === null) {
-          out(["Setup cancelled; nothing was written."]);
+          out(["", "Setup cancelled; nothing was written."]);
           return 1;
         }
         if (picked !== suggested) defaultName = picked;
@@ -306,7 +306,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       return 1;
     }
     if (planned.changes.length === 0) {
-      out([`Nothing needs changing; ${path} was not written.`]);
+      out(["", `Nothing needs changing; ${path} was not written.`]);
       return 0;
     }
     const lines = planned.changes.map(changeLine);

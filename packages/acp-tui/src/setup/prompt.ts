@@ -299,7 +299,7 @@ const valueText = (value: ListValue): string => plain(value.label ?? value.mark)
 /** The multi-value list as printed: the heading, a numbered row per entry with its current value,
  *  the notes, and the legend of letters. Ends with a newline. */
 export function choicesText(spec: ChoicesSpec, current: Readonly<Record<string, string>>): string {
-  const lines = [...(spec.heading ?? []).map(plain), ...(spec.heading !== undefined && spec.heading.length > 0 ? [""] : [])];
+  const lines = (spec.heading ?? []).map(plain);
   lines.push(...choiceRowLines(spec, current));
   lines.push("");
   for (const note of spec.notes ?? []) lines.push(plain(note));
@@ -603,9 +603,8 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
       return asked !== null ? asked.value : askDefault(lines(), names, suggested, notInstalled);
     },
     choices: async (spec, choiceOptions) => {
-      // A blank line under the heading, as the line form leaves one.
-      const heading = spec.heading !== undefined && spec.heading.length > 0 && spec.heading.at(-1) !== "" ? [...spec.heading, ""] : spec.heading;
-      const list: ChecklistSpec = { kind: "checklist", ...spec, ...(heading !== undefined ? { heading } : {}) };
+      // No blank line under the heading: the rows follow the question directly, as in the other lists.
+      const list: ChecklistSpec = { kind: "checklist", ...spec };
       const asked = await withKeys(list, async (term) => {
         const outcome = await askList(term.io, withContext(list));
         if (outcome.kind === "interrupt") {
