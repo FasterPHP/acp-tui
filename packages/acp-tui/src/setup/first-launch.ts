@@ -55,8 +55,9 @@ export async function firstLaunchPrompt(kind: "no-harness" | "no-default", catal
     let choice;
     if (kind === "no-harness") {
       if (file.entries.length > 0) return "skipped";
-      detections = detectHarnesses({ env: options.env, platform, ...options.detect });
-      const outcome = await prompter.harnessChoice({ detections, platform, ...(options.home !== undefined ? { home: options.home } : {}) });
+      const detect = () => (detections = detectHarnesses({ env: options.env, platform, ...options.detect }));
+      // `r` in the checklist looks again; the report uses the latest detections.
+      const outcome = await prompter.harnessChoice({ detections: detect(), redetect: detect, platform, ...(options.home !== undefined ? { home: options.home } : {}) });
       if (outcome.kind !== "choice") return "declined";
       choice = outcome.choice;
     } else {

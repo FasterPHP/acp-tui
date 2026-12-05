@@ -122,8 +122,8 @@ describe("ordinary keys", () => {
     expect(decode("\r\r")).toEqual(["enter", "enter"]);
   });
 
-  test("Space, digits 1 to 9, q, k and j; 0 and other letters ignored", () => {
-    expect(decode(" 1590qkjxQK")).toEqual(["space", "digit1", "digit5", "digit9", "q", "k", "j"]);
+  test("Space, digits 1 to 9, q, k, j and r; 0 and other letters ignored", () => {
+    expect(decode(" 1590qkjrxQKR")).toEqual(["space", "digit1", "digit5", "digit9", "q", "k", "j", "r"]);
   });
 
   test("Ctrl+C is interrupt, Ctrl+D eof, Ctrl+Z ignored", () => {

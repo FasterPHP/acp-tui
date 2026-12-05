@@ -77,6 +77,10 @@ export interface ChecklistOptions {
   /** For home-shortened paths; default the user's home. */
   readonly home?: string | null;
   readonly platform?: NodeJS.Platform;
+  /** Looks for the harnesses again (the same `PATH` scan as `detections` came from): `r` in the
+   *  keyboard checklist calls it and redraws the rows. Without it, `r` does nothing. The caller
+   *  keeps the latest result for its report. */
+  readonly redetect?: () => readonly HarnessDetection[];
 }
 
 /** A choice to write; `none` when nothing is enabled after the checklist; `cancel` for `q`, or the
@@ -133,6 +137,28 @@ export function checklistText(options: ChecklistOptions, ticked: ReadonlySet<str
   return `${lines.join("\n")}\n`;
 }
 
+/**
+ * The harnesses among `candidates` that detection did not find installed and the file does not
+ * enable already (an entry of the file may name a program outside the `PATH`, so it is not judged).
+ */
+export function notInstalledAmong(candidates: readonly string[], detections: readonly HarnessDetection[], enabled: readonly string[] = []): Set<string> {
+  return new Set(candidates.filter((n) => !enabled.includes(n) && detections.some((d) => d.name === n && d.state !== "installed")));
+}
+
+/**
+ * The default question's answer to Enter alone: `previous` (what plain `acp-tui` started before)
+ * when it is a candidate, else the first candidate (by popularity); but never a harness that is not
+ * installed while an installed one was chosen.
+ */
+export function suggestedDefault(candidates: readonly string[], previous: string | null | undefined, notInstalled: ReadonlySet<string> = new Set()): string {
+  const order = previous !== undefined && previous !== null && candidates.includes(previous) ? [previous, ...candidates.filter((n) => n !== previous)] : [...candidates];
+  return order.find((n) => !notInstalled.has(n)) ?? order[0]!;
+}
+
+/** A default question's label for a harness: `codex (not installed)`. */
+export const NOT_INSTALLED_LABEL = "(not installed)";
+const defaultLabel = (name: string, notInstalled: ReadonlySet<string>): string => (notInstalled.has(name) ? `${plain(name)} ${NOT_INSTALLED_LABEL}` : plain(name));
+
 /** Whether a line asks to cancel. */
 function isCancel(line: string): boolean {
   return line.trim().toLowerCase() === "q";
@@ -183,13 +209,13 @@ export async function askChecklist(io: PromptIo, options: ChecklistOptions): Pro
 
 /**
  * Which of `names` acp-tui starts by default: `Which should acp-tui start by default? 1 claude,
- * 2 opencode [1]: `, answered by a number or a name, Enter alone giving `suggested` (else the first).
- * An answer that is neither is named and the question asked again. `null` for `q` or the end of
- * input.
+ * 2 codex (not installed) [1]: `, answered by a number or a name, Enter alone giving `suggested`
+ * (else the first). The harnesses in `notInstalled` are labelled `(not installed)`. An answer that
+ * is neither is named and the question asked again. `null` for `q` or the end of input.
  */
-export async function askDefault(io: PromptIo, names: readonly string[], suggested?: string | null): Promise<string | null> {
+export async function askDefault(io: PromptIo, names: readonly string[], suggested?: string | null, notInstalled: ReadonlySet<string> = new Set()): Promise<string | null> {
   const fallback = suggested !== undefined && suggested !== null && names.includes(suggested) ? suggested : names[0]!;
-  const options = names.map((n, i) => `${i + 1} ${plain(n)}`).join(", ");
+  const options = names.map((n, i) => `${i + 1} ${defaultLabel(n, notInstalled)}`).join(", ");
   for (;;) {
     io.write(`Which should acp-tui start by default? ${options} [${names.indexOf(fallback) + 1}]: `);
     const line = await io.readLine();
@@ -212,9 +238,9 @@ export async function askDefault(io: PromptIo, names: readonly string[], suggest
  */
 export async function askHarnessChoice(io: PromptIo, options: ChecklistOptions): Promise<PromptOutcome> {
   const ticked = await askChecklist(io, options);
-  return choiceAfterChecklist(ticked, options, async (candidates, suggested) => {
+  return choiceAfterChecklist(ticked, options, async (candidates, suggested, notInstalled) => {
     io.write("\n");
-    return askDefault(io, candidates, suggested);
+    return askDefault(io, candidates, suggested, notInstalled);
   });
 }
 
@@ -223,7 +249,11 @@ export async function askHarnessChoice(io: PromptIo, options: ChecklistOptions):
  * nothing is enabled, else the choice, asking `askDefaultName` only when the default is not settled
  * (more than one candidate and the file's own default not among them).
  */
-async function choiceAfterChecklist(ticked: readonly string[] | null, options: ChecklistOptions, askDefaultName: (candidates: readonly string[], suggested: string | null | undefined) => Promise<string | null>): Promise<PromptOutcome> {
+async function choiceAfterChecklist(
+  ticked: readonly string[] | null,
+  options: ChecklistOptions,
+  askDefaultName: (candidates: readonly string[], suggested: string, notInstalled: ReadonlySet<string>) => Promise<string | null>,
+): Promise<PromptOutcome> {
   if (ticked === null) return { kind: "cancel" };
   const enabled = selectableHarnesses().filter((n) => ticked.includes(n));
   const others = (options.enabled ?? []).filter((n) => !ticked.includes(n) && !options.detections.some((d) => d.name === n));
@@ -234,7 +264,8 @@ async function choiceAfterChecklist(ticked: readonly string[] | null, options: C
   const current = options.currentDefault ?? null;
   if (current !== null && candidates.includes(current)) return { kind: "choice", choice: { enabled, defaultName: current } };
   if (candidates.length === 1) return { kind: "choice", choice: { enabled, defaultName: candidates[0]! } };
-  const defaultName = await askDefaultName(candidates, options.previousDefault);
+  const notInstalled = notInstalledAmong(candidates, options.detections, options.enabled);
+  const defaultName = await askDefaultName(candidates, suggestedDefault(candidates, options.previousDefault, notInstalled), notInstalled);
   if (defaultName === null) return { kind: "cancel" };
   return { kind: "choice", choice: { enabled, defaultName } };
 }
@@ -368,7 +399,7 @@ export interface Prompter {
   /** The harness checklist and, when needed, the default question (as `askHarnessChoice`). */
   harnessChoice(options: ChecklistOptions): Promise<PromptOutcome>;
   /** The default question alone (as `askDefault`): `null` for a cancel. */
-  defaultChoice(names: readonly string[], suggested?: string | null): Promise<string | null>;
+  defaultChoice(names: readonly string[], suggested?: string | null, notInstalled?: ReadonlySet<string>): Promise<string | null>;
   /** A checklist whose rows take two or more values (as `askChoices`): `null` for a cancel. */
   choices(spec: ChoicesSpec): Promise<Record<string, string> | null>;
   /** The line reader, for the questions that stay line based (a `[Y/n]` confirmation). */
@@ -380,7 +411,8 @@ export interface Prompter {
 /** The question of the default, as the keyboard list puts it. */
 export const DEFAULT_QUESTION = "Which should acp-tui start by default?";
 
-/** The keyboard list's rows for the harness checklist: one line each, the status as the detail. */
+/** The keyboard list's rows for the harness checklist: one line each, the status as the detail; a
+ *  harness that is not installed (and not enabled already) muted, still tickable. */
 function harnessRows(options: ChecklistOptions, ticked: ReadonlySet<string>): ListRow[] {
   const platform = options.platform ?? process.platform;
   const fixed = new Set(options.enabled ?? []);
@@ -390,8 +422,20 @@ function harnessRows(options: ChecklistOptions, ticked: ReadonlySet<string>): Li
     columns: [d.label],
     detail: statusLines(d, fixed.has(d.name), options.home, platform).join(" "),
     value: ticked.has(d.name) ? "on" : "off",
-    ...(fixed.has(d.name) ? { fixed: true } : {}),
+    ...(fixed.has(d.name) ? { fixed: true } : d.state !== "installed" ? { muted: true } : {}),
   }));
+}
+
+/** The keyboard checklist's rows and notes for `options`: those already enabled and (unless
+ *  `preselectFound` is false) those found start ticked. */
+function harnessList(options: ChecklistOptions): { rows: ListRow[]; notes: string[] } {
+  const names = options.detections.map((d) => d.name);
+  const fixed = (options.enabled ?? []).filter((n) => names.includes(n));
+  const found = options.preselectFound === false ? [] : options.detections.filter((d) => d.state === "installed").map((d) => d.name);
+  const notes: string[] = [];
+  if (options.detections.every((d) => d.state === "not-found")) notes.push("No harness was found on the PATH.");
+  if (fixed.length > 0) notes.push("Harnesses already enabled in your file stay enabled; setup only adds.");
+  return { rows: harnessRows(options, new Set([...fixed, ...found])), notes };
 }
 
 /**
@@ -434,12 +478,13 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
   };
   /** The pick of the default on a raw terminal: `undefined` after Ctrl+C (exited, or a test's exit
    *  that returned). */
-  const pickSpec = (names: readonly string[], suggested: string | null | undefined): PickSpec => {
+  const pickSpec = (names: readonly string[], suggested: string | null | undefined, notInstalled: ReadonlySet<string> = new Set()): PickSpec => {
     const focus = suggested !== undefined && suggested !== null && names.includes(suggested) ? suggested : names[0]!;
-    return { kind: "pick", heading: [DEFAULT_QUESTION], rows: names.map((n) => ({ id: n, name: n })), focus };
+    const rows = names.map((n) => ({ id: n, name: n, ...(notInstalled.has(n) ? { detail: NOT_INSTALLED_LABEL, muted: true } : {}) }));
+    return { kind: "pick", heading: [DEFAULT_QUESTION], rows, focus };
   };
-  const pickDefault = async (term: KeyTerminal, names: readonly string[], suggested: string | null | undefined): Promise<string | null> => {
-    const outcome = await askList(term.io, pickSpec(names, suggested));
+  const pickDefault = async (term: KeyTerminal, names: readonly string[], suggested: string | null | undefined, notInstalled?: ReadonlySet<string>): Promise<string | null> => {
+    const outcome = await askList(term.io, pickSpec(names, suggested, notInstalled));
     if (outcome.kind === "interrupt") {
       term.interrupt();
       return null;
@@ -453,16 +498,21 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
     },
     harnessChoice: async (choiceOptions) => {
       const names = choiceOptions.detections.map((d) => d.name);
-      const fixed = (choiceOptions.enabled ?? []).filter((n) => names.includes(n));
-      const found = choiceOptions.preselectFound === false ? [] : choiceOptions.detections.filter((d) => d.state === "installed").map((d) => d.name);
-      const notes: string[] = [];
-      if (choiceOptions.detections.every((d) => d.state === "not-found")) notes.push("No harness was found on the PATH.");
-      if (fixed.length > 0) notes.push("Harnesses already enabled in your file stay enabled; setup only adds.");
+      // `r` looks for the harnesses again; what follows the checklist uses the latest detections.
+      let current = choiceOptions;
+      const redetect = choiceOptions.redetect;
       const checklist: ChecklistSpec = {
         kind: "checklist",
         heading: [choiceOptions.heading ?? DEFAULT_CHECKLIST_HEADING, ""],
-        rows: harnessRows(choiceOptions, new Set([...fixed, ...found])),
-        notes,
+        ...harnessList(choiceOptions),
+        ...(redetect !== undefined
+          ? {
+              refresh: () => {
+                current = { ...current, detections: redetect() };
+                return harnessList(current);
+              },
+            }
+          : {}),
       };
       const asked = await withKeys(checklist, async (term) => {
         const outcome = await askList(term.io, checklist);
@@ -471,16 +521,16 @@ export function openPrompter(options: PrompterOptions = {}): Prompter {
           return { kind: "cancel" } as const;
         }
         const ticked = outcome.kind === "accept" ? names.filter((n) => outcome.values[n] === "on") : null;
-        return choiceAfterChecklist(ticked, choiceOptions, (candidates, suggested) => {
+        return choiceAfterChecklist(ticked, current, (candidates, suggested, notInstalled) => {
           term.io.write("\r\n");
-          return pickDefault(term, candidates, suggested);
+          return pickDefault(term, candidates, suggested, notInstalled);
         });
       });
       return asked !== null ? asked.value : askHarnessChoice(lines(), choiceOptions);
     },
-    defaultChoice: async (names, suggested) => {
-      const asked = await withKeys(pickSpec(names, suggested), (term) => pickDefault(term, names, suggested));
-      return asked !== null ? asked.value : askDefault(lines(), names, suggested);
+    defaultChoice: async (names, suggested, notInstalled) => {
+      const asked = await withKeys(pickSpec(names, suggested, notInstalled), (term) => pickDefault(term, names, suggested, notInstalled));
+      return asked !== null ? asked.value : askDefault(lines(), names, suggested, notInstalled);
     },
     choices: async (spec) => {
       // A blank line under the heading, as the line form leaves one.

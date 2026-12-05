@@ -421,18 +421,29 @@ function processIo(): Io {
  * the default question, when the install is on a terminal. The prompt modules import no OpenTUI
  * (the header's rule), and are loaded only when the question is asked.
  */
-async function askChoice(io: Io, env: Record<string, string | undefined>, platform: Platform, plain: boolean): Promise<import("../src/setup/prompt.ts").PromptOutcome> {
+async function askChoice(
+  io: Io,
+  env: Record<string, string | undefined>,
+  platform: Platform,
+  plain: boolean,
+): Promise<{ outcome: import("../src/setup/prompt.ts").PromptOutcome; detections: readonly Detection[] }> {
   const { detectHarnesses } = await import("../src/setup/detect.ts");
   const { openPrompter, lineIo } = await import("../src/setup/prompt.ts");
   // An injected line reader without `keys` (the tests' scripted user) means the line prompt.
   const keys = io.keys ?? (io.prompt !== undefined ? () => null : undefined);
   const prompter = openPrompter({ plain, env, ...(keys !== undefined ? { keys } : {}), lines: () => io.prompt ?? lineIo() });
+  // `r` in the keyboard checklist looks again; the report uses the latest detections.
+  let detections: readonly Detection[] = [];
+  const detect = () => (detections = detectHarnesses({ env, platform }));
   try {
-    return await prompter.harnessChoice({ detections: detectHarnesses({ env, platform }), platform, home: userHome(env, platform) });
+    const outcome = await prompter.harnessChoice({ detections: detect(), redetect: detect, platform, home: userHome(env, platform) });
+    return { outcome, detections };
   } finally {
     prompter.close();
   }
 }
+
+type Detection = import("../src/setup/detect.ts").HarnessDetection;
 
 /** The `acp-tui setup` line that applies a choice to an existing file. */
 function setupLine(choice: HarnessChoice): string {
@@ -516,8 +527,11 @@ export async function main(
   // The question comes before anything is written, so a cancel leaves nothing behind (harness-setup
   // D8). With a configuration already there the install never edits it, so it asks nothing.
   let asked = false;
+  let detections: readonly Detection[] | undefined;
   if (choice === undefined && io.stdinIsTTY === true && io.stdoutIsTTY === true && !lstatOrNull((await configModules()).userConfigFile(env))) {
-    const answer = await askChoice(io, env, platform, parsed.plain);
+    const asking = await askChoice(io, env, platform, parsed.plain);
+    const answer = asking.outcome;
+    detections = asking.detections;
     if (answer.kind === "cancel") {
       io.stderr("install-cli: cancelled; nothing was installed\n");
       return 1;
@@ -560,6 +574,16 @@ export async function main(
     const harnesses = choice ? [`harnesses  ${choice.enabled.join(", ")}`, `default    ${choice.defaultName}`] : [];
     blocks.out("install-cli: created your configuration", [file, ...harnesses]);
     if (!choice) blocks.text((await import("../src/agent/examples.ts")).noHarnessNote());
+    else {
+      // As `acp-tui setup` reports: each chosen harness not on the PATH with its install line, and a
+      // warning when the default is one of them (the PATH looked up, nothing run).
+      const apply = await import("../src/setup/apply.ts");
+      const found = detections ?? (await import("../src/setup/detect.ts")).detectHarnesses({ env, platform });
+      const install = choice.enabled.flatMap((name) => apply.notInstalledLine(name, found) ?? []);
+      if (install.length > 0) blocks.out(`install-cli: ${apply.REPORT_HEADINGS.install}`, install);
+      const missingDefault = apply.defaultNotInstalledLine(choice.defaultName, found);
+      if (missingDefault !== null) blocks.warn("the default harness is not installed", [missingDefault]);
+    }
   } else blocks.out("install-cli: kept your existing configuration", [file]);
   if (!outcome.created && choice) {
     blocks.warn("--harness was not applied, because a configuration already exists and is never replaced", [

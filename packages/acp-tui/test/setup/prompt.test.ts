@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { PassThrough } from "node:stream";
 import type { WhichFunction } from "../../src/agent/which.ts";
 import { detectHarnesses, type HarnessDetection } from "../../src/setup/detect.ts";
-import { askChecklist, askChoices, askDefault, askHarnessChoice, checklistText, choicesText, lineIo, linesAsked, openPrompter, PROMPT_VAR, type ChecklistOptions, type ChoicesSpec, type PromptIo } from "../../src/setup/prompt.ts";
+import { askChecklist, askChoices, askDefault, askHarnessChoice, checklistText, choicesText, lineIo, linesAsked, openPrompter, PROMPT_VAR, suggestedDefault, type ChecklistOptions, type ChoicesSpec, type PromptIo } from "../../src/setup/prompt.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
 import { KEY, screen, type Screen } from "./keys/screen.ts";
 
@@ -411,7 +411,7 @@ describe("Line prompt fallback", () => {
     expect(tried).toBe(1);
     expect(prompter.kind).toBe("lines");
     // The same answer as "Ticking with keys" and "Picked with keys" combined: claude and codex, codex the default.
-    expect(io.output()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
+    expect(io.output()).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
     expect(outcome).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "codex" } });
     // Later questions use the line prompt without trying raw input again.
     expect(await openPrompterAgain(prompter)).toBeDefined();
@@ -483,3 +483,101 @@ async function openPrompterAgain(prompter: ReturnType<typeof openPrompter>): Pro
   // The scripted reader's input has run out, so the line prompt answers null (a cancel).
   return prompter.defaultChoice(["a", "b"]);
 }
+
+// Harnesses that are not installed (setup-paseo-and-npm, design D3a; spec tui-harness-setup
+// "Harnesses not installed").
+describe("Harnesses not installed", () => {
+  const CLAUDE_ONLY = () => detected({ claude: `${HOME}/.local/bin/claude` });
+
+  test("Default not installed: the line prompt labels codex (not installed) and Enter alone answers claude", async () => {
+    const io = scripted(["2", "", ""]);
+    expect(await askHarnessChoice(io, options(CLAUDE_ONLY()))).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+    expect(io.output()).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
+  });
+
+  test("Default not installed: the suggestion skips a harness that is not installed when an installed one was chosen, even ahead of it by popularity", async () => {
+    // codex found, claude not: claude comes first by popularity, codex is suggested.
+    const io = scripted(["1", "", ""]);
+    const result = await askHarnessChoice(io, options(detected({ codex: "/b/codex", "codex-acp": "/b/codex-acp" })));
+    expect(io.output()).toContain("Which should acp-tui start by default? 1 claude (not installed), 2 codex [2]: ");
+    expect(result).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "codex" } });
+  });
+
+  test("Default not installed: suggestedDefault keeps what plain acp-tui started before when installed, then popularity, and offers a harness that is not installed only when none is", () => {
+    const none = new Set<string>();
+    expect(suggestedDefault(["claude", "codex", "opencode"], "opencode", none)).toBe("opencode");
+    expect(suggestedDefault(["claude", "codex", "opencode"], "opencode", new Set(["opencode"]))).toBe("claude");
+    expect(suggestedDefault(["claude", "codex", "opencode"], null, new Set(["claude"]))).toBe("codex");
+    expect(suggestedDefault(["claude", "codex"], "codex", new Set(["claude", "codex"]))).toBe("codex");
+    expect(suggestedDefault(["claude", "codex"], null, new Set(["claude", "codex"]))).toBe("claude");
+  });
+
+  test("Default not installed: an entry the file already enables is not labelled, since its command may be outside the PATH", async () => {
+    // claude ticked beside the fixed codex, which detection does not find.
+    const two = scripted(["1", "", "q"]);
+    await askHarnessChoice(two, options(CLAUDE_ONLY(), { enabled: ["codex"], preselectFound: false }));
+    expect(two.output()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
+  });
+
+  test("Default not installed: the keyboard pick labels codex (not installed), muted, and starts on claude", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(CLAUDE_ONLY()));
+    await answer(s, ["enter accept", [KEY.down, KEY.space, KEY.enter]]);
+    for (let i = 0; i < 200 && !s.lines().some((l) => l.includes("enter choose")); i++) await Bun.sleep(1);
+    const lines = s.lines();
+    expect(lines).toContain("> 1 claude");
+    expect(lines).toContain("  2 codex   (not installed)");
+    expect(s.output()).toContain("\x1b[2mcodex\x1b[22m\x1b[2m   (not installed)\x1b[22m");
+    await s.keys(KEY.enter);
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["claude", "codex"], defaultName: "claude" } });
+  });
+
+  test("Not found rows dimmed: in the harness checklist every harness not installed is muted, a found one and one already enabled are not", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const pending = prompter.harnessChoice(options(CLAUDE_ONLY(), { enabled: ["opencode"], preselectFound: false, currentDefault: "opencode" }));
+    await answer(s, ["enter accept", []]);
+    const out = s.output();
+    expect(out).toContain("\x1b[2mcodex\x1b[22m");
+    expect(out).toContain("\x1b[2mauggie\x1b[22m");
+    expect(out).not.toContain("\x1b[2mclaude");
+    // opencode is fixed (already enabled): muted as before, by its own flag.
+    expect(out).toContain("\x1b[2mopencode\x1b[22m");
+    await s.keys("q");
+    expect(await pending).toEqual({ kind: "cancel" });
+  });
+
+  test("Refresh finds a new harness: r runs the injected detector again; codex is found and ticked, claude stays unticked by the user, the focus stays", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    let calls = 0;
+    const redetect = () => (calls++, detected({ claude: `${HOME}/.local/bin/claude`, "codex-acp": "/usr/local/bin/codex-acp" }));
+    const pending = prompter.harnessChoice(options(CLAUDE_ONLY(), { redetect }));
+    await answer(s, ["r refresh", [KEY.space]]);
+    expect(s.lines()).toContain("  [ ] 2  codex     OpenAI Codex        not found");
+    const mark = s.output().length;
+    await s.keys("r");
+    expect(calls).toBe(1);
+    const lines = s.lines();
+    expect(lines).toContain("> [ ] 1  claude    Claude Code         found: ~/.local/bin/claude");
+    expect(lines).toContain("  [x] 2  codex     OpenAI Codex        found: /usr/local/bin/codex-acp");
+    expect(s.output().slice(mark)).not.toContain("\x1b[2mcodex");
+    expect(s.output().slice(mark)).toContain("\x1b[2mopencode\x1b[22m");
+    await s.keys(KEY.enter);
+    // Only codex ticked: no default question, codex the default.
+    expect(await pending).toEqual({ kind: "choice", choice: { enabled: ["codex"], defaultName: "codex" } });
+  });
+
+  test("Refresh finds a new harness: in setup (only the file's entries start ticked) a newly found harness is not ticked by the refresh", async () => {
+    const s = screen({ cols: 120, rows: 40 });
+    const prompter = openPrompter({ env: {}, keys: fakeKeys(s).open, lines: () => scripted([]) });
+    const redetect = () => detected({ claude: `${HOME}/.local/bin/claude`, "codex-acp": "/usr/local/bin/codex-acp" });
+    const pending = prompter.harnessChoice(options(CLAUDE_ONLY(), { redetect, enabled: ["opencode"], preselectFound: false, currentDefault: "opencode" }));
+    await answer(s, ["r refresh", ["r"]]);
+    for (let i = 0; i < 200 && !s.lines().some((l) => l.includes("found: /usr/local/bin/codex-acp")); i++) await Bun.sleep(1);
+    expect(s.lines()).toContain("  [ ] 2  codex     OpenAI Codex        found: /usr/local/bin/codex-acp");
+    await s.keys("q");
+    expect(await pending).toEqual({ kind: "cancel" });
+  });
+});
