@@ -46,6 +46,7 @@ import { selectableHarnesses } from "../../src/config/harness-choice.ts";
 import { mergeEnvironment } from "../../src/agent/which.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
 import { KEY, screen } from "../setup/keys/screen.ts";
+import { codexAcpInstallHint } from "../../src/agent/command.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const SCRIPT = join(ROOT, "packages/acp-tui/scripts/install-cli.ts");
@@ -723,7 +724,8 @@ describe("install-cli --harness", () => {
     expect(await installMain(["--dir", bin, "--harness=claude"], io, envOf(home, bin))).toBe(0);
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude"])));
     expect(out.join("")).toContain("  harnesses  claude\n  default    claude\n");
-    expect(err.join("")).toBe("");
+    // Claude Code is not on this PATH: the only harness chosen, so the default, is not installed.
+    expect(err.join("")).toBe("\ninstall-cli: warning: the default harness is not installed\n  claude is the default but is not installed; acp-tui will not start it until you install it\n");
   });
 
   test("--harness auggie: the auggie entry in effect and the default, its workspace alternative still commented out", async () => {
@@ -829,7 +831,14 @@ describe("install-cli --harness", () => {
     const home = scratch();
     const bin = join(home, "bin");
     const { io, out, err } = collect();
-    expect(await installMain(["--dir", bin, "--harness", "auggie,claude,opencode", "--default", "claude"], io, envOf(home, bin))).toBe(0);
+    // Stub programs for all three, so no install line or warning comes between the blocks.
+    const found = scratch("acp-tui-stubs-");
+    for (const name of ["auggie", "claude", "opencode"]) {
+      writeFileSync(join(found, name), "#!/bin/sh\n", { mode: 0o755 });
+      if (WINDOWS) writeFileSync(join(found, `${name}.cmd`), "@echo off\r\n", { mode: 0o755 });
+    }
+    const path = [found, bin].join(delimiter);
+    expect(await installMain(["--dir", bin, "--harness", "auggie,claude,opencode", "--default", "claude"], io, { ...envOf(home, bin), PATH: path, Path: path, PATHEXT: ".COM;.EXE;.BAT;.CMD" })).toBe(0);
     expect(err.join("")).toBe("");
     const text = out.join("");
     const short = (path: string) => tilde(path, home);
@@ -1035,6 +1044,44 @@ describe("install-cli asks (harness-setup)", () => {
     expect(record.restored).toBe(1);
     expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "claude")));
     expect(out.join("")).toContain("  harnesses  claude, codex\n  default    claude\n");
+  });
+
+  // setup-paseo-and-npm, design D3a; spec tui-harness-setup "Harnesses not installed".
+  const CODEX_HINT = codexAcpInstallHint();
+
+  test("Install lines after install: claude found, codex ticked but not on the PATH; a not installed yet block after the configuration block, before config.dist.jsonc", async () => {
+    const home = scratch();
+    const bin = join(home, "bin");
+    const { io, out, err } = collect(["2", "", ""]);
+    expect(await installMain(["--dir", bin], io, envOf(home, stubs(["claude"], WINDOWS)))).toBe(0);
+    const text = out.join("");
+    expect(text).toContain(`  harnesses  claude, codex\n  default    claude\n\ninstall-cli: not installed yet\n  codex is not installed: ${CODEX_HINT}\n\ninstall-cli: wrote the default configuration`);
+    // claude, the default, is installed: no warning.
+    expect(err.join("")).toBe("");
+  });
+
+  test("Install lines after install: --harness without a question prints them too", async () => {
+    const home = scratch();
+    const { io, out } = collect([]);
+    expect(await installMain(["--dir", join(home, "bin"), "--harness", "claude,codex"], io, envOf(home, stubs(["claude"], WINDOWS)))).toBe(0);
+    expect(out.join("")).toContain(`\ninstall-cli: not installed yet\n  codex is not installed: ${CODEX_HINT}\n`);
+  });
+
+  test("Default not installed: codex labelled at the default question; choosing it anyway warns with its install line", async () => {
+    const home = scratch();
+    const { io, err, shown } = collect(["2", "", "2"]);
+    expect(await installMain(["--dir", join(home, "bin")], io, envOf(home, stubs(["claude"], WINDOWS)))).toBe(0);
+    expect(shown.join("")).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
+    expect(readFileSync(configFile(home), "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "codex")));
+    expect(err.join("")).toBe(`\ninstall-cli: warning: the default harness is not installed\n  codex is the default but is not installed; acp-tui will not start it until you install it: ${CODEX_HINT}\n`);
+  });
+
+  test("Default not installed: the only harness chosen is not installed; no question, the same warning", async () => {
+    const home = scratch();
+    const { io, err, shown } = collect(["2", ""]);
+    expect(await installMain(["--dir", join(home, "bin")], io, envOf(home, stubs([])))).toBe(0);
+    expect(shown.join("")).not.toContain("Which should acp-tui start by default?");
+    expect(err.join("")).toContain(`codex is the default but is not installed; acp-tui will not start it until you install it: ${CODEX_HINT}\n`);
   });
 
   test("--help says the install asks on a terminal", async () => {

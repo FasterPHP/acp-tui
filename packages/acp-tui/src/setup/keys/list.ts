@@ -22,6 +22,11 @@
 // `↓ n more` in place of the first and last visible row. The final drawing goes to the scrollback
 // and holds every row.
 //
+// A row may be muted (a harness that was not found): drawn dim like a fixed row, but its value still
+// changes. A list given a `refresh` callback reads its rows again on `r` (the harness checklist
+// looks for the harnesses again): each row's detail, muting and starting value are replaced, while
+// the focus and every value the user changed stay. The widget does not know what a refresh does.
+//
 // No OpenTUI here (test/setup/import-graph.test.ts).
 import { KeyDecoder, type Clock, type Key } from "./decode.ts";
 
@@ -69,6 +74,15 @@ export interface ListRow {
   readonly value?: string;
   /** A fixed row keeps its value: drawn muted, skipped by Space, Left and Right. */
   readonly fixed?: boolean;
+  /** A muted row is drawn dim (as a fixed row is) but its value still changes: a harness that was
+   *  not found. Nothing beyond the row's own text under `NO_COLOR`. */
+  readonly muted?: boolean;
+}
+
+/** What a list's `refresh` returns: the rows again (matched to the old ones by id) and the notes. */
+export interface ListRefresh {
+  readonly rows: readonly ListRow[];
+  readonly notes?: readonly string[];
 }
 
 interface ListCommon {
@@ -81,6 +95,10 @@ interface ListCommon {
   readonly hint?: string;
   /** The id of the row focused first; default the first row. */
   readonly focus?: string;
+  /** Called on `r`: the rows read again. A row the user has not changed takes the new row's
+   *  starting value; a changed one keeps its value; the focus stays on the same row. Without it,
+   *  `r` does nothing. The default hint names `r refresh` when it is given. */
+  readonly refresh?: () => ListRefresh;
 }
 
 export interface ChecklistSpec extends ListCommon {
@@ -105,7 +123,14 @@ export const TICK_VALUES: readonly ListValue[] = [
 ];
 
 export const CHECKLIST_HINT = "↑↓ move · space change · enter accept · esc cancel";
+export const CHECKLIST_REFRESH_HINT = "↑↓ move · space change · r refresh · enter accept · esc cancel";
 export const PICK_HINT = "↑↓ move · enter choose · esc cancel";
+
+/** The hint row a list shows when its spec names none. */
+function defaultHint(spec: ListSpec): string {
+  if (spec.kind !== "checklist") return PICK_HINT;
+  return spec.refresh !== undefined ? CHECKLIST_REFRESH_HINT : CHECKLIST_HINT;
+}
 
 const ELLIPSIS = "…";
 const CSI = "\x1b[";
@@ -301,17 +326,18 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     if (markFirst) spans.push({ text: `${pad(scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
     spans.push({ text: `${String(i + 1).padEnd(numberWidth)} `, style: null });
     const name = scrub(row.name);
-    spans.push({ text: name, style: focused ? "reverse" : row.fixed === true ? "dim" : null });
+    const muted = row.fixed === true || row.muted === true;
+    spans.push({ text: name, style: focused ? "reverse" : muted ? "dim" : null });
     let rest = " ".repeat(nameWidth - width(name));
     if (valueAfter) rest += `  ${pad(`[${scrub(rowValues(spec, row)[state.values[i]!]!.mark)}]`, markWidth + 2)}`;
     for (let c = 0; c < columnCount; c++) rest += `  ${pad(scrub(row.columns?.[c] ?? ""), columnWidths[c]!)}`;
     if (row.detail !== undefined && row.detail !== "") rest += `  ${scrub(row.detail)}`;
-    spans.push({ text: rest.trimEnd(), style: row.fixed === true && !focused ? "dim" : null });
+    spans.push({ text: rest.trimEnd(), style: muted && !focused ? "dim" : null });
     return render(cut(spans, limit), noColor);
   }).filter((line): line is string => line !== null);
   const out = [...wrapped(spec.heading, limit).map((t) => render([{ text: t, style: null }], noColor)), ...body];
   for (const note of wrapped(spec.notes, limit)) out.push(render([{ text: note, style: null }], noColor));
-  if (live) out.push(render(cut([{ text: spec.hint ?? (spec.kind === "checklist" ? CHECKLIST_HINT : PICK_HINT), style: noColor ? null : "dim" }], limit), noColor));
+  if (live) out.push(render(cut([{ text: spec.hint ?? defaultHint(spec), style: noColor ? null : "dim" }], limit), noColor));
   return out;
 }
 
@@ -324,24 +350,30 @@ const block = (texts: readonly string[]): string => texts.map((t) => `${ERASE_LI
  * (accept), Esc, `q` or Ctrl+D (cancel) or Ctrl+C (interrupt), then draws it a last time without the
  * focus marker and shows the cursor. Keys: Up and Down (and `k`, `j`) move, Home and End, a digit
  * from 1 to 9 moves the focus to that row; in a checklist Space and Right step the focused row's
- * value forwards and Left backwards (not on a fixed row). A checklist's outcome maps every row's id
+ * value forwards and Left backwards (not on a fixed row); `r` reads the rows again when the spec has
+ * a `refresh`. A checklist's outcome maps every row's id
  * to its value's id; a pick's names the focused row. Raw mode is the caller's (`terminal.ts`).
  */
 export function askList(io: KeyIo, spec: ChecklistSpec): Promise<ChecklistOutcome>;
 export function askList(io: KeyIo, spec: PickSpec): Promise<PickOutcome>;
-export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | PickOutcome> {
+export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome | PickOutcome> {
   return new Promise((resolve, reject) => {
     const noColor = io.noColor === true;
-    const rows = spec.rows;
+    // A refresh replaces the spec's rows and notes, so both are read afresh on every use.
+    let spec: ListSpec = initial;
+    let rows = spec.rows;
     if (rows.length === 0) throw new Error("keyboard list: no rows");
     const start = spec.focus !== undefined ? rows.findIndex((r) => r.id === spec.focus) : 0;
+    const startValue = (row: ListRow): number => {
+      const values = rowValues(spec, row);
+      return Math.max(0, row.value !== undefined ? values.findIndex((v) => v.id === row.value) : 0);
+    };
     const state: State = {
       focus: Math.max(0, start),
-      values: rows.map((row) => {
-        const values = rowValues(spec, row);
-        return Math.max(0, row.value !== undefined ? values.findIndex((v) => v.id === row.value) : 0);
-      }),
+      values: rows.map(startValue),
     };
+    // The rows whose value the user has changed: a refresh keeps their values.
+    const touched = new Set<string>();
     let drawnColumns = io.columns();
     let drawnHeight = io.rows?.();
     const limit = () => Math.max(1, drawnColumns - 1);
@@ -404,6 +436,27 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
       if (row.fixed === true) return false;
       const count = rowValues(spec, row).length;
       state.values[state.focus] = (state.values[state.focus]! + by + count) % count;
+      touched.add(row.id);
+      return true;
+    };
+    /** `r`: the rows read again through `spec.refresh`, the focus and the changed values kept. */
+    const refresh = (): boolean => {
+      if (spec.refresh === undefined) return false;
+      const fresh = spec.refresh();
+      if (fresh.rows.length === 0) throw new Error("keyboard list: no rows");
+      const focusId = rows[state.focus]!.id;
+      const old = new Map(rows.map((row, i) => [row.id, rowValues(spec, row)[state.values[i]!]!.id] as const));
+      spec = { ...spec, rows: fresh.rows, ...(fresh.notes !== undefined ? { notes: fresh.notes } : {}) } as ListSpec;
+      rows = spec.rows;
+      const values = rows.map((row) => {
+        const kept = touched.has(row.id) ? old.get(row.id) : undefined;
+        const index = kept !== undefined ? rowValues(spec, row).findIndex((v) => v.id === kept) : -1;
+        return index >= 0 ? index : startValue(row);
+      });
+      state.values.splice(0, state.values.length, ...values);
+      state.focus = Math.max(0, rows.findIndex((r) => r.id === focusId));
+      // The notes may have changed their count of lines: the window is sized again.
+      window = { start: window.start, size: windowSize(spec, drawnHeight, limit()) };
       return true;
     };
     const handle = (key: Key): void => {
@@ -440,6 +493,9 @@ export function askList(io: KeyIo, spec: ListSpec): Promise<ChecklistOutcome | P
             break;
           case "left":
             changed = step(-1);
+            break;
+          case "r":
+            changed = refresh();
             break;
           case "enter":
             return accept();

@@ -3,7 +3,7 @@
 // drawn on a headless xterm through an injected KeyIo.
 import { describe, expect, test } from "bun:test";
 import { ESC_DELAY_MS } from "../../../src/setup/keys/decode.ts";
-import { askList, CHECKLIST_HINT, listFits, PICK_HINT, type ChecklistSpec, type ListValue } from "../../../src/setup/keys/list.ts";
+import { askList, CHECKLIST_HINT, CHECKLIST_REFRESH_HINT, listFits, PICK_HINT, type ChecklistSpec, type ListRow, type ListValue } from "../../../src/setup/keys/list.ts";
 import { KEY, screen, type Screen } from "./screen.ts";
 
 const HARNESSES: ChecklistSpec = {
@@ -389,6 +389,77 @@ describe("Keyboard checklist keys and marks", () => {
     await pending;
     expect(s.output()).not.toMatch(/\x1b\[[\d;]*m/);
     expect(s.output()).toContain("> [ ] 2 codex");
+  });
+
+  test("Not found rows dimmed: codex muted is drawn dim (name and detail) and Space still ticks it; claude, found, is not dim", async () => {
+    const s = screen();
+    const spec: ChecklistSpec = { ...HARNESSES, rows: HARNESSES.rows.map((r) => (r.id === "codex" ? { ...r, muted: true } : r)) };
+    const pending = askList(s.io, spec);
+    await s.flush();
+    const first = s.output();
+    expect(first).toContain("\x1b[2mcodex\x1b[22m");
+    expect(first).toContain("\x1b[2m     Codex        not found\x1b[22m");
+    // Only the muted row: claude (focused) and opencode (not muted) carry no dim sequence.
+    expect(first).not.toContain("\x1b[2mopencode");
+    expect(first).not.toContain("\x1b[2mclaude");
+    expect(first).not.toMatch(/\x1b\[2m[^\x1b]*(Claude Code|OpenCode)/);
+    // Focused, the muted name is in reverse video like any other.
+    await s.keys(KEY.down);
+    expect(s.output().slice(first.length)).toContain("\x1b[7mcodex\x1b[27m");
+    await s.keys(KEY.space);
+    expect(rows(s)[1]).toBe("> [x] 2 codex     Codex        not found");
+    await s.keys(KEY.enter);
+    expect(await pending).toEqual({ kind: "accept", values: { claude: "on", codex: "on", opencode: "off", auggie: "off" } });
+  });
+
+  test("Not found rows dimmed: none under NO_COLOR, the row's text unchanged", async () => {
+    const s = screen({ noColor: true });
+    const pending = askList(s.io, { ...HARNESSES, rows: HARNESSES.rows.map((r) => (r.id === "claude" ? r : { ...r, muted: true })) });
+    await s.keys(KEY.down, KEY.space, KEY.enter);
+    await pending;
+    expect(s.output()).not.toMatch(/\x1b\[[\d;]*m/);
+    expect(s.lines()).toContain("  [x] 2 codex     Codex        not found");
+  });
+
+  test("Refresh finds a new harness: r reads the rows again; the user's changed tick and the focus stay, an unchanged row takes its new value, detail and muting", async () => {
+    const s = screen();
+    let calls = 0;
+    const before: readonly ListRow[] = [
+      { id: "claude", name: "claude", detail: "found: ~/.local/bin/claude", value: "on" },
+      { id: "codex", name: "codex", detail: "not found", muted: true },
+      { id: "opencode", name: "opencode", detail: "not found", muted: true },
+    ];
+    const after: readonly ListRow[] = [
+      { id: "claude", name: "claude", detail: "found: ~/.local/bin/claude", value: "on" },
+      { id: "codex", name: "codex", detail: "found: /usr/local/bin/codex-acp", value: "on" },
+      { id: "opencode", name: "opencode", detail: "not found", muted: true },
+    ];
+    const pending = askList(s.io, { kind: "checklist", rows: before, refresh: () => (calls++, { rows: after, notes: ["refreshed"] }) });
+    await s.flush();
+    expect(s.lines().at(-1)).toBe(CHECKLIST_REFRESH_HINT);
+    // claude unticked by the user, the focus on it.
+    await s.keys(KEY.space);
+    const mark = s.output().length;
+    await s.keys("r");
+    expect(calls).toBe(1);
+    expect(s.lines()).toEqual(["> [ ] 1 claude    found: ~/.local/bin/claude", "  [x] 2 codex     found: /usr/local/bin/codex-acp", "  [ ] 3 opencode  not found", "refreshed", CHECKLIST_REFRESH_HINT]);
+    const redrawn = s.output().slice(mark);
+    expect(redrawn).not.toContain("\x1b[2mcodex");
+    expect(redrawn).toContain("\x1b[2mopencode\x1b[22m");
+    await s.keys(KEY.enter);
+    expect(await pending).toEqual({ kind: "accept", values: { claude: "off", codex: "on", opencode: "off" } });
+  });
+
+  test("without a refresh, r does nothing and the hint does not name it", async () => {
+    const s = screen();
+    const pending = askList(s.io, HARNESSES);
+    await s.flush();
+    const drawn = s.output();
+    await s.keys("r");
+    expect(s.output()).toBe(drawn);
+    expect(s.lines().at(-1)).toBe(CHECKLIST_HINT);
+    await s.keys(KEY.enter);
+    await pending;
   });
 
   test("control characters in a row are shown as ?", async () => {

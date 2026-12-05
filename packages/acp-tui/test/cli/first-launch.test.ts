@@ -10,6 +10,7 @@ import { loadAgentCatalogue } from "../../src/agent/catalogue.ts";
 import type { WhichFunction } from "../../src/agent/which.ts";
 import { main, type CliContext, type CliIo, type StartAppOptions } from "../../src/cli.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
+import { codexAcpInstallHint } from "../../src/agent/command.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
 import { KEY, screen } from "../setup/keys/screen.ts";
@@ -158,6 +159,15 @@ describe("First-launch harness prompt", () => {
     expect(r.asked).toBe(0);
     expect(r.err).toContain("the configuration file has a problem");
     expect(readFileSync(w.file, "utf8")).toBe(text);
+  });
+
+  test("Default not installed: claude found, codex ticked and chosen as the default anyway; the report warns with codex's install line", async () => {
+    const w = world(null, ["claude"]);
+    const r = await run([], w, ["2", "", "2"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
+    expect(r.out).toContain(`\nwarning: the default harness is not installed\n  codex is the default but is not installed; acp-tui will not start it until you install it: ${codexAcpInstallHint(process.platform)}\n`);
+    expect(r.launch?.agentName).toBe("codex");
   });
 
   test("Several entries, no default: only the default question, the answer written as default_agent_server, and it is launched", async () => {

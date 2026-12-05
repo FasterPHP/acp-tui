@@ -12,7 +12,8 @@
 // - `commitChoice` writes it (an existing file through `writeSetup`, which first makes the backup)
 //   and returns the report as blocks (setup-paseo-and-npm D4): each change with its line in the new
 //   file, the path, the backup with the command that undoes the change, the install line of each
-//   chosen harness that is not on the PATH, then the problems the configuration check reports.
+//   chosen harness that is not on the PATH, a warning when the default is one of them, then the
+//   problems the configuration check reports.
 //
 // Nothing here loads OpenTUI or Solid (test/setup/import-graph.test.ts).
 import { lstatSync, readFileSync } from "node:fs";
@@ -168,6 +169,20 @@ export function notInstalledLine(name: string, detections: readonly HarnessDetec
   return `${name} (${detection.label}) was not found on the PATH`;
 }
 
+/**
+ * The warning for a default that is not on the `PATH`: `codex is the default but is not installed;
+ * acp-tui will not start it until you install it: <install line>` (without the install line when
+ * acp-tui knows none). Null when it was found, when detection does not know it, or when the file
+ * already enables it (its entry may name a program outside the `PATH`).
+ */
+export function defaultNotInstalledLine(name: string | null, detections: readonly HarnessDetection[], entries: readonly string[] = []): string | null {
+  if (name === null || entries.includes(name)) return null;
+  const detection = detections.find((d) => d.name === name);
+  if (detection === undefined || detection.state === "installed") return null;
+  const head = `${name} is the default but is not installed; acp-tui will not start it until you install it`;
+  return detection.installHint !== undefined ? `${head}: ${detection.installHint}` : head;
+}
+
 /** The changes a new file holds, found in its text: each enabled entry's line and the default's. */
 function createdChanges(text: string, choice: HarnessChoice): SetupChange[] {
   const lines = text.split(/\r?\n/);
@@ -203,6 +218,7 @@ export const REPORT_HEADINGS = {
   wrote: "wrote your configuration",
   backup: "kept a backup of the previous file",
   install: "not installed yet",
+  defaultMissing: "warning: the default harness is not installed",
   problems: "the configuration check reports",
 } as const;
 
@@ -216,7 +232,7 @@ export function blockLines(blocks: readonly (readonly [heading: string, values: 
  * Writes a planned choice and returns the report (design D9, as blocks by setup-paseo-and-npm D4):
  * the changes, each with its line in the new file; the file written (or created); the backup with
  * the command that undoes the change, indented under it; for each enabled harness that is not on
- * the PATH its install line; and the check's problems.
+ * the PATH its install line; a warning when the default is not installed; and the check's problems.
  */
 export function commitChoice(file: SetupFile, planned: Extract<PlannedChoice, { kind: "create" | "edit" }>, detections: readonly HarnessDetection[], options: ApplyOptions = {}): Committed {
   const { platform, env } = optionsFor(options);
@@ -239,5 +255,15 @@ export function commitChoice(file: SetupFile, planned: Extract<PlannedChoice, { 
     const missing = change.kind === "enabled" ? notInstalledLine(change.name, detections) : null;
     return missing !== null ? [missing] : [];
   });
-  return { ok: true, lines: blockLines([[REPORT_HEADINGS.changes, changed], ...where, [REPORT_HEADINGS.install, install], [REPORT_HEADINGS.problems, checkLines(options)]]) };
+  const missingDefault = defaultNotInstalledLine(planned.choice.defaultName, detections, file.entries);
+  return {
+    ok: true,
+    lines: blockLines([
+      [REPORT_HEADINGS.changes, changed],
+      ...where,
+      [REPORT_HEADINGS.install, install],
+      [REPORT_HEADINGS.defaultMissing, missingDefault !== null ? [missingDefault] : []],
+      [REPORT_HEADINGS.problems, checkLines(options)],
+    ]),
+  };
 }

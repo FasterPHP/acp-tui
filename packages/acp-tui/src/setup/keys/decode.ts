@@ -13,7 +13,7 @@
 //
 // No OpenTUI here (test/setup/import-graph.test.ts).
 
-export type KeyName = "up" | "down" | "left" | "right" | "home" | "end" | "enter" | "escape" | "space" | "interrupt" | "eof" | "q" | "k" | "j";
+export type KeyName = "up" | "down" | "left" | "right" | "home" | "end" | "enter" | "escape" | "space" | "interrupt" | "eof" | "q" | "k" | "j" | "r";
 
 /** A decoded key: a named key, or a digit from 1 to 9. `interrupt` is Ctrl+C (byte 3), `eof`
  *  Ctrl+D (byte 4); Ctrl+Z (byte 26) is ignored, since raw input has no job control. */
@@ -78,6 +78,7 @@ function charKey(ch: string): Key | null {
     case "q":
     case "k":
     case "j":
+    case "r":
       return { kind: ch };
     default:
       return ch >= "1" && ch <= "9" ? { kind: "digit", digit: Number(ch) } : null;

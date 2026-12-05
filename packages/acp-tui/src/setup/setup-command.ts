@@ -182,7 +182,9 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
     return 1;
   }
   const platform = context.platform ?? process.platform;
-  const detections: HarnessDetection[] = detectHarnesses({ env: context.env, platform, ...(context.home != null ? { home: context.home } : {}), ...context.detect });
+  const detect = (): HarnessDetection[] => detectHarnesses({ env: context.env, platform, ...(context.home != null ? { home: context.home } : {}), ...context.detect });
+  // `r` in the keyboard checklist looks again; the report uses the latest detections.
+  let detections = detect();
   const path = shortPath(file.path, context);
   const terminal = isTerminal(io);
 
@@ -212,6 +214,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
         ...(heading !== undefined ? { heading } : {}),
         enabled: file.entries,
         preselectFound: false,
+        redetect: () => (detections = detect()),
         currentDefault: file.currentDefault,
         previousDefault: file.previousDefault,
         platform,

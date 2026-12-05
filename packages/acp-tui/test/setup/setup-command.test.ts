@@ -9,6 +9,7 @@ import type { WhichFunction } from "../../src/agent/which.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
 import { runSetupCommand, type SetupContext, type SetupIo } from "../../src/setup/setup-command.ts";
 import { undoCommand } from "../../src/setup/write.ts";
+import { codexAcpInstallHint } from "../../src/agent/command.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
 import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
 import { KEY, screen } from "./keys/screen.ts";
@@ -321,6 +322,31 @@ describe("Setup reports its changes", () => {
     expect(out.indexOf("auggie is not installed")).toBeGreaterThan(out.indexOf("enabled auggie"));
   });
 
+  test("Default not installed: codex chosen as the default but not on the PATH; the report warns with its install line after the not installed yet block", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude,codex", "--default", "codex"], io, h.context)).toBe(0);
+    const out = io.out();
+    const hint = codexAcpInstallHint(PLATFORM);
+    expect(out).toContain(`\nnot installed yet\n  codex is not installed: ${hint}\n\nwarning: the default harness is not installed\n  codex is the default but is not installed; acp-tui will not start it until you install it: ${hint}\n`);
+  });
+
+  test("Default not installed: the line questions label codex and Enter alone answers claude; no warning then", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(true, ["1 2", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
+    expect(io.out()).toContain("default_agent_server set to claude");
+    expect(io.out()).not.toContain("is the default but is not installed");
+  });
+
+  test("Default not installed: Claude Code chosen alone and not found; the warning has no install line", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
+    expect(io.out()).toContain("\nwarning: the default harness is not installed\n  claude is the default but is not installed; acp-tui will not start it until you install it\n");
+  });
+
   test("Blocks: claude and opencode enabled in an existing file with a backup; each block a heading and indented lines, one blank line between, the undo command indented under the backup", async () => {
     const h = setupHome(NO_ENTRIES, ["claude", "opencode"]);
     const io = streams(false);
@@ -373,6 +399,27 @@ describe("Setup's questions: keyboard list or lines", () => {
     expect(io.asked()).toBe(1);
     expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
     expect(io.closed()).toBe(true);
+  });
+
+  test("Refresh finds a new harness: codex-acp installed while the list is shown, r finds it, and the report uses the new detection (no install line, no warning)", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let installed = false;
+    const which: WhichFunction = (name) => (name === "claude" || (installed && name === "codex-acp") ? `/usr/local/bin/${name}` : null);
+    const context = { ...h.context, detect: { ...h.context.detect, which } };
+    const s = screen({ cols: 160, rows: 40 });
+    const { keys } = keyed(s);
+    const io = { ...streams(true, ["y"]), keys };
+    const pending = runSetupCommand([], io, context);
+    await waitFor(s, "r refresh");
+    expect(s.lines().join("\n")).toMatch(/\[ \] 2 +codex +OpenAI Codex +not found/);
+    installed = true;
+    await s.keys(KEY.down, "r");
+    await waitFor(s, "found: /usr/local/bin/codex-acp");
+    expect(s.lines().join("\n")).toMatch(/> \[ \] 2 +codex +OpenAI Codex +found: \/usr\/local\/bin\/codex-acp/);
+    await s.keys(KEY.space, KEY.enter);
+    expect(await pending).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["codex"]);
+    expect(io.out()).not.toContain("not installed");
   });
 
   test("Plain option: --plain asks line by line and never opens raw input", async () => {
