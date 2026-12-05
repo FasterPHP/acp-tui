@@ -1148,11 +1148,12 @@ In a terminal they are asked in a keyboard list: each harness on a row, the focu
 | `1` to `9` | move the focus to that row | move the focus to that row |
 | Space, Right | tick or untick the focused row | |
 | Left | change the focused row's value back | |
+| `r` | look for the harnesses on the `PATH` again (harness checklist only) | |
 | Enter | accept | choose the focused row |
 | Esc, `q`, Ctrl+D | cancel | cancel |
 | Ctrl+C | stop, with nothing written (exit status 130) | the same |
 
-A harness your file already enables is drawn muted, and Space leaves it as it is. A row too long for the terminal is cut with `…` (the path or install line goes first), so no row wraps. After a resize the list is drawn again in full below. In a terminal shorter than the list, the list shows a window of rows that follows the focus, with `↑ n more` and `↓ n more` counting the rows out of sight. When you accept, the list is drawn once more in full, without the marker, and the terminal is always put back as it was, also after Ctrl+C or an error.
+A harness your file already enables is drawn muted, and Space leaves it as it is. A harness that was not found on the `PATH` is drawn muted too (under `NO_COLOR` only its `not found` says so), but Space still ticks it: you may install acp-tui before the harness. After installing one in another terminal, `r` looks again (the same `PATH` lookup, nothing run) and redraws the rows, keeping the focus and every tick you changed. In the default question a harness that is not installed is labelled `(not installed)` and is never the suggested answer while an installed one was chosen; if it is chosen anyway, the report warns that acp-tui will not start it until it is installed, with its install line. A row too long for the terminal is cut with `…` (the path or install line goes first), so no row wraps. After a resize the list is drawn again in full below. In a terminal shorter than the list, the list shows a window of rows that follows the focus, with `↑ n more` and `↓ n more` counting the rows out of sight. When you accept, the list is drawn once more in full, without the marker, and the terminal is always put back as it was, also after Ctrl+C or an error.
 
 The line prompt asks the same questions as numbered lines: type numbers or names (separated by spaces or commas) to tick or untick, Enter to accept, `q` to cancel; for the default, a number or a name. In `acp-tui setup`, where only the file's own entries start ticked, a number you type adds that harness. It is used:
 
