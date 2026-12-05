@@ -105,6 +105,21 @@ const bare = (text: string) => text.replace(/\s+/g, "");
 
 const CARD_TEXT = "It carries on here, and also shows in Paseo Desktop and on your phone.";
 
+/** A light terminal's colours, so the theme takes its light-background look. */
+const LIGHT = { foreground: "#000000", background: "#ffffff" };
+/** The warning token's colours (`BRIGHT_RED` on a light background, `YELLOW` on a dark one) and red,
+ *  as palette colours: `mode:index`, xterm's palette mode being 0x2000000. */
+const WARNING_COLOURS = [`${0x2000000}:9`, `${0x2000000}:1`, `${0x2000000}:3`];
+
+/** The foreground of the first cell of `text` on the screen, as `mode:colour`, or null. */
+function noticeColour(s: PtySession, text: string): string | null {
+  const rows = s.screenText();
+  const y = rows.findIndex((row) => row.includes(text));
+  if (y < 0) return null;
+  const c = s.cell(s.term.buffer.active.baseY + y, rows[y]!.indexOf(text));
+  return c ? `${c.getFgColorMode()}:${c.getFgColor()}` : null;
+}
+
 describe.skipIf(process.platform === "win32")("Move this session to Paseo", () => {
   test("Moved: the confirmation card, the direct process ended, _paseo/import with the provider, the ID and the directory, the imported history loaded through the bridge, and the move recorded", async () => {
     const w = listWorld();
@@ -149,6 +164,33 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect(await s.wait(10000)).toBe(0);
     // The resume line names the Paseo session.
     expect(screen(s)).toContain("paseo-imported-1");
+  }, 90000);
+
+  test("Moved notice is not an error: on a light background the confirmation is not drawn in the warning colour (bright red there) a refusal keeps", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 120, rows: 32, colours: LIGHT }));
+    await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
+    await s.waitFor(READY, 10000);
+    s.sendKeys({ text: "/move-to-paseo" }, "Enter");
+    await s.waitFor((p) => flat(p).includes("and on your phone"), 10000);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await Bun.sleep(300);
+    s.sendKeys("Enter");
+    const moved = "moved to Paseo: this session also shows";
+    await s.waitFor((p) => screen(p).includes(moved), 20000);
+    const fg = noticeColour(s, moved);
+    expect(fg).not.toBeNull();
+    expect(WARNING_COLOURS).not.toContain(fg!);
+    // A refusal stays in the warning colour: the session is in Paseo now, so a second move is refused.
+    s.sendKeys({ text: "/move-to-paseo" }, "Enter");
+    await s.waitFor((p) => screen(p).includes("this session is already in Paseo"), 10000);
+    expect(WARNING_COLOURS).toContain(noticeColour(s, "this session is already in Paseo")!);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
   }, 90000);
 
   test("Entry without a provider: the notice explains paseo_provider, and the harness is still running", async () => {

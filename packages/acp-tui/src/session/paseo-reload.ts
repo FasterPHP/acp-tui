@@ -14,8 +14,8 @@ const UNREADABLE_FALLBACK = "Paseo could not read this session's history";
 export interface PaseoReloadOptions {
   readonly store: Pick<SessionStore, "onChange">;
   readonly switcher: Pick<SessionSwitcher, "current" | "reload" | "reloadBlocked">;
-  /** Shows a notice in the prompt box's border. */
-  notify(text: string): void;
+  /** Shows a notice in the prompt box's border, in `token` (default the warning colour). */
+  notify(text: string, token?: "muted" | "warning"): void;
   readonly logger?: DebugLogger;
 }
 
@@ -41,7 +41,7 @@ export function watchTimelineReset(options: PaseoReloadOptions): () => void {
     void switcher
       .reload()
       .then((failure) => {
-        if (failure === null) notify(TIMELINE_RESET_NOTICE);
+        if (failure === null) notify(TIMELINE_RESET_NOTICE, "muted");
       })
       .catch(() => {})
       .finally(() => {

@@ -57,6 +57,13 @@ export interface EntryRun extends HarnessRun {
 }
 
 /** The notice of a Paseo harness run directly (the fallback). */
+/** The colour of a transport notice: what only informs (the move hint, a moved session opened in
+ *  Paseo) is `muted`, as the other notices of an outcome are; running directly in place of Paseo
+ *  stays a warning. */
+export function transportNoticeToken(text: string): "muted" | "warning" {
+  return text === MOVE_TO_PASEO_NOTICE || /^session .* was moved to Paseo: this is its Paseo session /.test(text) ? "muted" : "warning";
+}
+
 export function directFallbackNotice(name: string): string {
   return `running ${oneLine(name)} directly: this session is not in Paseo`;
 }

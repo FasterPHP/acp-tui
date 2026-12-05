@@ -7,8 +7,8 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildAgentCatalogue } from "../../src/agent/catalogue.ts";
-import { launchArgv, resolveLaunch } from "../../src/agent/resolve.ts";
-import { directFallback, entryRun, listMetaFor, MOVE_TO_PASEO_NOTICE, PaseoBridgeMissingError, PaseoProviderGoneError } from "../../src/agent/transport.ts";
+import { launchArgv, movedSessionNotice, resolveLaunch } from "../../src/agent/resolve.ts";
+import { directFallback, directFallbackNotice, entryRun, listMetaFor, MOVE_TO_PASEO_NOTICE, transportNoticeToken, PaseoBridgeMissingError, PaseoProviderGoneError } from "../../src/agent/transport.ts";
 import { openSessionIndex } from "../../src/session/session-index.ts";
 
 const present = () => true;
@@ -273,5 +273,13 @@ describe("resolveLaunch with paseo_provider", () => {
     const moved = resolveLaunch(options(null, { kind: "resume", id: "moved" }), context);
     expect(launchArgv(moved)).toEqual(["paseo-acp-bridge", "--provider", "fake2"]);
     expect(moved.transport).toBe("paseo");
+  });
+});
+
+describe("Transport notice colours", () => {
+  test("the move hint and a moved session's notice are muted; running directly in place of Paseo is a warning", () => {
+    expect(transportNoticeToken(MOVE_TO_PASEO_NOTICE)).toBe("muted");
+    expect(transportNoticeToken(movedSessionNotice("s-42", "paseo-imported-1"))).toBe("muted");
+    expect(transportNoticeToken(directFallbackNotice("claude"))).toBe("warning");
   });
 });
