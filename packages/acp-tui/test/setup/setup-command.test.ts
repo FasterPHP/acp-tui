@@ -401,6 +401,27 @@ describe("Setup's questions: keyboard list or lines", () => {
     expect(io.closed()).toBe(true);
   });
 
+  test("Refresh finds a new harness: codex-acp installed while the list is shown, r finds it, and the report uses the new detection (no install line, no warning)", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let installed = false;
+    const which: WhichFunction = (name) => (name === "claude" || (installed && name === "codex-acp") ? `/usr/local/bin/${name}` : null);
+    const context = { ...h.context, detect: { ...h.context.detect, which } };
+    const s = screen({ cols: 160, rows: 40 });
+    const { keys } = keyed(s);
+    const io = { ...streams(true, ["y"]), keys };
+    const pending = runSetupCommand([], io, context);
+    await waitFor(s, "r refresh");
+    expect(s.lines().join("\n")).toMatch(/\[ \] 2 +codex +OpenAI Codex +not found/);
+    installed = true;
+    await s.keys(KEY.down, "r");
+    await waitFor(s, "found: /usr/local/bin/codex-acp");
+    expect(s.lines().join("\n")).toMatch(/> \[ \] 2 +codex +OpenAI Codex +found: \/usr\/local\/bin\/codex-acp/);
+    await s.keys(KEY.space, KEY.enter);
+    expect(await pending).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["codex"]);
+    expect(io.out()).not.toContain("not installed");
+  });
+
   test("Plain option: --plain asks line by line and never opens raw input", async () => {
     const h = setupHome(NO_ENTRIES, ["claude"]);
     let opened = 0;
