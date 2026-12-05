@@ -201,9 +201,12 @@ export interface CommentedKey {
   readonly length: number;
   /** The commented line ends with a comma. */
   readonly comma: boolean;
+  /** The indentation kept when the line is uncommented: the white space after `//` when the `//`
+   *  is at the start of the line (as an editor's comment toggle leaves it), else none. */
+  readonly indent: string;
 }
 
-const COMMENTED_KEY = /^\/\/\s*("(?:paseo_provider|fallback|paseo_start)")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*(,?)\s*$/;
+const COMMENTED_KEY = /^\/\/([ \t]*)("(?:paseo_provider|fallback|paseo_start)")\s*:\s*("(?:[^"\\\r\n]|\\.)*")\s*(,?)\s*$/;
 
 /** The `agent_servers` object node of a text without its byte order mark. */
 function serversNode(body: string): Node | undefined {
@@ -250,13 +253,13 @@ export function commentedKeys(text: string): Map<string, Map<PaseoKey, Commented
         let key: PaseoKey;
         let value: unknown;
         try {
-          key = JSON.parse(match[1]!) as PaseoKey;
-          value = JSON.parse(match[2]!);
+          key = JSON.parse(match[2]!) as PaseoKey;
+          value = JSON.parse(match[3]!);
         } catch {
           continue;
         }
         if (typeof value !== "string" || value === "" || active.has(key) || found.has(key)) continue;
-        found.set(key, { key, value, offset, length, comma: match[3] === "," });
+        found.set(key, { key, value, offset, length, comma: match[4] === ",", indent: offset === starts[line] ? match[1]! : "" });
       }
     }
     if (found.size > 0) out.set(name, found);
@@ -304,7 +307,7 @@ function uncommentKeys(body: string, uncomment: ReadonlyMap<string, readonly { r
       if ((previous === undefined || previous.offset < before.offset) && before.kind !== OPEN_BRACE && before.kind !== COMMA) commas.add(before.end);
       const after = tokens.find((t) => t.offset > line.offset);
       const followed = i < chosen.length - 1 || (after !== undefined && after.kind !== CLOSE_BRACE && after.kind !== COMMA);
-      edits.push({ offset: line.offset, length: line.length, text: `${pair(line.key, value)}${line.comma || followed ? "," : ""}` });
+      edits.push({ offset: line.offset, length: line.length, text: `${line.indent}${pair(line.key, value)}${line.comma || followed ? "," : ""}` });
     });
     for (const offset of commas) edits.push({ offset, length: 0, text: "," });
   }

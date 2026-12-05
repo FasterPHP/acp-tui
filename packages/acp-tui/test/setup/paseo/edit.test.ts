@@ -301,6 +301,12 @@ describe("commented lines", () => {
     expect(ok(plan(last, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }])).text.split("\n").slice(4, 7)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct"`]);
   });
 
+  test("a comment toggled at the start of the line keeps the indentation after its //", () => {
+    const text = AUGGIE.replace(`      // "paseo_provider": "auggie-acp",`, `//      "paseo_provider": "auggie-acp",`).replace(`      // "fallback": "direct"`, `//      "fallback": "direct"`);
+    const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
+    expect(result.text).toBe(AUGGIE.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback"`, `"fallback"`));
+  });
+
   test("a CRLF file keeps its line endings when a line is uncommented, and of two commented provider lines the first is used", () => {
     const text = AUGGIE.replace(`// "fallback": "direct"`, `// "paseo_provider": "auggie-other"`).replaceAll("\n", "\r\n");
     const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
