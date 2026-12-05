@@ -237,7 +237,9 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
       out([`Nothing to change; ${path} was not written.`]);
       return 0;
     }
-    if (planned.kind === "edit" && terminal && !parsed.yes) {
+    // The preview lists the changes, so the report leaves them out (`previewed`).
+    const previewed = planned.kind === "edit" && terminal && !parsed.yes;
+    if (previewed) {
       out(["", `Setup will change ${path}:`, ...changeLines(planned.plan.changes).map((l) => `  ${l}`)]);
       if (!(await confirm(prompter.lines(), path))) {
         out(["Nothing was written."]);
@@ -249,7 +251,7 @@ export async function runSetupCommand(args: readonly string[], io: SetupIo, cont
       out(["No harness was chosen; nothing was written."]);
       return 1;
     }
-    const committed = commitChoice(file, planned, detections, context);
+    const committed = commitChoice(file, planned, detections, { ...context, previewed });
     if (!committed.ok) {
       fail(committed.lines);
       return 1;

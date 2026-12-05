@@ -121,7 +121,8 @@ describe("Setup subcommand", () => {
     expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
     expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
     // One blank line (the typed answer's own newline apart: scripted input echoes none) between the last question and the report.
-    expect(io.out()).toContain("? [Y/n] \nchanged\n");
+    // The preview listed the changes, so the report starts with the file written.
+    expect(io.out()).toContain("? [Y/n] \nwrote your configuration\n");
     expect(io.asked()).toBe(4);
     expect(io.closed()).toBe(true);
     expect(io.err()).toBe("");
@@ -286,6 +287,25 @@ describe("Setup never waits without a terminal", () => {
 });
 
 describe("Setup reports its changes", () => {
+  test("Report does not repeat the preview: after the confirmation each change is listed once, in the preview; named with --yes (no preview), the report lists them", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude", "codex-acp"]);
+    const io = streams(true, ["claude codex", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    const out = io.out();
+    const preview = out.slice(out.indexOf(`Setup will change ${SHORT}:`), out.indexOf("[Y/n]"));
+    expect(preview).toMatch(/\n {2}enabled claude: added under agent_servers \(line \d+\)\n/);
+    expect(out.match(/enabled claude: added under agent_servers/g)).toHaveLength(1);
+    expect(out.match(/default_agent_server set to claude/g)).toHaveLength(1);
+    expect(out).not.toMatch(/^changed$/m);
+    expect(out).toContain(`? [Y/n] \nwrote your configuration\n  ${SHORT}\n\nkept a backup of the previous file\n`);
+
+    const yes = setupHome(NO_ENTRIES, ["claude"]);
+    const named = streams(true);
+    expect(await runSetupCommand(["--harness", "claude", "--yes"], named, yes.context)).toBe(0);
+    expect(named.out()).not.toContain("Setup will change");
+    expect(named.out()).toMatch(/^changed\n {2}enabled claude: added under agent_servers \(line \d+\)\n/);
+  });
+
   test("Report: claude's example uncommented and the default set, each with its line, the path, the backup with its undo line, and no problem", async () => {
     const h = setupHome(commentedDefault(PLATFORM), ["claude"]);
     const io = streams(false);

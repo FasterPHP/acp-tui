@@ -203,11 +203,12 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
     expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n`);
-    expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nchanged\n");
+    // The preview listed the changes; the report says only what it did not.
+    expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nwrote your configuration\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
     expect(readFileSync(join(w.dir, "config.jsonc.20261203-153012.bak"), "utf8")).toBe(TWO_STARTED);
     expect(out).toContain(
-      `changed\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n\nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
+      `[Y/n] \nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
     );
     expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", fallback: "direct", paseo_start: "always" });
     expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always" },`);
@@ -225,7 +226,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(out).not.toContain("Nothing needs changing");
     expect(out).not.toContain("no paseo_start yet");
     expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
-    expect(out).toContain(`changed\n  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
+    expect(out.match(/codex: Paseo: start in Paseo \(set "paseo_start": "always"; line 4\)/g)).toHaveLength(1);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always" });
     expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"] });
     expect(backups(w).length).toBe(1);
@@ -241,6 +242,24 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(await runSetupCommand(["paseo", "--harness", "claude=on_move", "--yes"], io, context(w))).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always" });
     expect(io.out()).toContain(`  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
+  });
+
+  test("Report does not repeat the preview: after the confirmation the change is listed once, in the preview; with --yes (no preview) the report lists it", async () => {
+    const line = `claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)`;
+    const asked = world(TWO_STARTED);
+    const io = streams(true, ["1p", "", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(asked))).toBe(0);
+    const out = io.out();
+    expect(out.split(line).length - 1).toBe(1);
+    expect(out.indexOf(line)).toBeLessThan(out.indexOf("[Y/n]"));
+    expect(out).not.toMatch(/^changed$/m);
+    expect(out.slice(out.indexOf("[Y/n] "))).toMatch(/^\[Y\/n\] \nwrote your configuration\n {2}~\/config\/acp-tui\/config\.jsonc\n\nkept a backup of the previous file\n {2}\S+\.bak\n {4}to undo: /);
+
+    const named = world(TWO_STARTED);
+    const yes = streams(true);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=always", "--yes"], yes, context(named))).toBe(0);
+    expect(yes.out()).not.toContain("Setup will change");
+    expect(yes.out()).toContain(`changed\n  ${line}\n\nwrote your configuration\n`);
   });
 
   test("n at the confirmation writes nothing", async () => {

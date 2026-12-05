@@ -16,7 +16,8 @@
 //    with more than one entry, the default (the current one focused; choosing it changes nothing).
 //    `--harness <name>=<value>` and `--default` instead.
 // 5. Plan (edit.ts), preview, confirm (on a terminal,
-//    not with `--yes`), back up, write safely, report in blocks.
+//    not with `--yes`), back up, write safely, report in blocks (the changes listed only when no
+//    preview showed them).
 //
 // Exit status: 0 written, nothing to change or (a check) everything present; 1 refused, cancelled,
 // something missing; 2 a bad argument. Nothing here loads OpenTUI or Solid.
@@ -308,7 +309,10 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       return 0;
     }
     const lines = planned.changes.map(changeLine);
-    if (terminal && !parsed.yes) {
+    // The preview lists the changes; the report then says only what it did not (the file written,
+    // the backup and the undo line). Without a preview the report lists them.
+    const previewed = terminal && !parsed.yes;
+    if (previewed) {
       out(["", `Setup will change ${path}:`, ...lines.map((l) => `  ${l}`)]);
       if (!(await confirm(prompter.lines(), path))) {
         out(["Nothing was written."]);
@@ -323,7 +327,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     out([
       "",
       ...blockLines([
-        [REPORT_HEADINGS.changes, lines],
+        [REPORT_HEADINGS.changes, previewed ? [] : lines],
         [REPORT_HEADINGS.wrote, [path]],
         [REPORT_HEADINGS.backup, [shortPath(written.backup, context), `  to undo: ${undoCommand(written.backup, written.target, platform)}`]],
         [REPORT_HEADINGS.problems, checkLines(context)],

@@ -230,11 +230,17 @@ export function blockLines(blocks: readonly (readonly [heading: string, values: 
 
 /**
  * Writes a planned choice and returns the report (design D9, as blocks by setup-paseo-and-npm D4):
- * the changes, each with its line in the new file; the file written (or created); the backup with
+ * the changes, each with its line in the new file (left out when `previewed`: the preview just
+ * showed them); the file written (or created); the backup with
  * the command that undoes the change, indented under it; for each enabled harness that is not on
  * the PATH its install line; a warning when the default is not installed; and the check's problems.
  */
-export function commitChoice(file: SetupFile, planned: Extract<PlannedChoice, { kind: "create" | "edit" }>, detections: readonly HarnessDetection[], options: ApplyOptions = {}): Committed {
+export function commitChoice(
+  file: SetupFile,
+  planned: Extract<PlannedChoice, { kind: "create" | "edit" }>,
+  detections: readonly HarnessDetection[],
+  options: ApplyOptions & { readonly previewed?: boolean } = {},
+): Committed {
   const { platform, env } = optionsFor(options);
   let changes: readonly SetupChange[];
   const where: [string, string[]][] = [];
@@ -259,7 +265,7 @@ export function commitChoice(file: SetupFile, planned: Extract<PlannedChoice, { 
   return {
     ok: true,
     lines: blockLines([
-      [REPORT_HEADINGS.changes, changed],
+      [REPORT_HEADINGS.changes, options.previewed === true ? [] : changed],
       ...where,
       [REPORT_HEADINGS.install, install],
       [REPORT_HEADINGS.defaultMissing, missingDefault !== null ? [missingDefault] : []],
