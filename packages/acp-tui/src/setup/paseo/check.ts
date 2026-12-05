@@ -248,16 +248,20 @@ export const PASEO_DOWNLOAD_URL = "https://paseo.sh/download";
 export const PASEO_CLI_INSTALL = "npm install -g @getpaseo/cli";
 /** How to install the bridge, with Bun and with npm. */
 export const BRIDGE_INSTALL_LINES = ["bun add -g paseo-acp-bridge", "npm install -g paseo-acp-bridge"] as const;
-/** The block's heading. */
-export const CHECK_HEADING = "Paseo";
+/** The components block's heading. */
+export const CHECK_HEADING = "Paseo components detected:";
+/** The providers block's heading. */
+export const PROVIDERS_HEADING = "Available providers:";
 
 export interface BlockOptions {
   /** Shortens a path for display (the home as `~`). */
   readonly short?: (path: string) => string;
 }
 
-/** The check block: the heading, then one row each for Paseo, the bridge, the daemon and, when the
- *  daemon listed them, its providers, with indented lines for what to install or start. */
+/** The check block: the components heading, then one row each for Paseo, the bridge and the daemon,
+ *  with indented lines for what to install or start; then, when the daemon listed its providers, a
+ *  blank line and the providers block: one row per provider it offers (those it lists as unavailable
+ *  are left out), or `none`. */
 export function checkBlock(check: PaseoCheck, options: BlockOptions = {}): string[] {
   const short = options.short ?? ((path: string) => path);
   const rows: string[] = [];
@@ -296,10 +300,12 @@ export function checkBlock(check: PaseoCheck, options: BlockOptions = {}): strin
       row("daemon", `not checked: the bridge failed (${daemon.reason})`);
       break;
   }
+  const block = [CHECK_HEADING, ...rows.map((r) => `  ${r}`)];
   if ((daemon.state === "connected" || daemon.state === "unreachable") && daemon.providers !== null) {
-    row("providers", daemon.providers.length === 0 ? "none" : daemon.providers.map((p) => (providerAvailable(p) ? p.id : `${p.id} (unavailable)`)).join(", "));
+    const available = daemon.providers.filter(providerAvailable).map((p) => p.id);
+    block.push("", PROVIDERS_HEADING, ...(available.length > 0 ? available : ["none"]).map((id) => `  ${id}`));
   }
-  return [CHECK_HEADING, ...rows.map((r) => `  ${r}`)];
+  return block;
 }
 
 /** What follows the block when the bridge is missing (design D5 step 3): that it must be installed

@@ -11,6 +11,12 @@
 // pinned Paseo version, 0.18.1): Auggie, Cursor, Goose and Qwen have none. A provider the daemon
 // lists as unavailable is marked so.
 //
+// What the question offers (`offer`): a harness whose provider is available (or any provider, when
+// the daemon gave no list) is a row to choose; one that has no provider, or whose built-in or named
+// provider the daemon lists as unavailable, is listed as unavailable only. An entry that already
+// names its own `paseo_provider` stays a row to choose even when the daemon lists that provider as
+// unavailable or not at all, so it can be set back to `direct only`.
+//
 // Nothing here loads OpenTUI or Solid.
 import { providerAvailable, type DaemonProvider } from "./check.ts";
 
@@ -42,6 +48,10 @@ export interface HarnessProvider {
   readonly label: string | null;
   /** The daemon lists it as unavailable. */
   readonly unavailable: boolean;
+  /** What `setup paseo` offers: `available` a row to choose; `unavailable-in-paseo` a row to choose
+   *  for an entry with its own `paseo_provider` that the daemon lists as unavailable or not at all;
+   *  `none` a row listed only (no provider, or one the daemon lists as unavailable). */
+  readonly offer: "available" | "unavailable-in-paseo" | "none";
 }
 
 /**
@@ -62,6 +72,11 @@ export function harnessProviders(entries: readonly ProviderEntry[], listed: read
     } else if (mapped !== null) [provider, source] = [mapped, "map"];
     else [provider, source] = [null, null];
     const known = provider === null ? undefined : listed?.find((p) => p.id === provider);
-    return { name: entry.name, provider, source, label: known?.label ?? null, unavailable: known !== undefined && !providerAvailable(known) };
+    const unavailable = known !== undefined && !providerAvailable(known);
+    let offer: HarnessProvider["offer"];
+    if (provider === null) offer = "none";
+    else if (source === "entry") offer = listed !== null && (known === undefined || unavailable) ? "unavailable-in-paseo" : "available";
+    else offer = unavailable ? "none" : "available";
+    return { name: entry.name, provider, source, label: known?.label ?? null, unavailable, offer };
   });
 }

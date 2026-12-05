@@ -14,7 +14,7 @@ describe("harnessProviders", () => {
   });
 
   test("Antigravity's provider name: with the daemon not answering, the agy row offers antigravity", () => {
-    expect(harnessProviders(names("agy"), null)).toEqual([{ name: "agy", provider: "antigravity", source: "map", label: null, unavailable: false }]);
+    expect(harnessProviders(names("agy"), null)).toEqual([{ name: "agy", provider: "antigravity", source: "map", label: null, unavailable: false, offer: "available" }]);
   });
 
   test("No provider for Auggie: the daemon lists only claude, so only claude has one", () => {
@@ -39,5 +39,13 @@ describe("harnessProviders", () => {
       { id: "pi", label: "Pi", status: "loading" },
     ]);
     expect(offered.map((p) => p.unavailable)).toEqual([true, true, false]);
+    expect(offered.map((p) => p.offer)).toEqual(["none", "none", "available"]);
+  });
+
+  test("Paseo entry with an unavailable provider stays selectable: its own paseo_provider unavailable or not listed is offered as unavailable in Paseo; without a list it is available", () => {
+    const listed = [{ id: "claude", label: "Claude", status: "unavailable" }, ...ready("codex")];
+    const offered = harnessProviders([{ name: "claude", paseoProvider: "claude" }, { name: "x", paseoProvider: "gone" }, { name: "codex", paseoProvider: "codex" }, { name: "auggie" }], listed);
+    expect(offered.map((p) => [p.name, p.offer])).toEqual([["claude", "unavailable-in-paseo"], ["x", "unavailable-in-paseo"], ["codex", "available"], ["auggie", "none"]]);
+    expect(harnessProviders([{ name: "x", paseoProvider: "gone" }], null)[0]!.offer).toBe("available");
   });
 });

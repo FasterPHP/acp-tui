@@ -3,12 +3,16 @@
 //
 // 1. Read the file as `acp-tui setup` does (same refusals); with no entry, say to run `acp-tui
 //    setup` first and exit 1.
-// 2. Check Paseo, the bridge and the daemon (check.ts) and print the block; without the bridge, say
-//    it must be installed first, how, and to run setup paseo again; exit 1, nothing asked.
-// 3. `--check`, or no terminal and no `--harness`: exit 0 when everything is present, else 1.
-// 4. One checklist row per entry with a Paseo provider (providers.ts), three values each; entries
-//    without one named below the list. Then, with more than one entry, the default (the current one
-//    focused; choosing it changes nothing). `--harness <name>=<value>` and `--default` instead.
+// 2. Check Paseo, the bridge and the daemon (check.ts) and print the components block and the
+//    providers the daemon offers (on a terminal with the keyboard list, the `Checking ...` line is
+//    erased once they are drawn); without the bridge, say it must be installed first, how, and to
+//    run setup paseo again; exit 1, nothing asked.
+// 3. `--check`, or no terminal and no `--harness`: list the harnesses as the question would, then
+//    exit 0 when everything is present, else 1.
+// 4. One checklist row per entry with a Paseo provider available (providers.ts), three values each,
+//    then the entries with none listed dim with `x` for their number, never focused or changed. Then,
+//    with more than one entry, the default (the current one focused; choosing it changes nothing).
+//    `--harness <name>=<value>` and `--default` instead.
 // 5. Plan (edit.ts), preview with the sessions left behind by `direct only`, confirm (on a terminal,
 //    not with `--yes`), back up, write safely, report in blocks.
 //
@@ -19,7 +23,8 @@ import { DEFAULT_PASEO_BRIDGE } from "../../agent/catalogue.ts";
 import { openSessionIndex } from "../../session/session-index.ts";
 import { blockLines, checkLines, readSetupFile, REPORT_HEADINGS, shortPath } from "../apply.ts";
 import { describeChange } from "../edit.ts";
-import type { ListValue } from "../keys/list.ts";
+import type { ListRow, ListValue } from "../keys/list.ts";
+import { choiceRowLines, linesAsked } from "../prompt.ts";
 import { confirm, isTerminal, setupPrompter, type SetupContext, type SetupIo } from "../setup-command.ts";
 import { undoCommand, writeSetup } from "../write.ts";
 import { bridgeMissingLines, checkBlock, checkPaseo, everythingPresent, type PaseoCheck } from "./check.ts";
@@ -122,10 +127,17 @@ function rawEntries(text: string | null): Record<string, unknown> {
   return servers !== null && typeof servers === "object" ? (servers as Record<string, unknown>) : {};
 }
 
+/** The detail of a harness with no Paseo provider available. */
+export const NO_PROVIDER_DETAIL = "(no provider available)";
+/** The question above the rows. */
+export const PASEO_QUESTION = "How should each harness enabled for acp-tui run?";
+/** The heading of the harnesses as `--check` lists them. */
+export const PASEO_LISTING_HEADING = "Harnesses enabled for acp-tui:";
+
 /** The row's detail: the provider (with the daemon's label), and what to know about it. */
 function rowDetail(provider: HarnessProvider, entry: unknown): string {
-  const parts = [`provider ${provider.provider}${provider.label !== null && provider.label !== provider.provider ? ` (${provider.label})` : ""}`];
-  if (provider.unavailable) parts.push("unavailable in Paseo");
+  const parts = [`Provider: ${provider.provider}${provider.label !== null && provider.label !== provider.provider ? ` (${provider.label})` : ""}`];
+  if (provider.offer === "unavailable-in-paseo") parts.push("unavailable in Paseo");
   const object = (entry ?? {}) as Record<string, unknown>;
   if (entryValue(entry) === "paseo" && object["fallback"] !== "direct") parts.push("no fallback");
   return parts.join(", ");
@@ -190,23 +202,24 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   }
 
   const terminal = isTerminal(io);
-  if (terminal) out(["Checking Paseo, the bridge and the daemon..."]);
+  // With the keyboard list the line is written without its newline and erased (CR, then erase the
+  // line) once the result is drawn, so it never moves the cursor up; line by line it stays.
+  const transient = terminal && !linesAsked({ plain: parsed.plain, env });
+  const CHECKING = "Checking Paseo, the bridge and the daemon...";
+  if (transient) io.stdout.write(CHECKING);
+  else if (terminal) out([CHECKING]);
   const check: PaseoCheck = await checkPaseo({ ...context.paseo, bridge: file.catalogue.paseo ?? DEFAULT_PASEO_BRIDGE, env, platform });
+  if (transient) io.stdout.write("\r\x1b[2K");
   out(checkBlock(check, { short: (p) => shortPath(p, context) }));
   if (check.bridge === null) {
     out(["", ...bridgeMissingLines(check)]);
     return 1;
   }
   const present = everythingPresent(check);
-  if (parsed.check) return present ? 0 : 1;
-  // `--harness` or `--default` answer the questions instead of asking them.
-  const named = parsed.harness.size > 0 || parsed.defaultName !== null;
-  if (!terminal && !named) {
-    out(["", "acp-tui setup paseo asks how each harness runs only on a terminal; in a script name them, for example:", `  acp-tui setup paseo --harness ${file.entries[0]}=paseo`, "Nothing was written."]);
-    return present ? 0 : 1;
-  }
 
-  // The rows: every entry with a provider, starting at its value now.
+  // The providers of every entry. `offered` (any provider) is what `--harness` may set, as before;
+  // the question's rows are those with a provider available (`choosable`), then the rest (`listedOnly`)
+  // shown with `x` and left as they are.
   const entries = rawEntries(file.text);
   const listed = check.daemon.state === "connected" || check.daemon.state === "unreachable" ? check.daemon.providers : null;
   const providers = harnessProviders(
@@ -214,8 +227,30 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     listed,
   );
   const offered = providers.filter((p) => p.provider !== null);
-  const none = providers.filter((p) => p.provider === null).map((p) => p.name);
   const start = new Map(offered.map((p) => [p.name, entryValue(entries[p.name])]));
+  const choosable = providers.filter((p) => p.offer !== "none");
+  const listedOnly = providers.filter((p) => p.offer === "none");
+  const valueList: ListValue[] = PASEO_VALUES.map((v) => ({ id: v.id, mark: v.label, letter: v.letter, label: v.label }));
+  const rowsSpec: ListRow[] = [
+    ...choosable.map((p) => ({ id: p.name, name: p.name, detail: rowDetail(p, entries[p.name]), value: start.get(p.name)! })),
+    ...listedOnly.map((p) => ({ id: p.name, name: p.name, detail: NO_PROVIDER_DETAIL, disabled: true, muted: true })),
+  ];
+  const listing = (): string[] => [
+    "",
+    PASEO_LISTING_HEADING,
+    ...choiceRowLines({ rows: rowsSpec, values: valueList }, Object.fromEntries(choosable.map((p) => [p.name, start.get(p.name)!]))),
+  ];
+
+  if (parsed.check) {
+    out(listing());
+    return present ? 0 : 1;
+  }
+  // `--harness` or `--default` answer the questions instead of asking them.
+  const named = parsed.harness.size > 0 || parsed.defaultName !== null;
+  if (!terminal && !named) {
+    out([...listing(), "", "acp-tui setup paseo asks how each harness runs only on a terminal; in a script name them, for example:", `  acp-tui setup paseo --harness ${file.entries[0]}=paseo`, "Nothing was written."]);
+    return present ? 0 : 1;
+  }
 
   let values: Map<string, PaseoValue>;
   let defaultName: string | null = null;
@@ -232,22 +267,18 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       for (const [name, value] of parsed.harness) values.set(name, value);
       if (parsed.defaultName !== null && parsed.defaultName !== suggested) defaultName = parsed.defaultName;
     } else {
-      if (offered.length === 0) {
-        out(["", `None of your harnesses has a Paseo provider (${none.join(", ")}); give an entry paseo_provider by hand. Nothing was written.`]);
+      if (choosable.length === 0) {
+        out(["", `None of your harnesses has a Paseo provider available (${listedOnly.map((p) => p.name).join(", ")}); give an entry paseo_provider by hand. Nothing was written.`]);
         return 1;
       }
-      const valueList: ListValue[] = PASEO_VALUES.map((v) => ({ id: v.id, mark: v.label, letter: v.letter, label: v.label }));
-      const answer = await prompter.choices({
-        heading: ["", `How should each harness in ${path} run?`],
-        rows: offered.map((p) => ({ id: p.name, name: p.name, detail: rowDetail(p, entries[p.name]), value: start.get(p.name)! })),
-        values: valueList,
-        ...(none.length > 0 ? { notes: [`no Paseo provider: ${none.join(", ")}`] } : {}),
-      });
+      const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList });
       if (answer === null) {
         out(["Setup cancelled; nothing was written."]);
         return 1;
       }
-      values = new Map(offered.map((p) => [p.name, (answer[p.name] ?? start.get(p.name)!) as PaseoValue]));
+      // Only the rows to choose are answered; a row listed only keeps its value.
+      values = new Map(start);
+      for (const p of choosable) values.set(p.name, (answer[p.name] ?? start.get(p.name)!) as PaseoValue);
       if (file.entries.length > 1) {
         out([""]);
         const picked = await prompter.defaultChoice(file.entries, suggested);

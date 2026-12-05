@@ -423,6 +423,70 @@ describe("Keyboard checklist keys and marks", () => {
     expect(s.lines()).toContain("  [x] 2 codex     Codex        not found");
   });
 
+  /** setup paseo's rows: two to choose, then two with no provider available, disabled and muted. */
+  const PASEO: ChecklistSpec = {
+    kind: "checklist",
+    heading: ["How should each harness enabled for acp-tui run?", ""],
+    values: THREE,
+    rows: [
+      { id: "claude", name: "claude", detail: "Provider: claude-acp (Claude)", value: "paseo" },
+      { id: "codex", name: "codex", detail: "Provider: codex (Codex)", value: "direct" },
+      { id: "auggie", name: "auggie", detail: "(no provider available)", disabled: true, muted: true },
+      { id: "paseo-auggie", name: "paseo-auggie", detail: "(no provider available)", disabled: true, muted: true },
+    ],
+  };
+
+  test("No provider rows dimmed: x in place of the number, no value, dim; the arrows, End and the digits never focus them and Space does nothing; the outcome leaves them out", async () => {
+    const s = screen({ cols: 100 });
+    const pending = askList(s.io, PASEO);
+    await s.flush();
+    expect(s.lines()).toEqual([
+      "How should each harness enabled for acp-tui run?",
+      "",
+      "> 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude)",
+      "  2 codex         [direct only]                            Provider: codex (Codex)",
+      "  x auggie        (no provider available)",
+      "  x paseo-auggie  (no provider available)",
+      CHECKLIST_HINT,
+    ]);
+    const first = s.output();
+    expect(first).toContain("\x1b[2mx \x1b[22m\x1b[2mauggie\x1b[22m\x1b[2m        (no provider available)\x1b[22m");
+    expect(first).not.toContain("\x1b[2mclaude");
+    // Down twice, End and 3 all stop at codex, the last row that can be chosen.
+    await s.keys(KEY.down, KEY.down);
+    expect(rows(s)[1]).toStartWith("> 2 codex");
+    await s.keys(KEY.end, "3", "4");
+    expect(rows(s)[1]).toStartWith("> 2 codex");
+    expect(rows(s).filter((l) => l.startsWith(">"))).toHaveLength(1);
+    // Space and Right at codex change codex only; nothing reaches the x rows.
+    await s.keys(KEY.space);
+    expect(rows(s)[1]).toStartWith("> 2 codex         [Paseo: start in Paseo]");
+    expect(rows(s)[2]).toBe("  x auggie        (no provider available)");
+    await s.keys(KEY.home);
+    expect(rows(s)[0]).toStartWith("> 1 claude");
+    await s.keys("2", KEY.enter);
+    expect(await pending).toEqual({ kind: "accept", values: { claude: "paseo", codex: "paseo" } });
+    // The final drawing keeps the x rows, still dim.
+    expect(s.lines().slice(2)).toEqual([
+      "  1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude)",
+      "  2 codex         [Paseo: start in Paseo]                  Provider: codex (Codex)",
+      "  x auggie        (no provider available)",
+      "  x paseo-auggie  (no provider available)",
+    ]);
+    expect(s.output().slice(first.length)).toContain("\x1b[2mx \x1b[22m\x1b[2mpaseo-auggie\x1b[22m");
+  });
+
+  test("No provider rows dimmed: a disabled row given first is passed over by the first focus; none dim under NO_COLOR", async () => {
+    const s = screen({ cols: 100, noColor: true });
+    const pending = askList(s.io, { ...PASEO, rows: [PASEO.rows[2]!, ...PASEO.rows.slice(0, 2)] });
+    await s.flush();
+    expect(rows(s)[0]).toBe("  x auggie  (no provider available)");
+    expect(rows(s)[1]).toStartWith("> 1 claude");
+    await s.keys(KEY.up, KEY.enter);
+    expect(await pending).toEqual({ kind: "accept", values: { claude: "paseo", codex: "direct" } });
+    expect(s.output()).not.toMatch(/\x1b\[[\d;]*m/);
+  });
+
   test("Refresh finds a new harness: r reads the rows again; the user's changed tick and the focus stay, an unchanged row takes its new value, detail and muting", async () => {
     const s = screen();
     let calls = 0;

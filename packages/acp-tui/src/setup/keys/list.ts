@@ -23,7 +23,10 @@
 // and holds every row.
 //
 // A row may be muted (a harness that was not found): drawn dim, but its value still
-// changes. A list given a `refresh` callback reads its rows again on `r` (the harness checklist
+// changes. A disabled row (a harness with no Paseo provider available) is listed but cannot be
+// chosen: `x` in place of its number, no value drawn, never focused (the arrows, Home, End and the
+// digits pass over it) and never changed; the other rows are numbered 1 to n without it, and the
+// outcome leaves it out. A list given a `refresh` callback reads its rows again on `r` (the harness checklist
 // looks for the harnesses again): each row's detail, muting and starting value are replaced, while
 // the focus and every value the user changed stay. The widget does not know what a refresh does.
 //
@@ -77,6 +80,18 @@ export interface ListRow {
   /** A muted row is drawn dim but its value still changes: a harness that was
    *  not found. Nothing beyond the row's own text under `NO_COLOR`. */
   readonly muted?: boolean;
+  /** A disabled row is listed only: `x` in place of its number, no value drawn, never focused or
+   *  changed, left out of the outcome and of the numbering. Combine with `muted` to draw it dim. */
+  readonly disabled?: boolean;
+}
+
+/** Whether a row can be focused and chosen. */
+export const selectable = (row: ListRow): boolean => row.disabled !== true;
+
+/** Each row's number as drawn: 1 to n over the selectable rows, `x` for a disabled one. */
+export function rowNumbers(rows: readonly ListRow[]): string[] {
+  let n = 0;
+  return rows.map((row) => (selectable(row) ? String(++n) : "x"));
 }
 
 /** What a list's `refresh` returns: the rows again (matched to the old ones by id) and the notes. */
@@ -89,7 +104,7 @@ interface ListCommon {
   /** Lines above the rows, wrapped to the terminal's width and drawn again with the list. */
   readonly heading?: readonly string[];
   readonly rows: readonly ListRow[];
-  /** Lines below the rows, redrawn with them (`no Paseo provider: …`). */
+  /** Lines below the rows, redrawn with them (`No harness was found on the PATH.`). */
   readonly notes?: readonly string[];
   /** The hint row naming the keys; a default per kind. */
   readonly hint?: string;
@@ -248,7 +263,7 @@ function rowValues(spec: ListSpec, row: ListRow): readonly ListValue[] {
  *  brackets after it (`> 1 claude  [direct only]  provider claude`), as the line form reads. */
 function tickBoxes(spec: ListSpec): boolean {
   if (spec.kind !== "checklist") return false;
-  return spec.rows.every((row) => {
+  return spec.rows.filter(selectable).every((row) => {
     const marks = rowValues(spec, row).map((v) => v.mark);
     return marks.length === 2 && marks[0] === TICK_VALUES[0]!.mark && marks[1] === TICK_VALUES[1]!.mark;
   });
@@ -307,7 +322,8 @@ function follow(n: number, w: Window, focus: number): Window {
  *  the rows in `window`; the final one every row. */
 function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, live: boolean, window?: Window, chosen?: number): string[] {
   const rows = spec.rows;
-  const numberWidth = String(rows.length).length;
+  const numbers = rowNumbers(rows);
+  const numberWidth = Math.max(1, ...numbers.map((t) => t.length));
   const nameWidth = Math.max(0, ...rows.map((r) => width(scrub(r.name))));
   const columnCount = Math.max(0, ...rows.map((r) => r.columns?.length ?? 0));
   const columnWidths = Array.from({ length: columnCount }, (_, c) => Math.max(0, ...rows.map((r) => width(scrub(r.columns?.[c] ?? "")))));
@@ -325,15 +341,16 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     const focused = live && i === state.focus;
     // An accepted pick marks its answer in the final drawing, so the scrollback shows what was chosen.
     const spans: Span[] = [{ text: focused ? "> " : !live && i === chosen ? "✓ " : "  ", style: null }];
-    if (markFirst) spans.push({ text: `${pad(scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
-    spans.push({ text: `${String(i + 1).padEnd(numberWidth)} `, style: null });
-    const name = scrub(row.name);
+    const disabled = row.disabled === true;
     // A fixed row is drawn plainly (its text says why it cannot change); only a muted row is dim.
     const muted = row.muted === true;
+    if (markFirst) spans.push({ text: `${pad(disabled ? "" : scrub(rowValues(spec, row)[state.values[i]!]!.mark), markWidth)} `, style: null });
+    spans.push({ text: `${numbers[i]!.padEnd(numberWidth)} `, style: disabled && muted ? "dim" : null });
+    const name = scrub(row.name);
     // A muted row stays dim under the focus, so moving onto it does not make it look available.
     spans.push({ text: name, style: focused ? (muted ? "reverse-dim" : "reverse") : muted ? "dim" : null });
     let rest = " ".repeat(nameWidth - width(name));
-    if (valueAfter) rest += `  ${pad(`[${scrub(rowValues(spec, row)[state.values[i]!]!.mark)}]`, markWidth + 2)}`;
+    if (valueAfter && !disabled) rest += `  ${pad(`[${scrub(rowValues(spec, row)[state.values[i]!]!.mark)}]`, markWidth + 2)}`;
     for (let c = 0; c < columnCount; c++) rest += `  ${pad(scrub(row.columns?.[c] ?? ""), columnWidths[c]!)}`;
     if (row.detail !== undefined && row.detail !== "") rest += `  ${scrub(row.detail)}`;
     spans.push({ text: rest.trimEnd(), style: muted ? "dim" : null });
@@ -353,10 +370,10 @@ const block = (texts: readonly string[]): string => texts.map((t) => `${ERASE_LI
  * Asks with a keyboard list over `io`: draws `spec` below the cursor, handles keys until Enter
  * (accept), Esc, `q` or Ctrl+D (cancel) or Ctrl+C (interrupt), then draws it a last time without the
  * focus marker and shows the cursor. Keys: Up and Down (and `k`, `j`) move, Home and End, a digit
- * from 1 to 9 moves the focus to that row; in a checklist Space and Right step the focused row's
- * value forwards and Left backwards (not on a fixed row); `r` reads the rows again when the spec has
- * a `refresh`. A checklist's outcome maps every row's id
- * to its value's id; a pick's names the focused row. Raw mode is the caller's (`terminal.ts`).
+ * from 1 to 9 moves the focus to the row of that number, each passing over disabled rows; in a
+ * checklist Space and Right step the focused row's value forwards and Left backwards (not on a fixed
+ * row); `r` reads the rows again when the spec has a `refresh`. A checklist's outcome maps every
+ * selectable row's id to its value's id; a pick's names the focused row. Raw mode is the caller's (`terminal.ts`).
  */
 export function askList(io: KeyIo, spec: ChecklistSpec): Promise<ChecklistOutcome>;
 export function askList(io: KeyIo, spec: PickSpec): Promise<PickOutcome>;
@@ -372,9 +389,11 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       const values = rowValues(spec, row);
       return Math.max(0, row.value !== undefined ? values.findIndex((v) => v.id === row.value) : 0);
     };
+    const firstSelectable = rows.findIndex(selectable);
+    if (firstSelectable < 0) throw new Error("keyboard list: no row can be chosen");
     const state: State = {
-      focus: Math.max(0, start),
-      values: rows.map(startValue),
+      focus: start >= 0 && selectable(rows[start]!) ? start : firstSelectable,
+      values: rows.map((row) => (selectable(row) ? startValue(row) : 0)),
     };
     // The rows whose value the user has changed: a refresh keeps their values.
     const touched = new Set<string>();
@@ -431,13 +450,15 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
     const accept = (): void => {
       if (spec.kind === "pick") return finish({ kind: "accept", picked: rows[state.focus]!.id });
       const values: Record<string, string> = {};
-      rows.forEach((row, i) => (values[row.id] = rowValues(spec, row)[state.values[i]!]!.id));
+      rows.forEach((row, i) => {
+        if (selectable(row)) values[row.id] = rowValues(spec, row)[state.values[i]!]!.id;
+      });
       finish({ kind: "accept", values });
     };
     const step = (by: number): boolean => {
       if (spec.kind !== "checklist") return false;
       const row = rows[state.focus]!;
-      if (row.fixed === true) return false;
+      if (row.fixed === true || !selectable(row)) return false;
       const count = rowValues(spec, row).length;
       state.values[state.focus] = (state.values[state.focus]! + by + count) % count;
       touched.add(row.id);
@@ -449,16 +470,19 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       const fresh = spec.refresh();
       if (fresh.rows.length === 0) throw new Error("keyboard list: no rows");
       const focusId = rows[state.focus]!.id;
-      const old = new Map(rows.map((row, i) => [row.id, rowValues(spec, row)[state.values[i]!]!.id] as const));
+      const old = new Map(rows.filter(selectable).map((row) => [row.id, rowValues(spec, row)[state.values[rows.indexOf(row)]!]!.id] as const));
       spec = { ...spec, rows: fresh.rows, ...(fresh.notes !== undefined ? { notes: fresh.notes } : {}) } as ListSpec;
       rows = spec.rows;
+      if (!rows.some(selectable)) throw new Error("keyboard list: no row can be chosen");
       const values = rows.map((row) => {
+        if (!selectable(row)) return 0;
         const kept = touched.has(row.id) ? old.get(row.id) : undefined;
         const index = kept !== undefined ? rowValues(spec, row).findIndex((v) => v.id === kept) : -1;
         return index >= 0 ? index : startValue(row);
       });
       state.values.splice(0, state.values.length, ...values);
-      state.focus = Math.max(0, rows.findIndex((r) => r.id === focusId));
+      const kept = rows.findIndex((r) => r.id === focusId);
+      state.focus = kept >= 0 && selectable(rows[kept]!) ? kept : rows.findIndex(selectable);
       // The notes may have changed their count of lines: the window is sized again.
       window = { start: window.start, size: windowSize(spec, drawnHeight, limit()) };
       return true;
@@ -468,28 +492,30 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       try {
         if (sizeChanged()) redrawBelow();
         let changed = false;
-        const move = (to: number) => {
-          const next = Math.min(rows.length - 1, Math.max(0, to));
+        // The focus only ever rests on a selectable row: a move passes over disabled ones.
+        const chooseable = rows.flatMap((row, i) => (selectable(row) ? [i] : []));
+        const move = (next: number | undefined) => {
+          if (next === undefined) return;
           changed = next !== state.focus;
           state.focus = next;
         };
         switch (key.kind) {
           case "up":
           case "k":
-            move(state.focus - 1);
+            move(chooseable.filter((i) => i < state.focus).at(-1));
             break;
           case "down":
           case "j":
-            move(state.focus + 1);
+            move(chooseable.find((i) => i > state.focus));
             break;
           case "home":
-            move(0);
+            move(chooseable[0]);
             break;
           case "end":
-            move(rows.length - 1);
+            move(chooseable.at(-1));
             break;
           case "digit":
-            if (key.digit <= rows.length) move(key.digit - 1);
+            move(chooseable[key.digit - 1]);
             break;
           case "space":
           case "right":

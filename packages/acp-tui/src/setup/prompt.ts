@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { withTilde } from "../agent/examples.ts";
 import { selectableHarnesses, type HarnessChoice } from "../config/harness-choice.ts";
 import type { HarnessDetection } from "./detect.ts";
-import { askList, listFits, type ChecklistSpec, type ListRow, type ListSpec, type ListValue, type PickSpec } from "./keys/list.ts";
+import { askList, listFits, rowNumbers, selectable, type ChecklistSpec, type ListRow, type ListSpec, type ListValue, type PickSpec } from "./keys/list.ts";
 import { openKeyTerminal, type KeyTerminal } from "./keys/terminal.ts";
 
 /** Where the questions are written and their answers read: one line at a time, `null` at the end of
@@ -299,36 +299,52 @@ const valueText = (value: ListValue): string => plain(value.label ?? value.mark)
 /** The multi-value list as printed: the heading, a numbered row per entry with its current value,
  *  the notes, and the legend of letters. Ends with a newline. */
 export function choicesText(spec: ChoicesSpec, current: Readonly<Record<string, string>>): string {
-  const rows = spec.rows;
-  const numberWidth = String(rows.length).length;
-  const nameWidth = Math.max(...rows.map((r) => plain(r.name).length));
-  const valueWidth = Math.max(...rows.flatMap((r) => choiceValues(spec, r).map((v) => valueText(v).length)));
   const lines = [...(spec.heading ?? []).map(plain), ...(spec.heading !== undefined && spec.heading.length > 0 ? [""] : [])];
-  rows.forEach((row, i) => {
-    const value = choiceValues(spec, row).find((v) => v.id === current[row.id])!;
-    const columns = (row.columns ?? []).map((c) => `  ${plain(c)}`).join("");
-    const detail = row.detail !== undefined && row.detail !== "" ? `  ${plain(row.detail)}` : "";
-    const fixed = row.fixed === true ? "  (fixed)" : "";
-    lines.push(`  ${String(i + 1).padEnd(numberWidth)} ${plain(row.name).padEnd(nameWidth)}  ${`[${valueText(value)}]`.padEnd(valueWidth + 2)}${columns}${detail}${fixed}`.trimEnd());
-  });
+  lines.push(...choiceRowLines(spec, current));
   lines.push("");
   for (const note of spec.notes ?? []) lines.push(plain(note));
   // The legend: every letter once, in the order the rows first offer them.
   const legend = new Map<string, string>();
-  for (const row of rows) for (const v of choiceValues(spec, row)) if (v.letter !== undefined && !legend.has(v.letter)) legend.set(v.letter, valueText(v));
+  for (const row of spec.rows.filter(selectable)) for (const v of choiceValues(spec, row)) if (v.letter !== undefined && !legend.has(v.letter)) legend.set(v.letter, valueText(v));
   lines.push(`Letters: ${[...legend].map(([letter, label]) => `${letter} ${label}`).join(", ")}.`);
   lines.push(`Type a row number and a letter to change it (such as 1${[...legend.keys()][0] ?? ""}), Enter to accept, q to cancel.`);
   return `${lines.join("\n")}\n`;
+}
+
+/** The multi-value list's rows as printed, one line each with its value from `current` (a disabled
+ *  row with `x` and no value), with no heading, notes or legend. */
+export function choiceRowLines(spec: ChoicesSpec, current: Readonly<Record<string, string>>): string[] {
+  const rows = spec.rows;
+  const numbers = rowNumbers(rows);
+  const numberWidth = Math.max(1, ...numbers.map((t) => t.length));
+  const nameWidth = Math.max(...rows.map((r) => plain(r.name).length));
+  const valueWidth = Math.max(...rows.filter(selectable).flatMap((r) => choiceValues(spec, r).map((v) => valueText(v).length)));
+  const lines: string[] = [];
+  rows.forEach((row, i) => {
+    const columns = (row.columns ?? []).map((c) => `  ${plain(c)}`).join("");
+    const detail = row.detail !== undefined && row.detail !== "" ? `  ${plain(row.detail)}` : "";
+    // A disabled row is listed only: `x` for its number and no value, as the keyboard list draws it.
+    if (!selectable(row)) {
+      lines.push(`  ${numbers[i]!.padEnd(numberWidth)} ${plain(row.name).padEnd(nameWidth)}${columns}${detail}`.trimEnd());
+      return;
+    }
+    const value = choiceValues(spec, row).find((v) => v.id === current[row.id])!;
+    const fixed = row.fixed === true ? "  (fixed)" : "";
+    lines.push(`  ${numbers[i]!.padEnd(numberWidth)} ${plain(row.name).padEnd(nameWidth)}  ${`[${valueText(value)}]`.padEnd(valueWidth + 2)}${columns}${detail}${fixed}`.trimEnd());
+  });
+  return lines;
 }
 
 /**
  * The multi-value list line by line: each line of `<number><letter>` tokens (spaces or commas
  * between them) sets those rows and shows the list again; an unknown token, a row number out of
  * range, a letter the row does not offer or a fixed row is named and changes nothing; Enter alone
- * accepts. Returns every row's value id, or `null` for `q` or the end of input.
+ * accepts. Returns every selectable row's value id (a disabled row is listed with `x` only), or `null`
+ * for `q` or the end of input.
  */
 export async function askChoices(io: PromptIo, spec: ChoicesSpec): Promise<Record<string, string> | null> {
-  const rows = spec.rows;
+  // Only the selectable rows are numbered, answered and returned; a disabled row is only listed.
+  const rows = spec.rows.filter(selectable);
   const current: Record<string, string> = {};
   for (const row of rows) {
     const values = choiceValues(spec, row);

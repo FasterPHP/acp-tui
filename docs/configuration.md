@@ -1101,23 +1101,40 @@ acp-tui setup paseo --check                               # only the checks
 acp-tui setup paseo --harness claude=direct-start,codex=paseo --yes   # for scripts: never asks
 ```
 
-**The checks.** First it checks three things and prints them as a block:
+**The checks.** First it checks three things and prints them as a block, followed by the providers the daemon offers:
 
 ```text
-Paseo
+Paseo components detected:
   paseo     /usr/bin/paseo
   bridge    ~/.bun/bin/paseo-acp-bridge
   daemon    running at 127.0.0.1:6767
-  providers claude, codex, opencode, copilot, pi, antigravity, muse
+
+Available providers:
+  claude
+  codex
+  opencode
 ```
+
+The providers block lists only the providers the daemon reports as available (one it lists as unavailable, or in error, is left out), or `none`; when the daemon did not answer it is not shown. In a terminal with the keyboard list, the `Checking Paseo, the bridge and the daemon...` line shown while it checks is erased once the block is drawn; line by line it stays.
 
 - **Paseo**: the `paseo` command on the `PATH` (looked up, never run), or Paseo Desktop. When neither is found it gives the install lines: `npm install -g @getpaseo/cli`, or Paseo Desktop from https://paseo.sh/download.
 - **The bridge**: the first word of `paseo.command` (`paseo-acp-bridge` by default) on the `PATH`. Without it nothing is asked: setup paseo prints `paseo-acp-bridge is not installed; install it as below before setup can continue`, the install lines `bun add -g paseo-acp-bridge` and `npm install -g paseo-acp-bridge`, and `then run acp-tui setup paseo again`, and exits 1.
 - **The daemon**: setup paseo starts the bridge for a moment to ask Paseo's daemon whether it runs and which providers it has, and ends it again; after 10 seconds without an answer it stops waiting (`not checked: the bridge did not answer in 10 s`). When the daemon is not running the block says so with the command that starts it (`start it with: ...`, or `open Paseo Desktop`). Setup paseo carries on either way.
 
-It never installs or starts anything itself. `--check` prints the block and exits: 0 when Paseo, the bridge and the daemon are all there, else 1. Without a terminal and without `--harness`, setup paseo does the same, after saying how to name harnesses in a script.
+It never installs or starts anything itself. `--check` prints the blocks and the harnesses as the question would list them (under `Harnesses enabled for acp-tui:`, without asking) and exits: 0 when Paseo, the bridge and the daemon are all there, else 1. Without a terminal and without `--harness`, setup paseo does the same, after saying how to name harnesses in a script.
 
-**The choice per harness.** Then, for each harness with a Paseo provider ([harnesses.md](harnesses.md#paseo-providers) lists them; an entry's own `paseo_provider` always counts), it asks how it runs. Each row shows the provider, `unavailable in Paseo` when the daemon lists it so, and `no fallback` for an entry that starts in Paseo without `fallback`; harnesses with no provider are named below the list (`no Paseo provider: auggie`). Each row starts at what the entry does now:
+**The choice per harness.** Then, under `How should each harness enabled for acp-tui run?`, it asks how each harness with a Paseo provider available runs ([harnesses.md](harnesses.md#paseo-providers) lists them; an entry's own `paseo_provider` always counts). Each row shows `Provider: <id> (<label>)`, and `no fallback` for an entry that starts in Paseo without `fallback`. The other harnesses (no provider, or one the daemon lists as unavailable) follow, dim, with `x` in place of their number and `(no provider available)`; they cannot be focused or changed. An entry that already has its own `paseo_provider` stays a row to choose even when the daemon lists that provider as unavailable, or not at all, marked `unavailable in Paseo`, so you can set it back to `direct only`:
+
+```text
+How should each harness enabled for acp-tui run?
+
+> 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude)
+  x auggie        (no provider available)
+  x opencode      (no provider available)
+↑↓ move · space change · enter accept · esc cancel
+```
+
+Each row starts at what the entry does now:
 
 | Value | In the list | `--harness` | The entry after writing |
 | --- | --- | --- | --- |

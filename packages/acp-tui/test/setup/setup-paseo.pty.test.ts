@@ -56,7 +56,12 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     await s.waitFor("enter accept", 20000);
     const first = s.screenText().join("\n");
     expect(first).toContain("  daemon    running at 127.0.0.1:6767");
-    expect(first).toContain("How should each harness in ~/config/acp-tui/config.jsonc run?\n\n> 1 claude  [direct only]                            provider claude (Claude)\n  2 codex   [Paseo: start in Paseo]                  provider codex (Codex), no fallback\n");
+    expect(first).toContain(
+      "Paseo components detected:\n  paseo     ~/bin/paseo\n  bridge    ~/bin/paseo-acp-bridge\n  daemon    running at 127.0.0.1:6767\n\nAvailable providers:\n  claude\n  codex\n\n" +
+        "How should each harness enabled for acp-tui run?\n\n> 1 claude  [direct only]                            Provider: claude (Claude)\n  2 codex   [Paseo: start in Paseo]                  Provider: codex (Codex), no fallback\n",
+    );
+    // With the keyboard list the Checking line is erased once the result is drawn.
+    expect(first).not.toContain("Checking Paseo");
     s.sendKeys("Space");
     await s.waitFor("> 1 claude  [Paseo: start in Paseo]", 5000);
     s.sendKeys("Enter");
@@ -68,6 +73,33 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expect(await s.wait(15000)).toBe(0);
     expect(s.screenText().join("\n")).toContain("wrote your configuration\n  ~/config/acp-tui/config.jsonc");
     expectWritten(w);
+  });
+
+  test("No provider rows dimmed: harnesses with no provider available are x rows after the others, dim, passed over by Down, and Enter keeps them in the final drawing", async () => {
+    const w = paseoWorld("acp-tui-setup-paseo-pty-");
+    const text = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp", "fallback": "direct" },\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "paseo-auggie": { "command": "paseo-acp-bridge", "args": [] },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "paseo-claude": { "command": "paseo-acp-bridge", "args": [] },\n  },\n  "default_agent_server": "claude",\n}\n`;
+    w.writeConfig(text);
+    w.stub("paseo");
+    w.bridge(["--paseo-providers", "claude:Claude:unavailable,opencode:OpenCode:unavailable,auggie-acp:Auggie ACP,claude-acp:Claude (custom)"]);
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("enter accept", 20000);
+    const screen = s.screenText().join("\n");
+    expect(screen).toContain(
+      "\nAvailable providers:\n  auggie-acp\n  claude-acp\n\nHow should each harness enabled for acp-tui run?\n\n" +
+        "> 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude (custom))\n" +
+        "  x opencode      (no provider available)\n" +
+        "  x paseo-auggie  (no provider available)\n" +
+        "  x auggie        (no provider available)\n" +
+        "  x paseo-claude  (no provider available)\n",
+    );
+    expect(s.rawOutput()).toContain("\x1b[2mx \x1b[22m\x1b[2mopencode\x1b[22m");
+    s.sendKeys("Down", "Space");
+    await s.waitFor("> 1 claude        [Paseo: start direct", 5000);
+    s.sendKeys("Esc");
+    expect(await s.wait(15000)).toBe(1);
+    expect(s.screenText().join("\n")).toContain("  x paseo-claude  (no provider available)\nSetup cancelled; nothing was written.");
+    expect(readFileSync(w.file, "utf8")).toBe(text);
   });
 
   test("with ACP_TUI_PROMPT=lines: 1p, Enter, Enter at the default question and y write the same", async () => {

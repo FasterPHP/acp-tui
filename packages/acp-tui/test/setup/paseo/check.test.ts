@@ -33,7 +33,8 @@ describe.skipIf(WINDOWS)("Paseo checks", () => {
     expect(check.daemon.state).toBe("connected");
     expect(everythingPresent(check)).toBe(true);
     const block = checkBlock(check);
-    expect(block[0]).toBe("Paseo");
+    // Components block heading: the paseo, bridge and daemon rows under it.
+    expect(block.slice(0, 4)).toEqual(["Paseo components detected:", `  paseo     ${paseo}`, `  bridge    ${bridge}`, "  daemon    running at 127.0.0.1:7777"]);
     expect(block).toContain(`  paseo     ${paseo}`);
     expect(block).toContain(`  bridge    ${bridge}`);
     expect(block).toContain("  daemon    running at 127.0.0.1:7777");
@@ -52,7 +53,18 @@ describe.skipIf(WINDOWS)("Paseo checks", () => {
     ]);
     expect(w.methods().filter((m) => m === "_paseo/providers/list")).toHaveLength(1);
     expect(w.bridgeAlive()).toBe(false);
-    expect(checkBlock(check)).toContain("  providers claude, opencode (unavailable)");
+    // Only available providers listed: opencode, unavailable, is left out.
+    expect(checkBlock(check).slice(-3)).toEqual(["", "Available providers:", "  claude"]);
+  });
+
+  test("Only available providers listed: none available gives one row none; a daemon that did not list them gives no providers block", async () => {
+    const w = paseoWorld();
+    w.bridge(["--paseo-providers", "claude:Claude:unavailable,codex:Codex:error"]);
+    const check = await checkPaseo({ env: w.env, platform: "linux" });
+    expect(checkBlock(check).slice(-3)).toEqual(["", "Available providers:", "  none"]);
+    const down = paseoWorld();
+    down.bridge(["--paseo-daemon", "down"]);
+    expect(checkBlock(await checkPaseo({ env: down.env, platform: "linux" }))).not.toContain("Available providers:");
   });
 
   test("the daemon's provider names are sanitised before they are shown: an escape sequence in a label or ID reaches neither the block nor the result", async () => {

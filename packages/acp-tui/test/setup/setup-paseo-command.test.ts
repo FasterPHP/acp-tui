@@ -115,7 +115,10 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["q"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(1);
     expect(io.out()).toContain("  daemon    Paseo is not running (127.0.0.1:6767)\n    start it with: paseo daemon start --home /tmp/x\n");
-    expect(io.out()).toContain("How should each harness in ~/config/acp-tui/config.jsonc run?");
+    expect(io.out()).toContain("How should each harness enabled for acp-tui run?\n\n  1 claude  [direct only]");
+    // Line by line the Checking line stays, and no providers block is drawn without the daemon's list.
+    expect(io.out()).toStartWith("Checking Paseo, the bridge and the daemon...\nPaseo components detected:\n");
+    expect(io.out()).not.toContain("Available providers:");
     expect(io.out()).toContain("Setup cancelled; nothing was written.");
   });
 
@@ -123,8 +126,8 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const w = world(TWO);
     const io = streams(false);
     expect(await runSetupCommand(["paseo"], io, context(w))).toBe(0);
-    expect(io.out()).toStartWith("Paseo\n");
-    expect(io.out()).toContain("  daemon    running at 127.0.0.1:6767\n  providers claude, codex\n");
+    expect(io.out()).toStartWith("Paseo components detected:\n");
+    expect(io.out()).toContain("  daemon    running at 127.0.0.1:6767\n\nAvailable providers:\n  claude\n  codex\n");
     expect(io.out()).toContain("acp-tui setup paseo --harness claude=paseo");
     expect(io.asked()).toBe(0);
     expect(backups(w)).toEqual([]);
@@ -147,7 +150,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const code = await main(["setup", "paseo", "--check"], io as never, async () => ((started = true), 0), { setup: context(w) });
     expect(code).toBe(0);
     expect(started).toBe(false);
-    expect(io.out()).toStartWith("Paseo\n");
+    expect(io.out()).toStartWith("Paseo components detected:\n");
     expect(io.err()).toBe("");
   });
 
@@ -155,8 +158,8 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const w = world(TWO);
     const io = streams(true, ["q"]);
     await runSetupCommand(["paseo", "--plain"], io, context(w));
-    expect(io.out()).toMatch(/1 claude +\[direct only\] +provider claude\n/);
-    expect(io.out()).toMatch(/2 codex +\[Paseo: start in Paseo\] +provider codex, no fallback\n/);
+    expect(io.out()).toMatch(/1 claude +\[direct only\] +Provider: claude\n/);
+    expect(io.out()).toMatch(/2 codex +\[Paseo: start in Paseo\] +Provider: codex, no fallback\n/);
     expect(io.out()).toContain("Letters: n direct only, p Paseo: start in Paseo, d Paseo: start direct, move when wanted.");
   });
 
@@ -253,7 +256,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["q"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { paseo: { timeoutMs: 1000 } }))).toBe(1);
     expect(io.out()).toContain("  daemon    not checked: the bridge did not answer in 1 s\n");
-    expect(io.out()).toMatch(/1 agy +\[direct only\] +provider antigravity\n/);
+    expect(io.out()).toMatch(/1 agy +\[direct only\] +Provider: antigravity\n/);
     expect(w.bridgeAlive()).toBe(false);
   });
 
@@ -264,14 +267,58 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(io.err()).toContain("auggie has no Paseo provider; set paseo_provider in its entry by hand");
   });
 
-  test("No provider for Auggie: auggie is named below the list, only claude is asked, with the daemon listing only claude", async () => {
+  test("No provider for Auggie: auggie is listed after claude with x and (no provider available), only claude is asked, with the daemon listing only claude", async () => {
     const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "claude": { "command": "bunx", "args": ["x"] },\n  },\n}\n`, ["--paseo-providers", "claude:Claude"]);
+    const io = streams(true, ["2p", "q"]);
+    await runSetupCommand(["paseo", "--plain"], io, context(w));
+    expect(io.out()).toContain("\n  1 claude  [direct only]                            Provider: claude (Claude)\n  x auggie  (no provider available)\n");
+    expect(io.out()).not.toContain("no Paseo provider:");
+    expect(io.out()).toContain("\nAvailable providers:\n  claude\n");
+    // The x row has no number: 2p names no row.
+    expect(io.out()).toContain("'2p' is not a row number from 1 to 1 followed by a letter. Nothing was changed.");
+  });
+
+  test("No provider rows dimmed: in the line form a harness whose provider is unavailable is an x row after the others, in file order, with no SGR; a Paseo entry with an unavailable provider stays selectable", async () => {
+    const text = `{\n  "agent_servers": {\n    "opencode": { "command": "opencode", "args": ["acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude-acp" },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "fallback": "direct" },\n  },\n}\n`;
+    const w = world(text, ["--paseo-providers", "claude-acp:Claude ACP,opencode:OpenCode:unavailable,codex:Codex:unavailable"]);
     const io = streams(true, ["q"]);
     await runSetupCommand(["paseo", "--plain"], io, context(w));
-    expect(io.out()).toMatch(/1 claude +\[direct only\] +provider claude \(Claude\)\n/);
-    expect(io.out()).not.toMatch(/\d auggie/);
-    expect(io.out()).toContain("no Paseo provider: auggie");
-    expect(io.out()).toContain("  providers claude\n");
+    const out = io.out();
+    expect(out).toContain(
+      "How should each harness enabled for acp-tui run?\n\n" +
+        "  1 claude    [Paseo: start in Paseo]                  Provider: claude-acp (Claude ACP), no fallback\n" +
+        "  2 codex     [Paseo: start in Paseo]                  Provider: codex (Codex), unavailable in Paseo\n" +
+        "  x opencode  (no provider available)\n" +
+        "  x auggie    (no provider available)\n",
+    );
+    expect(out).toContain("\nAvailable providers:\n  claude-acp\n\n");
+    expect(out).not.toContain("\x1b[");
+  });
+
+  test("Paseo entry with an unavailable provider stays selectable: codex, whose provider Paseo lists as unavailable, can be set back to direct only", async () => {
+    const text = `{\n  "agent_servers": {\n    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex" },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n  },\n}\n`;
+    const w = world(text, ["--paseo-providers", "codex:Codex:unavailable"]);
+    const io = streams(true, ["1n", "", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
+    expect(io.out()).toContain("  1 codex   [direct only]                            Provider: codex (Codex), unavailable in Paseo, no fallback\n");
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [] });
+    expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"] });
+  });
+
+  test("Components block heading: --check lists the components, the available providers and the harnesses with x for those without one; the exit status as before", async () => {
+    const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct" },\n  },\n}\n`, ["--paseo-providers", "claude:Claude,pi:Pi:unavailable"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["paseo", "--check"], io, context(w))).toBe(0);
+    expect(io.out()).toBe(
+      "Paseo components detected:\n" +
+        "  paseo     ~/bin/paseo\n" +
+        "  bridge    ~/bin/paseo-acp-bridge\n" +
+        "  daemon    running at 127.0.0.1:6767\n\n" +
+        "Available providers:\n  claude\n\n" +
+        "Harnesses enabled for acp-tui:\n" +
+        "  1 claude  [Paseo: start in Paseo]                  Provider: claude (Claude)\n" +
+        "  x auggie  (no provider available)\n",
+    );
   });
 
   test("Check fails: a test hook breaks the planned edit of the claude entry; nothing is written, the keys to set in the claude entry are printed, exit 1", async () => {
