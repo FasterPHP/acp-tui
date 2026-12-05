@@ -79,19 +79,33 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     }
   });
 
-  test("Bad value: --harness claude=maybe exits 2 naming direct, paseo and direct-start, before any check, and writes nothing", async () => {
+  test("Bad value: --harness claude=maybe exits 2 naming always, on_move and never, before any check, and writes nothing", async () => {
     const w = world(TWO, null);
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--harness", "claude=maybe"], io, context(w))).toBe(2);
-    expect(io.err()).toContain("the value is one of direct, paseo and direct-start, not 'maybe'");
+    expect(io.err()).toContain("the value is one of always, on_move and never, not 'maybe'");
     expect(io.out()).toBe("");
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
+  });
+
+  test("Harness words always on_move never: the old words direct, paseo and direct-start are rejected with the valid ones listed; the help names the new ones", async () => {
+    for (const old of ["direct", "paseo", "direct-start"]) {
+      const w = world(TWO, null);
+      const io = streams(false);
+      expect(await runSetupCommand(["paseo", "--harness", `codex=${old}`, "--yes"], io, context(w))).toBe(2);
+      expect(io.err()).toContain(`--harness codex=${old}: the value is one of always, on_move and never, not '${old}'`);
+      expect(readFileSync(w.file, "utf8")).toBe(TWO);
+    }
+    const help = streams(false);
+    expect(await runSetupCommand(["paseo", "--help"], help, {})).toBe(0);
+    expect(help.out()).toContain("always, on_move or never");
+    expect(help.out()).not.toMatch(/direct-start|: direct,/);
   });
 
   test("an unknown harness name exits 2 and writes nothing", async () => {
     const w = world(TWO);
     const io = streams(false);
-    expect(await runSetupCommand(["paseo", "--harness", "nope=paseo", "--yes"], io, context(w))).toBe(2);
+    expect(await runSetupCommand(["paseo", "--harness", "nope=always", "--yes"], io, context(w))).toBe(2);
     expect(io.err()).toContain("'nope' is not an entry of ~/config/acp-tui/config.jsonc (it has claude, codex)");
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
   });
@@ -128,7 +142,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(await runSetupCommand(["paseo"], io, context(w))).toBe(0);
     expect(io.out()).toStartWith("Paseo components detected:\n");
     expect(io.out()).toContain("  daemon    running at 127.0.0.1:6767\n\nAvailable providers:\n  claude\n  codex\n");
-    expect(io.out()).toContain("acp-tui setup paseo --harness claude=paseo");
+    expect(io.out()).toContain("acp-tui setup paseo --harness claude=always");
     expect(io.asked()).toBe(0);
     expect(backups(w)).toEqual([]);
     const down = world(TWO, ["--paseo-daemon", "down"]);
@@ -222,10 +236,10 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(again.out()).toMatch(/2 codex +\[direct only\] +Provider: codex\n/);
   });
 
-  test("Named on the command line: --harness claude=direct-start --yes without a terminal asks nothing, writes paseo_provider and paseo_start, exits 0", async () => {
+  test("Named on the command line: --harness claude=on_move --yes without a terminal asks nothing, writes paseo_provider and paseo_start, exits 0", async () => {
     const w = world(TWO);
     const io = streams(false);
-    expect(await runSetupCommand(["paseo", "--harness", "claude=direct-start", "--yes"], io, context(w))).toBe(0);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=on_move", "--yes"], io, context(w))).toBe(0);
     expect(io.asked()).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", paseo_start: "on_move" });
     expect(io.out()).toContain("kept a backup of the previous file\n");
@@ -234,11 +248,11 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   test("Setup writes the start value with --harness: on_move, always and never, each replacing the value before it in place", async () => {
     const w = world(TWO);
     const run = (value: string) => runSetupCommand(["paseo", `--harness=codex=${value}`, "--yes"], streams(false), context(w));
-    expect(await run("direct-start")).toBe(0);
+    expect(await run("on_move")).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "on_move" });
-    expect(await run("paseo")).toBe(0);
+    expect(await run("always")).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always", fallback: "direct" });
-    expect(await run("direct")).toBe(0);
+    expect(await run("never")).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never", fallback: "direct" });
     expect(readFileSync(w.file, "utf8").split(`"paseo_start"`).length - 1).toBe(1);
   });
@@ -269,7 +283,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   test("a harness without a Paseo provider named with --harness exits 2", async () => {
     const w = world(`{\n  "agent_servers": {\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n  },\n}\n`);
     const io = streams(false);
-    expect(await runSetupCommand(["paseo", "--harness", "auggie=paseo"], io, context(w))).toBe(2);
+    expect(await runSetupCommand(["paseo", "--harness", "auggie=always"], io, context(w))).toBe(2);
     expect(io.err()).toContain("auggie has no Paseo provider; set paseo_provider in its entry by hand");
   });
 
@@ -325,18 +339,18 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(check.stdout.toString()).toBe("no configuration problems\n");
   });
 
-  test("Commented fallback line uncommented: --harness auggie=paseo with paseo_provider commented and the daemon not answering uses the comment and uncomments fallback", async () => {
+  test("Commented fallback line uncommented: --harness auggie=always with paseo_provider commented and the daemon not answering uses the comment and uncomments fallback", async () => {
     const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      //"paseo_provider": "auggie-acp"\n      // "fallback": "direct",\n    },\n  },\n}\n`;
     const w = world(text, ["--paseo-daemon", "down"]);
     const io = streams(false);
-    expect(await runSetupCommand(["paseo", "--harness", "auggie=paseo", "--yes"], io, context(w))).toBe(0);
+    expect(await runSetupCommand(["paseo", "--harness", "auggie=always", "--yes"], io, context(w))).toBe(0);
     expect(readFileSync(w.file, "utf8")).toBe(text.replace(`//"paseo_provider": "auggie-acp"`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback": "direct",`, `"fallback": "direct",\n      "paseo_start": "always",`));
   });
 
   test("Direct only leaves comments alone: accepting auggie at direct only writes nothing and keeps its commented lines", async () => {
     const text = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      // "paseo_provider": "auggie-acp",\n      // "fallback": "direct"\n    },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "auggie-acp:Auggie"]);
-    expect(await runSetupCommand(["paseo", "--harness", "auggie=direct", "--yes"], streams(false), context(w))).toBe(0);
+    expect(await runSetupCommand(["paseo", "--harness", "auggie=never", "--yes"], streams(false), context(w))).toBe(0);
     expect(readFileSync(w.file, "utf8")).toBe(text);
     expect(backups(w)).toEqual([]);
   });
@@ -388,7 +402,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const w = world(TWO);
     const io = streams(false);
     const fault = (t: string) => t.replace(`"fallback": "direct"`, `"fallback": "never"`);
-    expect(await runSetupCommand(["paseo", "--harness", "claude=paseo", "--yes"], io, context(w, { fault }))).toBe(1);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=always", "--yes"], io, context(w, { fault }))).toBe(1);
     expect(io.err()).toContain("did not check out (the claude entry is not as planned");
     expect(io.err()).toContain(`To do it by hand:\n  in the claude entry of agent_servers: set "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always"\n`);
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
@@ -397,7 +411,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
 
   test("Entries unchanged in number: every row set to start in Paseo keeps the same entry names", async () => {
     const w = world(TWO);
-    expect(await runSetupCommand(["paseo", "--harness", "claude=paseo,codex=paseo", "--yes"], streams(false), context(w))).toBe(0);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=always,codex=always", "--yes"], streams(false), context(w))).toBe(0);
     expect(Object.keys((Bun.JSONC.parse(readFileSync(w.file, "utf8")) as { agent_servers: object }).agent_servers)).toEqual(["claude", "codex"]);
   });
 

@@ -56,8 +56,9 @@ keeps a backup.
                      and the daemon are all there, else 1. Without a
                      terminal and without --harness, setup paseo does this.
   --harness <name>=<value>
-                     Set a harness without asking: direct, paseo or
-                     direct-start (repeatable; commas between them).
+                     Set a harness without asking, as paseo_start does:
+                     always, on_move or never (repeatable; commas
+                     between them).
   --default <name>   The harness plain acp-tui starts.
   --yes, -y          Do not ask before writing.
   --plain            Ask line by line (type a row number and a letter,
@@ -65,7 +66,9 @@ keeps a backup.
                      ACP_TUI_PROMPT=lines does the same.
 `;
 
-const VALUE_WORDS: readonly PaseoValue[] = ["direct", "paseo", "direct-start"];
+/** The `--harness` words, as the `paseo_start` setting names them, and the choice each makes. */
+const VALUE_WORDS: Readonly<Record<string, PaseoValue>> = { always: "paseo", on_move: "direct-start", never: "direct" };
+const VALUE_WORD_LIST = "always, on_move and never";
 
 interface PaseoArgs {
   readonly check: boolean;
@@ -107,12 +110,13 @@ function parsePaseoArgs(args: readonly string[]): PaseoArgs {
       }
       for (const item of value.split(",").map((s) => s.trim()).filter((s) => s !== "")) {
         const at = item.indexOf("=");
-        if (at <= 0) throw new ArgumentError(`--harness takes <name>=<value>, the value one of direct, paseo and direct-start, not '${plainText(item)}'`);
+        if (at <= 0) throw new ArgumentError(`--harness takes <name>=<value>, the value one of ${VALUE_WORD_LIST}, not '${plainText(item)}'`);
         const key = item.slice(0, at);
         const word = item.slice(at + 1);
-        if (!(VALUE_WORDS as readonly string[]).includes(word)) throw new ArgumentError(`--harness ${plainText(item)}: the value is one of direct, paseo and direct-start, not '${plainText(word)}'`);
-        if (harness.has(key) && harness.get(key) !== word) throw new ArgumentError(`--harness gives ${plainText(key)} twice`);
-        harness.set(key, word as PaseoValue);
+        if (!Object.hasOwn(VALUE_WORDS, word)) throw new ArgumentError(`--harness ${plainText(item)}: the value is one of ${VALUE_WORD_LIST}, not '${plainText(word)}'`);
+        const value = VALUE_WORDS[word]!;
+        if (harness.has(key) && harness.get(key) !== value) throw new ArgumentError(`--harness gives ${plainText(key)} twice`);
+        harness.set(key, value);
       }
     }
   }
@@ -237,7 +241,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   // `--harness` or `--default` answer the questions instead of asking them.
   const named = parsed.harness.size > 0 || parsed.defaultName !== null;
   if (!terminal && !named) {
-    out([...listing(), "", "acp-tui setup paseo asks how each harness runs only on a terminal; in a script name them, for example:", `  acp-tui setup paseo --harness ${file.entries[0]}=paseo`, "Nothing was written."]);
+    out([...listing(), "", "acp-tui setup paseo asks how each harness runs only on a terminal; in a script name them, for example:", `  acp-tui setup paseo --harness ${file.entries[0]}=always`, "Nothing was written."]);
     return present ? 0 : 1;
   }
 

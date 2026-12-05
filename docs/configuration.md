@@ -1100,7 +1100,7 @@ kept a backup of the previous file
 ```sh
 acp-tui setup paseo                                       # check, then ask, in a terminal
 acp-tui setup paseo --check                               # only the checks
-acp-tui setup paseo --harness claude=direct-start,codex=paseo --yes   # for scripts: never asks
+acp-tui setup paseo --harness claude=on_move,codex=always --yes   # for scripts: never asks
 ```
 
 **The checks.** First it checks three things and prints them as a block, followed by the providers the daemon offers:
@@ -1140,15 +1140,15 @@ Each row starts at what the entry does now:
 
 | Value | In the list | `--harness` | The entry after writing |
 | --- | --- | --- | --- |
-| never through Paseo | `direct only` | `direct` | `"paseo_start": "never"`, `paseo_provider` and `fallback` as they were; an entry with no `paseo_provider` is left as it is |
-| new sessions in Paseo, run directly when the bridge is not installed | `Paseo: start in Paseo` | `paseo` | `paseo_provider`, `"fallback": "direct"` and `"paseo_start": "always"` |
-| new sessions directly, `Move this session to Paseo` moves one | `Paseo: start direct, move when wanted` | `direct-start` | `paseo_provider` and `"paseo_start": "on_move"`, `fallback` as it was |
+| never through Paseo | `direct only` | `never` | `"paseo_start": "never"`, `paseo_provider` and `fallback` as they were; an entry with no `paseo_provider` is left as it is |
+| new sessions in Paseo, run directly when the bridge is not installed | `Paseo: start in Paseo` | `always` | `paseo_provider`, `"fallback": "direct"` and `"paseo_start": "always"` |
+| new sessions directly, `Move this session to Paseo` moves one | `Paseo: start direct, move when wanted` | `on_move` | `paseo_provider` and `"paseo_start": "on_move"`, `fallback` as it was |
 
 A row starts at the entry's current value: no `paseo_provider`, or `"paseo_start": "never"`, is `direct only`; `"on_move"` is `Paseo: start direct, move when wanted`; `"always"`, or a `paseo_provider` with no `paseo_start`, is `Paseo: start in Paseo`.
 
 In the keyboard list, Space and Right step the focused row to the next value and Left to the one before; in the line prompt type a row number and a letter, `n` for `direct only`, `p` for `Paseo: start in Paseo` and `d` for `Paseo: start direct, move when wanted` (`2p` sets row 2). With more than one harness in your file it then asks which acp-tui starts by default, the current default focused; choosing it changes nothing.
 
-`--harness <name>=<value>[,...]` (repeatable) and `--default <name>` answer the questions instead. A name that is not an entry of your file, or a bad value, exits 2; so does a harness with no Paseo provider (give its entry a `paseo_provider` by hand). `--check` takes neither.
+`--harness <name>=<value>[,...]` (repeatable) and `--default <name>` answer the questions instead; the values are `paseo_start`'s own, `always`, `on_move` and `never`. A name that is not an entry of your file, or a bad value, exits 2; so does a harness with no Paseo provider (give its entry a `paseo_provider` by hand). `--check` takes neither.
 
 **What it writes.** Only the rows you changed are touched, and in them only `paseo_provider`, `fallback` and `paseo_start`, plus `default_agent_server` as [`acp-tui setup`](#acp-tui-setup) sets it. An entry written on one line stays on one line; in an entry over several lines each new key gets a line of its own at the entry's indentation. Setup removes no key: `direct only` keeps the provider and sets `"paseo_start": "never"`, and an existing `paseo_start` value is replaced in place. With nothing to change it says `Nothing needs changing` and writes nothing.
 
