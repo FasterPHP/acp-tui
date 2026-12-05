@@ -3,7 +3,7 @@
 // drawn on a headless xterm through an injected KeyIo.
 import { describe, expect, test } from "bun:test";
 import { ESC_DELAY_MS } from "../../../src/setup/keys/decode.ts";
-import { askList, CHECKLIST_HINT, CHECKLIST_REFRESH_HINT, listFits, PICK_HINT, type ChecklistSpec, type ListRow, type ListValue } from "../../../src/setup/keys/list.ts";
+import { askList, CHECKLIST_HINT, CHECKLIST_REFRESH_HINT, CLEAR_SCREEN, listFits, PICK_HINT, RESIZE_DEBOUNCE_MS, type ChecklistSpec, type ListRow, type ListValue } from "../../../src/setup/keys/list.ts";
 import { KEY, screen, type Screen } from "./screen.ts";
 
 const HARNESSES: ChecklistSpec = {
@@ -23,9 +23,24 @@ const THREE: readonly ListValue[] = [
   { id: "direct-start", mark: "Paseo: start direct, move when wanted", letter: "d" },
 ];
 
-/** Positioning the list must never use: save and restore the cursor (CSI and DEC forms), absolute
- *  rows or columns, the alternate screen. */
+/** Positioning the list must never use while no resize happens: save and restore the cursor (CSI
+ *  and DEC forms), absolute rows or columns, the alternate screen. (After a resize it clears the
+ *  screen from `CSI H`; the resize tests check that.) */
 const FORBIDDEN = /\x1b\[s|\x1b\[u|\x1b7|\x1b8|\x1b\[\d*(;\d*)?[Hf]|\x1b\[\d*[Gd`]|\x1b\[\?(1049|47|1047)[hl]/;
+
+/** The visible screen's lines, right-trimmed. */
+function screenLines(s: Screen): string[] {
+  const b = s.term.buffer.active;
+  const out: string[] = [];
+  for (let y = 0; y < s.term.rows; y++) out.push(b.getLine(b.viewportY + y)?.translateToString(true) ?? "");
+  return out;
+}
+
+/** Lets the resize debounce run out, then waits for the drawing. */
+async function afterResize(s: Screen): Promise<void> {
+  s.clock.advance(RESIZE_DEBOUNCE_MS);
+  await s.flush();
+}
 
 /** The list's own lines on screen, from the first row to the hint (or the last row). */
 function rows(s: Screen): string[] {
@@ -110,16 +125,18 @@ describe("Keyboard checklist", () => {
     expect(s.output()).not.toMatch(FORBIDDEN);
   });
 
-  test("Resize: the list is drawn again below a blank line, with the focus and values unchanged", async () => {
-    const s = screen({ cols: 80 });
+  test("Resize: the screen is cleared and the list drawn again at its top, heading included, with the focus and values unchanged", async () => {
+    const s = screen({ cols: 80, prefill: "$ acp-tui setup\r\n" });
     const pending = askList(s.io, HARNESSES);
     await s.keys(KEY.down, KEY.space);
     await s.resize(50);
-    // The terminal's reflow wraps the old, wider rows; the new list follows a blank line.
-    const lines = s.lines();
-    const drawn = lines.length - 6;
-    expect(lines[drawn]).toBe("");
-    expect(lines.slice(drawn + 1)).toEqual([
+    // Nothing is drawn until the resize has settled.
+    expect(s.output()).not.toContain(CLEAR_SCREEN);
+    await afterResize(s);
+    expect(s.output().split(CLEAR_SCREEN)).toHaveLength(2);
+    expect(screenLines(s).slice(0, 7)).toEqual([
+      "Choose the harnesses acp-tui may start:",
+      "",
       "  [x] 1 claude    Claude Code  found: ~/.local/b…",
       "> [x] 2 codex     Codex        not found",
       "  [ ] 3 opencode  OpenCode     not found",
@@ -127,9 +144,56 @@ describe("Keyboard checklist", () => {
       "↑↓ move · space change · enter accept · esc canc…",
     ]);
     await s.keys(KEY.down);
-    expect(s.lines().slice(drawn + 1, drawn + 4)).toEqual(["  [x] 1 claude    Claude Code  found: ~/.local/b…", "  [x] 2 codex     Codex        not found", "> [ ] 3 opencode  OpenCode     not found"]);
+    expect(screenLines(s).slice(2, 5)).toEqual(["  [x] 1 claude    Claude Code  found: ~/.local/b…", "  [x] 2 codex     Codex        not found", "> [ ] 3 opencode  OpenCode     not found"]);
     await s.keys(KEY.enter);
     expect(await pending).toEqual({ kind: "accept", values: { claude: "on", codex: "on", opencode: "off", auggie: "off" } });
+    // The final drawing replaces the live one in place: one copy of each row, no hint.
+    expect(screenLines(s).filter((l) => l.includes("opencode"))).toHaveLength(1);
+    expect(screenLines(s).some((l) => l.includes("move ·"))).toBe(false);
+  });
+
+  test("Resize redraws once: several quick resizes, wider and narrower, leave exactly one copy of the rows and one hint on the screen", async () => {
+    const prefill = Array.from({ length: 12 }, (_, i) => `earlier output ${i}\r\n`).join("");
+    const wide: ChecklistSpec = { ...HARNESSES, rows: HARNESSES.rows.map((r) => ({ ...r, detail: `${r.detail} ${"x".repeat(60)}` })) };
+    const s = screen({ cols: 60, rows: 20, prefill });
+    const pending = askList(s.io, wide);
+    await s.keys(KEY.down);
+    for (const cols of [90, 40, 120, 30, 100]) {
+      await s.resize(cols);
+      s.clock.advance(10);
+      await s.flush();
+    }
+    expect(s.output().split(CLEAR_SCREEN)).toHaveLength(1);
+    await afterResize(s);
+    expect(s.output().split(CLEAR_SCREEN)).toHaveLength(2);
+    const view = screenLines(s);
+    for (const name of ["claude", "codex", "opencode", "auggie"]) expect(view.filter((l) => new RegExp(`\\d ${name} `).test(l))).toHaveLength(1);
+    expect(view.filter((l) => l.startsWith("↑↓ move"))).toHaveLength(1);
+    expect(view.filter((l) => l.startsWith("Choose the harnesses"))).toHaveLength(1);
+    expect(view[0]).toBe("Choose the harnesses acp-tui may start:");
+    expect(view.every((l) => Bun.stringWidth(l) <= 99)).toBe(true);
+    // The scrollback is kept: no CSI 3J.
+    expect(s.output()).not.toContain("\x1b[3J");
+    expect(view[3]).toStartWith("> [ ] 2 codex");
+    await s.keys(KEY.enter);
+    expect((await pending).kind).toBe("accept");
+    expect(screenLines(s).filter((l) => /\d opencode /.test(l))).toHaveLength(1);
+  });
+
+  test("a key while a resize is pending redraws at once, then handles the key", async () => {
+    const s = screen({ cols: 80 });
+    const pending = askList(s.io, HARNESSES);
+    await s.flush();
+    await s.resize(50);
+    await s.keys(KEY.down);
+    expect(s.output().split(CLEAR_SCREEN)).toHaveLength(2);
+    expect(screenLines(s)[3]).toBe("> [ ] 2 codex     Codex        not found");
+    // The timer was cancelled: nothing more is drawn when it would have fired.
+    const before = s.output().length;
+    await afterResize(s);
+    expect(s.output().length).toBe(before);
+    await s.keys(KEY.enter);
+    await pending;
   });
 
   test("Resize with no resize event (Windows): the width is polled on the next key", async () => {
@@ -140,10 +204,10 @@ describe("Keyboard checklist", () => {
     await s.resize(50, false);
     expect(s.output().length).toBe(output);
     await s.keys(KEY.down);
-    const lines = s.lines();
-    const drawn = lines.length - 6;
-    expect(lines[drawn]).toBe("");
-    expect(lines[drawn + 2]).toBe("> [ ] 2 codex     Codex        not found");
+    const view = screenLines(s);
+    expect(view[0]).toBe("Choose the harnesses acp-tui may start:");
+    expect(view[3]).toBe("> [ ] 2 codex     Codex        not found");
+    expect(s.output().split(CLEAR_SCREEN)).toHaveLength(2);
     await s.keys(KEY.esc);
     s.clock.advance(ESC_DELAY_MS);
     expect(await pending).toEqual({ kind: "cancel" });
@@ -240,11 +304,12 @@ describe("Short terminal", () => {
     }
   });
 
-  test("a resize to fewer lines redraws below with the new window, focus and values unchanged", async () => {
+  test("a resize to fewer lines redraws at the top with the new window, focus and values unchanged", async () => {
     const s = screen({ rows: 20 });
     const pending = askList(s.io, TEN);
     await s.keys("5", KEY.space);
     await s.resize(80, true, 8);
+    await afterResize(s);
     const view = viewport(s);
     const hint = view.lastIndexOf(CHECKLIST_HINT);
     expect(view.slice(hint - 5, hint)).toEqual(["  ↑ 2 more", "  [ ] 3  row3", "  [ ] 4  row4", "> [x] 5  row5", "  ↓ 5 more"]);
@@ -646,9 +711,11 @@ describe("Heading wrapping", () => {
     const pending = askList(s.io, SPEC);
     await s.keys(KEY.down);
     await s.resize(34, true);
+    s.clock.advance(RESIZE_DEBOUNCE_MS);
+    await s.flush();
     const view = s.lines();
     const at = view.map((l, i) => (l.startsWith("No harness is enabled") ? i : -1)).filter((i) => i >= 0).at(-1)!;
-    expect(at).toBeGreaterThan(0);
+    expect(at).toBe(0);
     const redrawn = view.slice(at, view.findIndex((l, i) => i > at && l.startsWith("  [ ] 1")));
     expect(redrawn.length).toBeGreaterThan(1);
     expect(redrawn.every((l) => l.length <= 33)).toBe(true);

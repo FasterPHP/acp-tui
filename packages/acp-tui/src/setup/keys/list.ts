@@ -8,13 +8,20 @@
 //
 // Two kinds: a `checklist`, where every row has a value from its own set (a tick box's two, or more,
 // as `setup paseo`'s three-way choice), and a `pick`, where one row is chosen. Drawing uses only CR,
-// `CSI <n> A` (up) and `CSI 2K` (erase the line): never `CSI s` and `CSI u` (JediTerm ignores them)
-// and never an absolute position. Every line is cut to the terminal's width less one column, so no
-// line wraps and the count of lines to move up is exact; the detail at a row's end is what is cut,
-// with `…`. While the list is live the cursor is hidden and parked at the start of the line below
-// it. After a resize the list is drawn again in full below a blank line, since the terminal's
-// reflow makes the old lines' height unknowable. When the list ends it is drawn a last time with no
-// focus marker and no hint row, and the cursor shown, so the scrollback keeps the answer.
+// `CSI <n> A` (up) and `CSI 2K` (erase the line): never `CSI s` and `CSI u` (JediTerm ignores them),
+// and an absolute position only after a resize (below). Every line (heading, rows, notes, hint) is
+// cut or wrapped to the terminal's width less one column, so no line wraps and the count of lines to
+// move up is exact; the detail at a row's end is what is cut, with `…`. While the list is live the
+// cursor is hidden and parked at the start of the line below it. When the list ends it is drawn a
+// last time with no focus marker and no hint row, and the cursor shown, so the scrollback keeps the
+// answer.
+//
+// A resize makes the old lines' height unknowable (terminals reflow wrapped lines, each its own
+// way), so moving up by the count drawn would leave copies behind. Instead the visible screen is
+// cleared (`CSI H`, then `CSI J`; never `CSI 3J`, so the scrollback stays) and the whole live block,
+// heading included, drawn again at the top. Resize events are debounced (`RESIZE_DEBOUNCE_MS`), so
+// a drag draws once, at the end; a key that arrives while one is pending, or after a size change
+// with no event (Windows, where the size is polled per key), redraws first.
 //
 // A list taller than the terminal is shown as a window that scrolls with the focus: the live drawing
 // (heading, visible rows, notes, hint) never takes more than the terminal's height less one line,
@@ -31,7 +38,7 @@
 // the focus and every value the user changed stay. The widget does not know what a refresh does.
 //
 // No OpenTUI here (test/setup/import-graph.test.ts).
-import { KeyDecoder, type Clock, type Key } from "./decode.ts";
+import { KeyDecoder, realClock, type Clock, type Key } from "./decode.ts";
 
 /** Where the list is drawn and its keys read. `terminal.ts` gives one over the process's streams;
  *  tests inject their own. */
@@ -156,6 +163,11 @@ const DIM_OFF = `${CSI}22m`;
 export const HIDE_CURSOR = `${CSI}?25l`;
 export const SHOW_CURSOR = `${CSI}?25h`;
 const ERASE_LINE = `${CSI}2K`;
+/** Home, then erase from there to the end of the screen: the visible screen cleared, the scrollback
+ *  kept (no `CSI 3J`). Used only after a resize. */
+export const CLEAR_SCREEN = `${CSI}H${CSI}J`;
+/** How long the list waits after the last resize event before drawing again. */
+export const RESIZE_DEBOUNCE_MS = 50;
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
@@ -413,12 +425,22 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       drawnLines = texts.length;
     };
     const sizeChanged = (): boolean => io.columns() !== drawnColumns || io.rows?.() !== drawnHeight;
-    const redrawBelow = (): void => {
+    const clock = io.clock ?? realClock;
+    // A resize event seen but not yet drawn for, and its debounce timer.
+    let resizePending = false;
+    let resizeTimer: unknown = null;
+    const cancelResize = (): void => {
+      if (resizeTimer !== null) clock.clearTimeout(resizeTimer);
+      resizeTimer = null;
+      resizePending = false;
+    };
+    /** The visible screen cleared and the live block drawn again at its top, for the new size. */
+    const redrawAtTop = (): void => {
+      cancelResize();
       drawnColumns = io.columns();
       drawnHeight = io.rows?.();
       window = { start: window.start, size: windowSize(spec, drawnHeight, limit()) };
-      // The cursor is on the empty line below the list: that becomes the blank line.
-      io.write("\r\n");
+      io.write(CLEAR_SCREEN);
       drawnLines = 0;
       draw(true);
     };
@@ -432,6 +454,9 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       for (const stop of stops.splice(0)) stop();
       decoder.dispose();
       try {
+        // The final drawing moves up over the live one: after a resize not yet drawn for, that is
+        // drawn again first, so the count is right.
+        if (resizePending || sizeChanged()) redrawAtTop();
         draw(false, spec.kind === "pick" && outcome.kind === "accept" ? state.focus : undefined);
         io.write(SHOW_CURSOR);
       } catch (error) {
@@ -443,6 +468,7 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
     const fail = (error: unknown): void => {
       if (done) return;
       done = true;
+      cancelResize();
       for (const stop of stops.splice(0)) stop();
       decoder.dispose();
       reject(error);
@@ -490,7 +516,7 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
     const handle = (key: Key): void => {
       if (done) return;
       try {
-        if (sizeChanged()) redrawBelow();
+        if (resizePending || sizeChanged()) redrawAtTop();
         let changed = false;
         // The focus only ever rests on a selectable row: a move passes over disabled ones.
         const chooseable = rows.flatMap((row, i) => (selectable(row) ? [i] : []));
@@ -555,11 +581,19 @@ export function askList(io: KeyIo, initial: ListSpec): Promise<ChecklistOutcome 
       if (io.onResize !== undefined) {
         stops.push(io.onResize(() => {
           if (done) return;
-          try {
-            if (sizeChanged()) redrawBelow();
-          } catch (error) {
-            fail(error);
-          }
+          // Every event restarts the wait; the redraw is made even when the size ends where it
+          // began, since the terminal has reflowed the lines in between.
+          if (resizeTimer !== null) clock.clearTimeout(resizeTimer);
+          resizePending = true;
+          resizeTimer = clock.setTimeout(() => {
+            resizeTimer = null;
+            if (done) return;
+            try {
+              redrawAtTop();
+            } catch (error) {
+              fail(error);
+            }
+          }, RESIZE_DEBOUNCE_MS);
         }));
       }
     } catch (error) {
