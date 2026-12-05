@@ -185,15 +185,15 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["1p", "", "2", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
-    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude" and "fallback": "direct"; line 3)\n  default_agent_server set to codex (line 6)\n`);
+    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n`);
     expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nchanged\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
     expect(readFileSync(join(w.dir, "config.jsonc.20261203-153012.bak"), "utf8")).toBe(TWO);
     expect(out).toContain(
-      `changed\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude" and "fallback": "direct"; line 3)\n  default_agent_server set to codex (line 6)\n\nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
+      `changed\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n\nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
     );
-    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", fallback: "direct" });
-    expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct" },`);
+    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", fallback: "direct", paseo_start: "always" });
+    expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always" },`);
   });
 
   test("n at the confirmation writes nothing", async () => {
@@ -204,20 +204,22 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(backups(w)).toEqual([]);
   });
 
-  test("Three Paseo sessions: codex changed to direct only; the preview and the report count them, and the index still holds them", async () => {
+  test("Setup writes the start value, direct only: codex keeps its provider and gains paseo_start never; its sessions recorded through Paseo stay as they are, and no sessions block is printed", async () => {
     const w = world(TWO);
     const index = openSessionIndex({ env: w.env });
     for (const id of ["p1", "p2", "p3"]) index.record({ agent: "codex", sessionId: id, directory: w.home, transport: "paseo" });
-    index.record({ agent: "codex", sessionId: "d1", directory: w.home, transport: "direct" });
-    index.record({ agent: "claude", sessionId: "p4", directory: w.home, transport: "paseo" });
     const indexBytes = readFileSync(index.path, "utf8");
     const io = streams(true, ["2n", "", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
-    const line = "codex has 3 sessions recorded through Paseo; acp-tui cannot reopen them without paseo_provider, Paseo's apps still can";
-    expect(io.out()).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: direct only (removed paseo_provider; line 4)\n  ${line}\n`);
-    expect(io.out()).toContain(`sessions left in Paseo\n  ${line}\n`);
+    expect(io.out()).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: direct only (set "paseo_start": "never"; line 4)\nWrite these changes`);
+    expect(io.out()).not.toContain("sessions left in Paseo");
+    expect(io.out()).not.toContain("recorded through Paseo");
     expect(readFileSync(index.path, "utf8")).toBe(indexBytes);
-    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [] });
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never" });
+    // Read back, the row starts at direct only.
+    const again = streams(true, ["q"]);
+    await runSetupCommand(["paseo", "--plain"], again, context(w));
+    expect(again.out()).toMatch(/2 codex +\[direct only\] +Provider: codex\n/);
   });
 
   test("Named on the command line: --harness claude=direct-start --yes without a terminal asks nothing, writes paseo_provider and paseo_start, exits 0", async () => {
@@ -225,16 +227,20 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--harness", "claude=direct-start", "--yes"], io, context(w))).toBe(0);
     expect(io.asked()).toBe(0);
-    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", paseo_start: "direct" });
+    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", paseo_start: "on_move" });
     expect(io.out()).toContain("kept a backup of the previous file\n");
   });
 
-  test("Named on the command line, Sessions left behind: --yes still prints the count in the report", async () => {
+  test("Setup writes the start value with --harness: on_move, always and never, each replacing the value before it in place", async () => {
     const w = world(TWO);
-    openSessionIndex({ env: w.env }).record({ agent: "codex", sessionId: "p1", directory: w.home, transport: "paseo" });
-    const io = streams(false);
-    expect(await runSetupCommand(["paseo", "--harness=codex=direct", "--yes"], io, context(w))).toBe(0);
-    expect(io.out()).toContain("sessions left in Paseo\n  codex has 1 session recorded through Paseo; acp-tui cannot reopen it without paseo_provider, Paseo's apps still can\n");
+    const run = (value: string) => runSetupCommand(["paseo", `--harness=codex=${value}`, "--yes"], streams(false), context(w));
+    expect(await run("direct-start")).toBe(0);
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "on_move" });
+    expect(await run("paseo")).toBe(0);
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always", fallback: "direct" });
+    expect(await run("direct")).toBe(0);
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never", fallback: "direct" });
+    expect(readFileSync(w.file, "utf8").split(`"paseo_start"`).length - 1).toBe(1);
   });
 
   test("--default alone answers the questions too: on a terminal nothing is asked about the rows, the default is set and the rows stay", async () => {
@@ -301,7 +307,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["1n", "", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("  1 codex   [direct only]                            Provider: codex (Codex), unavailable in Paseo, no fallback\n");
-    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [] });
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never" });
     expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"] });
   });
 
@@ -312,7 +318,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie), from a commented line\n");
     const after = readFileSync(w.file, "utf8");
-    expect(after).toBe(text.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback"`, `"fallback"`));
+    expect(after).toBe(text.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback": "direct"`, `"fallback": "direct",\n      "paseo_start": "always"`));
     expect(after.split(`"paseo_provider"`).length - 1).toBe(1);
     expect(backups(w).length).toBe(1);
     const check = Bun.spawnSync([process.execPath, join(import.meta.dir, "../../src/cli.ts"), "config", "--check"], { cwd: w.home, env: w.env });
@@ -324,7 +330,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const w = world(text, ["--paseo-daemon", "down"]);
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--harness", "auggie=paseo", "--yes"], io, context(w))).toBe(0);
-    expect(readFileSync(w.file, "utf8")).toBe(text.replace(`//"paseo_provider": "auggie-acp"`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback"`, `"fallback"`));
+    expect(readFileSync(w.file, "utf8")).toBe(text.replace(`//"paseo_provider": "auggie-acp"`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback": "direct",`, `"fallback": "direct",\n      "paseo_start": "always",`));
   });
 
   test("Direct only leaves comments alone: accepting auggie at direct only writes nothing and keeps its commented lines", async () => {
@@ -341,7 +347,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("  1 auggie  [direct only]                            Provider: auggie-acp (Auggie), matched by name\n");
-    expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+    expect(entry(readFileSync(w.file, "utf8"), "auggie")).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct", paseo_start: "always" });
   });
 
   test("Two prefix matches give none: with auggie-acp and auggie-beta listed, auggie is an x row", async () => {
@@ -373,7 +379,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const fault = (t: string) => t.replace(`"fallback": "direct"`, `"fallback": "never"`);
     expect(await runSetupCommand(["paseo", "--harness", "claude=paseo", "--yes"], io, context(w, { fault }))).toBe(1);
     expect(io.err()).toContain("did not check out (the claude entry is not as planned");
-    expect(io.err()).toContain(`To do it by hand:\n  in the claude entry of agent_servers: set "paseo_provider": "claude", "fallback": "direct"\n`);
+    expect(io.err()).toContain(`To do it by hand:\n  in the claude entry of agent_servers: set "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always"\n`);
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
     expect(backups(w)).toEqual([]);
   });

@@ -40,10 +40,10 @@ describe("the configuration's JSON Schema", () => {
     expect(schema.properties.$schema.type).toBe("string");
   });
 
-  test("an agent_servers entry's paseo_start is an enumeration of paseo and direct, with no default and a description", () => {
+  test("an agent_servers entry's paseo_start is an enumeration of always, on_move and never, with no default and a description", () => {
     const schema = JSON.parse(configJsonSchemaText());
     const entry = schema.properties.agent_servers.additionalProperties;
-    expect(entry.properties.paseo_start).toMatchObject({ type: "string", enum: ["paseo", "direct"] });
+    expect(entry.properties.paseo_start).toMatchObject({ type: "string", enum: ["always", "on_move", "never"] });
     expect(entry.properties.paseo_start.default).toBeUndefined();
     expect(entry.properties.paseo_start.description).toContain("Only with paseo_provider");
     expect(entry.required).toEqual(["command"]);

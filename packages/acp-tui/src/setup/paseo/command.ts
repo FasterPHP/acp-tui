@@ -22,7 +22,6 @@
 // something missing; 2 a bad argument. Nothing here loads OpenTUI or Solid.
 import { parse } from "jsonc-parser";
 import { DEFAULT_PASEO_BRIDGE } from "../../agent/catalogue.ts";
-import { openSessionIndex } from "../../session/session-index.ts";
 import { blockLines, checkLines, readSetupFile, REPORT_HEADINGS, shortPath } from "../apply.ts";
 import { describeChange } from "../edit.ts";
 import type { ListRow, ListValue } from "../keys/list.ts";
@@ -147,28 +146,11 @@ function rowDetail(provider: HarnessProvider, entry: unknown): string {
   return parts.join(", ");
 }
 
-/** The sessions of `name` the index records through Paseo (read only; nothing is changed). */
-function paseoSessionCount(name: string, env: Readonly<Record<string, string | undefined>>): number {
-  try {
-    return openSessionIndex({ env }).listAll().filter((r) => r.agent === name && r.transport === "paseo").length;
-  } catch {
-    return 0;
-  }
-}
-
-/** The line for sessions a change to `direct only` leaves in Paseo (design D8). */
-export function leftInPaseoLine(name: string, count: number): string {
-  return `${name} has ${count} ${count === 1 ? "session" : "sessions"} recorded through Paseo; acp-tui cannot reopen ${count === 1 ? "it" : "them"} without paseo_provider, Paseo's apps still can`;
-}
-
 /** A change as the preview and the report list it. */
 function changeLine(change: PaseoChange): string {
   if (change.kind === "entry") return `${change.name}: ${paseoLabel(change.to)} (${opsText(change.ops)}; line ${change.line})`;
   return `${describeChange(change)} (line ${change.line})`;
 }
-
-/** The report heading of the sessions left in Paseo. */
-export const LEFT_IN_PASEO_HEADING = "sessions left in Paseo";
 
 /** Runs `acp-tui setup paseo ...` (the arguments after `paseo`); returns the exit status. */
 export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo, context: SetupContext = {}): Promise<number> {
@@ -309,14 +291,9 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       out([`Nothing needs changing; ${path} was not written.`]);
       return 0;
     }
-    const left = rows
-      .filter((r) => r.to === "direct" && start.get(r.name) !== "direct")
-      .map((r) => [r.name, paseoSessionCount(r.name, env)] as const)
-      .filter(([, n]) => n > 0)
-      .map(([name, n]) => leftInPaseoLine(name, n));
     const lines = planned.changes.map(changeLine);
     if (terminal && !parsed.yes) {
-      out(["", `Setup will change ${path}:`, ...lines.map((l) => `  ${l}`), ...left.map((l) => `  ${l}`)]);
+      out(["", `Setup will change ${path}:`, ...lines.map((l) => `  ${l}`)]);
       if (!(await confirm(prompter.lines(), path))) {
         out(["Nothing was written."]);
         return 1;
@@ -333,7 +310,6 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
         [REPORT_HEADINGS.changes, lines],
         [REPORT_HEADINGS.wrote, [path]],
         [REPORT_HEADINGS.backup, [shortPath(written.backup, context), `  to undo: ${undoCommand(written.backup, written.target, platform)}`]],
-        [LEFT_IN_PASEO_HEADING, left],
         [REPORT_HEADINGS.problems, checkLines(context)],
       ]),
     ]);

@@ -110,6 +110,8 @@ export const ADD_DIRECTORY_REFUSED_OPENING = "a directory can be added once the 
 /** "Move this session to Paseo" (phase-2c design D10; spec tui-paseo "Move this session to Paseo"
  *  and "Moves recorded and undone on failure"): the notices. */
 export const MOVE_NEEDS_PROVIDER = "set paseo_provider on this harness to move its sessions to Paseo";
+/** For an entry with `"paseo_start": "never"`, which behaves as if it had no `paseo_provider`. */
+export const MOVE_NEVER = 'this harness has "paseo_start": "never"; set it to "on_move" to move its sessions to Paseo';
 export const MOVE_ALREADY_PASEO = "this session is already in Paseo";
 export const MOVE_REFUSED_RUNNING = "a session can be moved to Paseo once the turn has ended";
 export const MOVE_REFUSED_PERMISSION = "a session can be moved to Paseo once the permission request is answered";
@@ -912,6 +914,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     }
     const provider = found?.paseoProvider;
     if (!found || provider === undefined) return refuse(MOVE_NEEDS_PROVIDER);
+    if (found.paseoStart === "never") return refuse(MOVE_NEVER);
     if (session.turn?.openPermissionToolCallId) return refuse(MOVE_REFUSED_PERMISSION);
     if (session.state !== "idle") return refuse(MOVE_REFUSED_RUNNING);
     if (session.opening !== null) return refuse(MOVE_REFUSED_OPENING);
@@ -926,7 +929,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     if (state !== using) return "cancelled";
 
     // 2. The bridge, beside the running harness: the entry's Paseo launch, looked up here whatever
-    // the entry's `paseo_start` (a direct-start entry never looked for it before); a missing bridge
+    // the entry's `paseo_start` (an `on_move` entry never looked for it before); a missing bridge
     // refuses the move with the harness still running.
     let run: EntryRun;
     try {

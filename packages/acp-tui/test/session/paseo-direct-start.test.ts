@@ -15,7 +15,7 @@ import { resolveLaunch } from "../../src/agent/resolve.ts";
 import { mergeSessions } from "../../src/overlay/sessions.ts";
 import { openSessionIndex, type SessionIndex } from "../../src/session/session-index.ts";
 import { SessionOpenFailure } from "../../src/session/start.ts";
-import { createSessionSwitcher, type SessionSwitcher } from "../../src/session/switch.ts";
+import { createSessionSwitcher, MOVE_NEVER, type SessionSwitcher } from "../../src/session/switch.ts";
 import { FAKE_AGENT_MAIN, rejectionOf } from "../agent/fake-agent-command.ts";
 
 let switcher: SessionSwitcher | null = null;
@@ -43,6 +43,8 @@ interface WorldOptions {
   /** Arguments for fake-agent `paseo` as the bridge; `missing`: no bridge on the entry's `PATH`. */
   readonly bridge?: readonly string[] | "missing";
   readonly fallback?: boolean;
+  /** The entry's `paseo_start` (default `on_move`). */
+  readonly start?: "always" | "on_move" | "never";
   /** The direct harness's stored sessions and the bridge's. */
   readonly directSessions?: readonly unknown[];
   readonly bridgeSessions?: readonly unknown[];
@@ -80,7 +82,7 @@ function world(options: WorldOptions = {}) {
     args: [FAKE_AGENT_MAIN, "--scenario", "basic", "--delay-scale", "0", "--log", directLog, "--list", "--load", "--sessions", directStore],
     env,
     paseo_provider: "fake2",
-    paseo_start: "direct",
+    paseo_start: options.start ?? "on_move",
     ...(options.fallback ? { fallback: "direct" } : {}),
   };
   const catalogue = buildAgentCatalogue(JSON.stringify({ agent_servers: { fake: entry }, ...paseo }), join(dir, "config.jsonc"));
@@ -265,5 +267,47 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo from a
     expect(after.controller.getSession().connection).not.toBe("disconnected");
     expect(w.direct().some((r) => r.method === "session/close" || r.method === "session/cancel")).toBe(false);
     expect(w.index.list({ agent: "fake" }).find((r) => r.sessionId === id)?.movedTo).toBeUndefined();
+  }, 30000);
+});
+
+describe.skipIf(process.platform === "win32")("An entry with paseo_start never", () => {
+  test("Start never behaves as no provider: with Paseo down and a fallback, a new session starts direct with no card, no bridge and no notice, and the move is refused", async () => {
+    const w = world({ start: "never", fallback: true, bridge: ["--paseo-daemon", "down"] });
+    expect(w.launch.transport).toBe("direct");
+    expect(w.launch.paseoProvider).toBeUndefined();
+    expect(w.launch.paseoRun).toBeUndefined();
+    expect(w.launch.fallback).toBeUndefined();
+    await w.switcher.start();
+    await answerOnePrompt(w);
+    const id = w.switcher.current()!.controller.getSession().id!;
+    expect(w.cards).toEqual([]);
+    expect(w.notices).toEqual([]);
+    expect(w.switcher.current()!.launch.transportNotices).toBeUndefined();
+    expect(w.index.list({ agent: "fake" }).find((r) => r.sessionId === id)?.transport).toBe("direct");
+    // `/new` is direct too.
+    expect(await w.switcher.choose({ kind: "new", agent: "fake", current: true })).toBeNull();
+    expect(w.switcher.current()!.launch.transport).toBe("direct");
+    await answerOnePrompt(w);
+    // No move offered: the move is refused before anything is asked or started.
+    let asked = false;
+    expect(
+      await w.switcher.moveToPaseo(async () => {
+        asked = true;
+        return "move";
+      }),
+    ).toBe("refused");
+    expect(asked).toBe(false);
+    expect(w.notices).toEqual([MOVE_NEVER]);
+    expect(w.bridgeStarted()).toBe(false);
+  }, 30000);
+
+  test("Start never: a session recorded through Paseo still reopens through the bridge with -c", async () => {
+    const w = world({ start: "never", session: { kind: "continue" }, bridgeSessions: [], records: movedRecords });
+    writeFileSync(join(w.dir, "direct-store.json"), JSON.stringify({ sessions: directStored(w.repo) }));
+    writeFileSync(join(w.dir, "bridge-store.json"), JSON.stringify({ sessions: bridgeStored(w.repo) }));
+    await w.switcher.prepare();
+    await w.switcher.start();
+    expect(w.switcher.current()!.launch.transport).toBe("paseo");
+    expect(w.switcher.current()!.controller.getSession().id).toBe("paseo-p");
   }, 30000);
 });

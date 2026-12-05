@@ -26,11 +26,14 @@ import type { InstallKind } from "../install-kind.ts";
 import { sanitise } from "acp-model";
 import { parseConfigText, type ParsedSource } from "../config/load.ts";
 import { formatProblem } from "../config/problems.ts";
-import { AgentServerSchema } from "../config/schema.ts";
+import { AgentServerSchema, type PASEO_STARTS } from "../config/schema.ts";
 import { readConfigFile, userConfigFile } from "../config/sources.ts";
 import { defaultNotConfigured, exampleHarnesses, exampleRefusal, noDefaultChosen, noHarnessEnabled } from "./examples.ts";
 import { DEFAULT_STARTUP_TIMEOUT_SECONDS, LEGACY_DEFAULT_HARNESS } from "./command.ts";
 import { hintsFor } from "./hints.ts";
+
+/** An `agent_servers` entry's `paseo_start`. */
+export type PaseoStart = (typeof PASEO_STARTS)[number];
 
 /** A launchable agent: its name, the command and its arguments, and environment added to acp-tui's own. */
 export interface AgentEntry {
@@ -54,8 +57,9 @@ export interface AgentEntry {
   readonly paseoProvider?: string;
   /** The entry's `fallback`: with `direct`, its own command runs when the bridge cannot. */
   readonly fallback?: "direct";
-  /** The entry's `paseo_start`: with `direct`, new sessions run its own command (absent: `paseo`). */
-  readonly paseoStart?: "paseo" | "direct";
+  /** The entry's `paseo_start`: `on_move` and `never` run new sessions by its own command, `never`
+   *  as if it had no `paseo_provider` (absent: `always`, through Paseo). */
+  readonly paseoStart?: PaseoStart;
 }
 
 /** The `paseo` section: the bridge's command and the arguments added for every Paseo harness. */

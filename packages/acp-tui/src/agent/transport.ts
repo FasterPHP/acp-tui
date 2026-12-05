@@ -3,8 +3,10 @@
 // directly, by the entry's own `command` and `args`, or through Paseo, by the bridge
 // (`paseo.command`, then `paseo.args`, then `--provider <paseo_provider>`) for an entry with
 // `paseo_provider`. Either way the harness keeps the entry's name, `env` and start-up timeout. An
-// entry with `"paseo_start": "direct"` runs its new sessions directly ("Sessions that start direct"),
-// and only a move, or a session recorded through Paseo, starts its bridge.
+// entry with `"paseo_start": "on_move"` runs its new sessions directly ("Sessions that start direct"),
+// and only a move, or a session recorded through Paseo, starts its bridge. An entry with
+// `"paseo_start": "never"` runs as if it had no `paseo_provider`; only a session recorded through
+// Paseo still opens through the bridge.
 //
 // The fields this module gives are what a launch runs: `command` and `args` are always the program
 // that is started, so everything that compares or prints a launch's command line (a switch keeping
@@ -121,16 +123,18 @@ export interface EntryRunOptions {
   readonly exists?: ProgramExists;
   /** Where a new or unindexed session starts, in place of the entry's `paseo_start`: `paseo` for
    *  the move to Paseo, which needs the bridge whatever the entry starts with. */
-  readonly start?: "paseo" | "direct";
+  readonly start?: Transport;
 }
 
 /**
  * What runs for `entry`: for an entry without `paseo_provider` its own command; for one with it the
  * bridge, unless the session being reopened is recorded as direct (then its own command, with a
  * notice that it can be moved when the entry starts in Paseo, and none when it has
- * `"paseo_start": "direct"`), the entry has `"paseo_start": "direct"` and the session is new or not
+ * `"paseo_start": "on_move"`), the entry has `"paseo_start": "on_move"` and the session is new or not
  * in the index (its own command, no notice, and the bridge not looked up: spec tui-paseo "Sessions
- * that start direct"), or the bridge is not found and the entry has `"fallback": "direct"` (its own
+ * that start direct"), the entry has `"paseo_start": "never"` and the session is not recorded
+ * through Paseo (its own command and nothing of Paseo, exactly as without `paseo_provider`, unless
+ * `options.start` asks for Paseo), or the bridge is not found and the entry has `"fallback": "direct"` (its own
  * command, with the fallback's notice). Throws `PaseoBridgeMissingError` when the bridge
  * is not found otherwise (a session recorded through Paseo is never opened directly: the direct
  * harness does not know its ID), and `PaseoProviderGoneError` for a session recorded through Paseo
@@ -149,9 +153,12 @@ export function entryRun(entry: AgentEntry, catalogue: Pick<AgentCatalogue, "pas
     if (recorded === "paseo") throw new PaseoProviderGoneError(options.sessionId ?? "", entry.name);
     return { ...direct, ...shared, transport: "direct" };
   }
+  // `never`: the entry is as if it had no provider (no card, fallback, move notice or Paseo run); a
+  // session recorded through Paseo still reopens through the bridge, below.
+  if (entry.paseoStart === "never" && recorded !== "paseo" && options.start === undefined) return { ...direct, ...shared, transport: "direct" };
   const paseo = paseoRunOf(catalogue.paseo ?? DEFAULT_PASEO_BRIDGE, provider);
   const both = { paseoProvider: provider, ...(entry.fallback ? { fallback: entry.fallback } : {}), directRun: direct, paseoRun: paseo };
-  const startsDirect = (options.start ?? entry.paseoStart ?? "paseo") === "direct";
+  const startsDirect = (options.start ?? (entry.paseoStart === "on_move" ? "direct" : "paseo")) === "direct";
   // The notice is for a session that is direct although its entry starts in Paseo; an entry that
   // starts direct chose this, so it says nothing.
   if (recorded === "direct") return { ...direct, ...shared, ...both, transport: "direct", ...(startsDirect ? {} : { transportNotices: [MOVE_TO_PASEO_NOTICE] }) };

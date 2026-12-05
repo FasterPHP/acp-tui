@@ -3,22 +3,23 @@
 // checks, backs up and reports"). The first setup that changes existing entries, limited to three
 // keys inside the chosen entries, plus the default:
 //
-// | value          | label                                  | the entry after writing                               |
-// | `direct`       | `direct only`                          | no `paseo_provider`, `fallback` or `paseo_start`      |
-// | `paseo`        | `Paseo: start in Paseo`                | `paseo_provider`, `"fallback": "direct"`, no start    |
-// | `direct-start` | `Paseo: start direct, move when wanted` | `paseo_provider`, `"paseo_start": "direct"`; `fallback` kept |
+// | value          | label                                   | the entry after writing                                          |
+// | `direct`       | `direct only`                           | `"paseo_start": "never"` when it has `paseo_provider` (kept, with `fallback`); else unchanged |
+// | `paseo`        | `Paseo: start in Paseo`                 | `paseo_provider`, `"fallback": "direct"`, `"paseo_start": "always"` |
+// | `direct-start` | `Paseo: start direct, move when wanted` | `paseo_provider`, `"paseo_start": "on_move"`; `fallback` kept     |
+//
+// Setup writes `paseo_start` with every choice it writes, so the file says which one was made; an
+// entry that never had a `paseo_provider` gains no Paseo keys for `direct only`. Setup only sets
+// keys, never removes one.
 //
 // The edits are made on the text, planned from the parse tree, so every byte outside them stays
 // (jsonc-parser's `modify` was tried and rejected: it reformats the property before an insertion,
 // `["acp"]` becoming three lines, and moves a removed property's comment onto another line):
 //
 // - A one-line entry stays on one line: a key is inserted as `, "key": value` after the entry's last
-//   kept property, removed with the `, ` before it, and a value is replaced in place.
+//   property, and a value is replaced in place.
 // - A multi-line entry gets each new key on a line of its own after its last property, at that
-//   property's indentation, with the entry's own comma style; a key alone on its line(s) is removed
-//   with its line(s).
-// - A removal that would take a comment with it is refused: nothing is written, and the keys to set
-//   by hand are printed.
+//   property's indentation, with the entry's own comma style.
 //
 // - A key to set that the entry has only as a commented-out line (`// "paseo_provider": "x",`, see
 //   `commentedKeys`) is uncommented in place, with the value set, before the rest is planned, so the
@@ -50,19 +51,20 @@ export const paseoLabel = (value: PaseoValue): string => PASEO_VALUES.find((v) =
 export type PaseoKey = "paseo_provider" | "fallback" | "paseo_start";
 export const PASEO_KEYS: readonly PaseoKey[] = ["paseo_provider", "fallback", "paseo_start"];
 
-/** One key to set (to a string) or remove (`undefined`). */
+/** One key to set. */
 export interface KeyOp {
   readonly key: PaseoKey;
-  readonly value: string | undefined;
+  readonly value: string;
 }
 
-/** An entry's value now: no `paseo_provider` is `direct`; with it, `"paseo_start": "direct"` is
- *  `direct-start`, anything else `paseo`. */
+/** An entry's value now: no `paseo_provider`, or `"paseo_start": "never"`, is `direct`;
+ *  `"paseo_start": "on_move"` is `direct-start`; `always` or no `paseo_start` is `paseo`. */
 export function entryValue(entry: unknown): PaseoValue {
   const object = entry !== null && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
   const provider = object["paseo_provider"];
   if (typeof provider !== "string" || provider === "") return "direct";
-  return object["paseo_start"] === "direct" ? "direct-start" : "paseo";
+  const start = object["paseo_start"];
+  return start === "never" ? "direct" : start === "on_move" ? "direct-start" : "paseo";
 }
 
 /** The keys to change so that `entry` reads as `to` with `provider` (only those that differ). */
@@ -72,29 +74,27 @@ export function keyOps(entry: unknown, to: PaseoValue, provider: string): KeyOp[
   const set = (key: PaseoKey, value: string) => {
     if (object[key] !== value) ops.push({ key, value });
   };
-  const remove = (key: PaseoKey) => {
-    if (key in object) ops.push({ key, value: undefined });
-  };
-  if (to === "direct") for (const key of PASEO_KEYS) remove(key);
-  else {
-    // The entry's own provider is kept (design D7); only a missing one is set.
-    const own = object["paseo_provider"];
-    if (typeof own !== "string" || own === "") set("paseo_provider", provider);
-    if (to === "paseo") {
-      set("fallback", "direct");
-      remove("paseo_start");
-    } else set("paseo_start", "direct");
+  const own = object["paseo_provider"];
+  const hasProvider = typeof own === "string" && own !== "";
+  if (to === "direct") {
+    // The provider is kept, so switching back later is one value; an entry without one gains
+    // nothing (`paseo_start` needs `paseo_provider`).
+    if (hasProvider) set("paseo_start", "never");
+    return ops;
   }
+  // The entry's own provider is kept (design D7); only a missing one is set.
+  if (!hasProvider) set("paseo_provider", provider);
+  if (to === "paseo") {
+    set("fallback", "direct");
+    set("paseo_start", "always");
+  } else set("paseo_start", "on_move");
   return ops;
 }
 
 /** `entry` with `ops` applied, as the check expects it. */
 export function applyOps(entry: unknown, ops: readonly KeyOp[]): Record<string, unknown> {
   const out: Record<string, unknown> = { ...(entry as Record<string, unknown>) };
-  for (const op of ops) {
-    if (op.value === undefined) delete out[op.key];
-    else out[op.key] = op.value;
-  }
+  for (const op of ops) out[op.key] = op.value;
   return out;
 }
 
@@ -116,11 +116,11 @@ export interface PaseoPlan {
   readonly changes: readonly PaseoChange[];
 }
 
-/** Why nothing is written: the file does not parse or has no `agent_servers` object, a removal
- *  would take a comment, or the result failed its check; with the keys to set by hand. */
+/** Why nothing is written: the file does not parse or has no `agent_servers` object, or the result
+ *  failed its check; with the keys to set by hand. */
 export interface PaseoRefusal {
   readonly ok: false;
-  readonly reason: "parse" | "shape" | "comment" | "check";
+  readonly reason: "parse" | "shape" | "check";
   readonly message: string;
   readonly failures: readonly string[];
   readonly manual: readonly string[];
@@ -136,22 +136,18 @@ export interface PaseoPlanOptions {
 const pair = (key: string, value: string): string => `${JSON.stringify(key)}: ${JSON.stringify(value)}`;
 
 /** What a change does to its entry, in words: `set "paseo_provider": "claude" and "fallback":
- *  "direct"`, `removed paseo_provider and fallback`. */
+ *  "direct"`. */
 export function opsText(ops: readonly KeyOp[]): string {
   const join = (items: string[]) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
-  const sets = ops.filter((o) => o.value !== undefined).map((o) => pair(o.key, o.value!));
-  const removes = ops.filter((o) => o.value === undefined).map((o) => o.key);
-  return [...(sets.length > 0 ? [`set ${join(sets)}`] : []), ...(removes.length > 0 ? [`removed ${join(removes)}`] : [])].join("; ");
+  return ops.length > 0 ? `set ${join(ops.map((o) => pair(o.key, o.value)))}` : "";
 }
 
-/** The lines to change the file by hand: per entry, the keys to set and remove; then the default. */
+/** The lines to change the file by hand: per entry, the keys to set; then the default. */
 export function manualPaseoLines(changes: readonly { readonly name: string; readonly ops: readonly KeyOp[] }[], defaultName: string | null): string[] {
   const lines: string[] = [];
   for (const { name, ops } of changes) {
     if (ops.length === 0) continue;
-    const sets = ops.filter((o) => o.value !== undefined).map((o) => pair(o.key, o.value!));
-    const removes = ops.filter((o) => o.value === undefined).map((o) => JSON.stringify(o.key));
-    lines.push(`in the ${name} entry of agent_servers: ${[...(sets.length > 0 ? [`set ${sets.join(", ")}`] : []), ...(removes.length > 0 ? [`remove ${removes.join(", ")}`] : [])].join("; ")}`);
+    lines.push(`in the ${name} entry of agent_servers: set ${ops.map((o) => pair(o.key, o.value)).join(", ")}`);
   }
   if (defaultName !== null) lines.push(`at the top level: ${pair("default_agent_server", defaultName)},`);
   return lines;
@@ -171,19 +167,7 @@ const OPEN_BRACKET = 3;
 const CLOSE_BRACKET = 4;
 const COMMA = 5;
 const LINE_COMMENT = 12;
-const BLOCK_COMMENT = 13;
 const EOF = 17;
-
-/** Whether a comment lies in `[start, end)`. */
-function commentIn(text: string, start: number, end: number): boolean {
-  const scanner = createScanner(text, false);
-  scanner.setPosition(start);
-  for (;;) {
-    const kind = scanner.scan();
-    if (kind === EOF || scanner.getTokenOffset() >= end) return false;
-    if (kind === LINE_COMMENT || kind === BLOCK_COMMENT) return true;
-  }
-}
 
 /** Whether a comma follows `offset`, past white space, line breaks and comments. */
 function commaAfter(text: string, offset: number): boolean {
@@ -349,7 +333,7 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
 
   // Keys to set that the entry has only as commented lines are uncommented first; the edits below are
   // then planned on that text, where those keys already read as wanted.
-  const uncomment = new Map(planned.map((row) => [row.name, row.ops.filter((o): o is { key: PaseoKey; value: string } => o.value !== undefined)]));
+  const uncomment = new Map(planned.map((row) => [row.name, row.ops]));
   const body = uncommentKeys(original, uncomment);
   const bodyErrors: ParseError[] = [];
   const bodyRoot = body === original ? root : parseTree(body, bodyErrors, { allowTrailingComma: true, disallowComments: false, allowEmptyContent: true });
@@ -386,55 +370,18 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
     const keyOf = (p: Node) => p.children![0]!.value as string;
     const end = (p: Node) => p.offset + p.length;
     const oneLine = lineOf(object.offset) === lineOf(end(object) - 1);
-    const removed = new Set(row.ops.filter((o) => o.value === undefined).map((o) => o.key as string));
-    const kept = props.filter((p) => !removed.has(keyOf(p)));
 
     // Values replaced in place.
     for (const op of row.ops) {
-      if (op.value === undefined) continue;
       const existing = props.find((p) => keyOf(p) === op.key);
       const value = existing?.children?.[1];
       if (value !== undefined) edits.push({ offset: value.offset, length: value.length, text: JSON.stringify(op.value) });
     }
 
-    // Removals.
-    const ranges: [number, number][] = [];
-    for (const p of props) {
-      if (!removed.has(keyOf(p))) continue;
-      const startLine = lineOf(p.offset);
-      const endLine = lineOf(end(p) - 1);
-      const after = body.slice(end(p), lineEnd(endLine));
-      if (!oneLine && startsLine(p.offset) && /^\s*,?\s*$/.test(after)) {
-        ranges.push([lineStart(startLine), lineAfterBreak(endLine)]);
-        continue;
-      }
-      if (!oneLine && startsLine(p.offset) && /^\s*,?\s*(\/\/|\/\*)/.test(after)) {
-        refusals.push(`removing ${p.children![0]!.value} from the ${row.name} entry would take the comment on its line`);
-        continue;
-      }
-      const index = props.indexOf(p);
-      const before = [...props.slice(0, index)].reverse().find((q) => !removed.has(keyOf(q)));
-      const next = props.slice(index + 1).find((q) => !removed.has(keyOf(q)));
-      const range: [number, number] = before !== undefined ? [end(before), end(p)] : next !== undefined ? [p.offset, next.offset] : [p.offset, end(p)];
-      if (commentIn(body, range[0], range[1])) {
-        refusals.push(`removing ${p.children![0]!.value} from the ${row.name} entry would take a comment with it`);
-        continue;
-      }
-      ranges.push(range);
-    }
-    ranges.sort((a, b) => a[0] - b[0]);
-    const merged: [number, number][] = [];
-    for (const r of ranges) {
-      const last = merged.at(-1);
-      if (last !== undefined && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
-      else merged.push([...r]);
-    }
-    for (const [from, to] of merged) edits.push({ offset: from, length: to - from, text: "" });
-
-    // Insertions, after the last kept property.
-    const inserts = row.ops.filter((o) => o.value !== undefined && !props.some((p) => keyOf(p) === o.key)).map((o) => pair(o.key, o.value!));
+    // Insertions, after the last property.
+    const inserts = row.ops.filter((o) => !props.some((p) => keyOf(p) === o.key)).map((o) => pair(o.key, o.value));
     if (inserts.length === 0) continue;
-    const last = kept.at(-1);
+    const last = props.at(-1);
     if (last === undefined) {
       edits.push({ offset: object.offset + 1, length: 0, text: ` ${inserts.join(", ")}${props.length > 0 ? "," : ""}` });
       continue;
@@ -455,7 +402,7 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
       edits.push({ offset: lineEnd(lastLine), length: 0, text: inserts.map((i, n) => `${eol}${indent}${i}${n < inserts.length - 1 ? "," : ""}`).join("") });
     }
   }
-  if (refusals.length > 0) return { ok: false, reason: "comment", message: `cannot be changed safely (${refusals.join("; ")})`, failures: refusals, manual };
+  if (refusals.length > 0) return { ok: false, reason: "shape", message: `cannot be changed safely (${refusals.join("; ")})`, failures: refusals, manual };
 
   let edited = bom + applyEdits(body, edits);
 
@@ -496,8 +443,8 @@ function rawServers(text: string): Record<string, unknown> | null {
 
 /**
  * The result check of `setup paseo` (design D8): `after` parses; `agent_servers` has exactly the
- * names it had; each entry in `expected.entries` equals the old entry with exactly those keys set or
- * removed, and every other entry reads the same; the default is `expected.defaultName` (or as
+ * names it had; each entry in `expected.entries` equals the old entry with exactly those keys set,
+ * and every other entry reads the same; the default is `expected.defaultName` (or as
  * before when null); every other setting reads the same; and the configuration check reports no
  * problem it did not report before. Returns what fails, or nothing.
  */

@@ -55,7 +55,7 @@ describe("Paseo transport settings", () => {
   });
 
   test("Start setting without a provider: an error at paseo_start saying it needs paseo_provider", () => {
-    const text = `{ "agent_servers": { "claude": { "command": "claude-agent-acp", "paseo_start": "direct" } } }`;
+    const text = `{ "agent_servers": { "claude": { "command": "claude-agent-acp", "paseo_start": "on_move" } } }`;
     const parsed = parseConfigText(text, FILE);
     const problem = parsed.problems.find((p) => p.path === "agent_servers.claude.paseo_start");
     expect(problem?.severity).toBe("error");
@@ -63,34 +63,45 @@ describe("Paseo transport settings", () => {
     expect(parsed.invalidAgents["claude"]).toContain("needs paseo_provider");
   });
 
-  test("Unknown start value: an error at paseo_start naming paseo and direct", () => {
+  test("Unknown start value: an error at paseo_start naming always, on_move and never", () => {
     const text = `{ "agent_servers": { "claude": { "command": "c", "paseo_provider": "claude", "paseo_start": "later" } } }`;
     const problem = parseConfigText(text, FILE).problems.find((p) => p.path === "agent_servers.claude.paseo_start");
     expect(problem?.severity).toBe("error");
-    expect(problem?.message).toContain('"paseo"');
-    expect(problem?.message).toContain('"direct"');
+    expect(problem?.message).toContain('"always"');
+    expect(problem?.message).toContain('"on_move"');
+    expect(problem?.message).toContain('"never"');
   });
 
-  test("Fallback with a direct start: no problem, and the parsed entry holds both", () => {
-    const text = `{ "agent_servers": { "claude": { "command": "c", "paseo_provider": "claude", "fallback": "direct", "paseo_start": "direct" } } }`;
+  test("Old start values rejected: paseo and direct are errors at paseo_start", () => {
+    for (const old of ["paseo", "direct"]) {
+      const text = `{ "agent_servers": { "claude": { "command": "c", "paseo_provider": "claude", "paseo_start": "${old}" } } }`;
+      const problem = parseConfigText(text, FILE).problems.find((p) => p.path === "agent_servers.claude.paseo_start");
+      expect(problem?.severity).toBe("error");
+      expect(problem?.message).toContain('"on_move"');
+    }
+  });
+
+  test("Fallback with an on_move start: no problem, and the parsed entry holds both", () => {
+    const text = `{ "agent_servers": { "claude": { "command": "c", "paseo_provider": "claude", "fallback": "direct", "paseo_start": "on_move" } } }`;
     const parsed = parseConfigText(text, FILE, { knownAgents: ["claude"] });
     expect(parsed.problems).toEqual([]);
     const entry = ConfigSchema.parse(JSON.parse(text)).agent_servers["claude"]!;
-    expect(entry.paseo_start).toBe("direct");
+    expect(entry.paseo_start).toBe("on_move");
     expect(entry.fallback).toBe("direct");
-    // Explicit "paseo" is accepted too, and absent stays absent (meaning paseo).
-    expect(parseConfigText(`{ "agent_servers": { "claude": { "command": "c", "paseo_provider": "claude", "paseo_start": "paseo" } } }`, FILE, { knownAgents: ["claude"] }).problems).toEqual([]);
+    // "always" and "never" are accepted too, and absent stays absent (meaning always).
+    for (const value of ["always", "never"]) expect(parseConfigText(`{ "agent_servers": { "claude": { "command": "c", "paseo_provider": "claude", "paseo_start": "${value}" } } }`, FILE, { knownAgents: ["claude"] }).problems).toEqual([]);
     expect(ConfigSchema.parse({ agent_servers: { a: { command: "x", paseo_provider: "p" } } }).agent_servers["a"]!.paseo_start).toBeUndefined();
   });
 
-  test("Start setting described in the default: the Each entry takes list describes paseo_start and its two values", () => {
+  test("Start setting described in the default: the Each entry takes list describes paseo_start and its three values", () => {
     const lines = commentedDefault().split("\n");
     const at = lines.findIndex((line) => /^\s*\/\/ "paseo_start" - /.test(line));
     expect(at).toBeGreaterThan(lines.findIndex((line) => line.includes("Each entry takes:")));
-    const block = lines.slice(at, at + 6).join("\n");
+    const block = lines.slice(at, at + 9).join("\n");
     expect(block).toContain("only with paseo_provider");
-    expect(block).toMatch(/\/\/ +"paseo" - through Paseo/);
-    expect(block).toMatch(/\/\/ +"direct" - by this entry's own command/);
+    expect(block).toMatch(/\/\/ +"always" - through Paseo/);
+    expect(block).toMatch(/\/\/ +"on_move" - by this entry's own command/);
+    expect(block).toMatch(/\/\/ +"never" - by this entry's own command/);
   });
 
   test("the checked-in JSON Schemas equal the generated ones", () => {
@@ -109,7 +120,7 @@ describe("Paseo settings only in the user's file", () => {
   });
 
   test("Project file sets a start: a problem names agent_servers as not allowed, and the user's entry starts as the user's file says", () => {
-    const project = parseConfigText(`{ "agent_servers": { "claude": { "command": "x", "paseo_provider": "claude", "paseo_start": "direct" } } }`, "/proj/.acp-tui.jsonc", { kind: "project" });
+    const project = parseConfigText(`{ "agent_servers": { "claude": { "command": "x", "paseo_provider": "claude", "paseo_start": "on_move" } } }`, "/proj/.acp-tui.jsonc", { kind: "project" });
     const problem = project.problems.find((p) => p.path === "agent_servers");
     expect(problem?.severity).toBe("error");
     expect(problem?.message).toContain("not allowed in a project file");

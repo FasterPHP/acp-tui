@@ -1,6 +1,6 @@
 // spec tui-paseo "Sessions that start direct" and "Move this session to Paseo" under a PTY, with a
 // temporary XDG_CONFIG_HOME and XDG_STATE_HOME and a `PATH` this test controls (a real
-// paseo-acp-bridge may be installed on the machine): an entry with `"paseo_start": "direct"` opens a
+// paseo-acp-bridge may be installed on the machine): an entry with `"paseo_start": "on_move"` opens a
 // new session with no "Paseo is not running" card while its bridge, a stub running fake-agent
 // `paseo`, would report the daemon down; once the daemon is up (the stub sees a file and drops
 // `--paseo-daemon down`), `Move this session to Paseo` from the palette moves the session.
@@ -50,7 +50,7 @@ describe.skipIf(process.platform === "win32")("A direct-start entry", () => {
     const [command, ...args] = w.fake("fake", ["--scenario", "short-answer", "--load"]);
     writeFileSync(
       join(w.base, "config", "acp-tui", "config.jsonc"),
-      JSON.stringify({ density: "compact", agent_servers: { fake: { command, args, paseo_provider: "fake2", paseo_start: "direct" } } }),
+      JSON.stringify({ density: "compact", agent_servers: { fake: { command, args, paseo_provider: "fake2", paseo_start: "on_move" } } }),
     );
     const s = (session = w.start(["fake"], { cwd: repo, cols: 120, rows: 32 }));
     await s.waitFor(READY, 20000);

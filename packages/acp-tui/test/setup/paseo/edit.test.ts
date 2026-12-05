@@ -34,55 +34,65 @@ function changedLines(before: string, after: string): number[] {
 const ONE_LINE = `{\n  "agent_servers": {\n    "claude": { "command": "bunx", "args": ["x"] },\n    "codex": { "command": "codex-acp", "args": [] },\n  },\n}\n`;
 
 describe("values and keys", () => {
-  test("Starting values: no paseo_provider is direct only; with it, start in Paseo unless paseo_start is direct", () => {
+  test("Starting values: no paseo_provider or paseo_start never is direct only; on_move is start direct; always or no paseo_start is start in Paseo", () => {
     expect(entryValue({ command: "claude" })).toBe("direct");
     expect(entryValue({ command: "codex", paseo_provider: "codex" })).toBe("paseo");
-    expect(entryValue({ command: "codex", paseo_provider: "codex", paseo_start: "paseo" })).toBe("paseo");
-    expect(entryValue({ command: "codex", paseo_provider: "codex", paseo_start: "direct" })).toBe("direct-start");
+    expect(entryValue({ command: "codex", paseo_provider: "codex", paseo_start: "always" })).toBe("paseo");
+    expect(entryValue({ command: "codex", paseo_provider: "codex", paseo_start: "on_move" })).toBe("direct-start");
+    expect(entryValue({ command: "codex", paseo_provider: "codex", paseo_start: "never" })).toBe("direct");
   });
 
-  test("keys per value: start in Paseo adds the fallback; start direct keeps it; the entry's own provider kept", () => {
-    expect(keyOps({ command: "c" }, "paseo", "claude")).toEqual([{ key: "paseo_provider", value: "claude" }, { key: "fallback", value: "direct" }]);
-    expect(keyOps({ command: "c", paseo_provider: "claude-alt", fallback: "direct" }, "direct-start", "claude-alt")).toEqual([{ key: "paseo_start", value: "direct" }]);
-    expect(keyOps({ command: "c", paseo_provider: "x", paseo_start: "direct" }, "paseo", "x")).toEqual([{ key: "fallback", value: "direct" }, { key: "paseo_start", value: undefined }]);
-    expect(keyOps({ command: "c", paseo_provider: "x", fallback: "direct", paseo_start: "direct" }, "direct", "x").map((o) => o.key)).toEqual(["paseo_provider", "fallback", "paseo_start"]);
+  test("Setup writes the start value: always with the fallback, on_move keeping the fallback, never keeping the provider; nothing for direct only without a provider", () => {
+    expect(keyOps({ command: "c" }, "paseo", "claude")).toEqual([{ key: "paseo_provider", value: "claude" }, { key: "fallback", value: "direct" }, { key: "paseo_start", value: "always" }]);
+    expect(keyOps({ command: "c", paseo_provider: "claude-alt", fallback: "direct" }, "direct-start", "claude-alt")).toEqual([{ key: "paseo_start", value: "on_move" }]);
+    expect(keyOps({ command: "c", paseo_provider: "x", paseo_start: "on_move" }, "paseo", "x")).toEqual([{ key: "fallback", value: "direct" }, { key: "paseo_start", value: "always" }]);
+    expect(keyOps({ command: "c", paseo_provider: "x", fallback: "direct", paseo_start: "on_move" }, "direct", "x")).toEqual([{ key: "paseo_start", value: "never" }]);
+    expect(keyOps({ command: "c", paseo_provider: "x", fallback: "direct" }, "direct", "x")).toEqual([{ key: "paseo_start", value: "never" }]);
+    expect(keyOps({ command: "c" }, "direct", "x")).toEqual([]);
+    // A start already as chosen is not written again.
+    expect(keyOps({ command: "c", paseo_provider: "x", paseo_start: "never" }, "direct", "x")).toEqual([]);
   });
 });
 
 describe("one-line entries", () => {
   test("One-line entry to start direct: the line gains paseo_provider and paseo_start, and no other line changed", () => {
     const result = ok(plan(ONE_LINE, [{ name: "claude", to: "direct-start", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "direct" },`);
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "on_move" },`);
     expect(changedLines(ONE_LINE, result.text)).toEqual([3]);
-    expect(result.changes).toEqual([{ kind: "entry", name: "claude", to: "direct-start", ops: [{ key: "paseo_provider", value: "claude" }, { key: "paseo_start", value: "direct" }], line: 3 }]);
+    expect(result.changes).toEqual([{ kind: "entry", name: "claude", to: "direct-start", ops: [{ key: "paseo_provider", value: "claude" }, { key: "paseo_start", value: "on_move" }], line: 3 }]);
   });
 
-  test("Back to direct only: paseo_provider and fallback removed with the comma before each; the file parses", () => {
+  test("Setup writes the start value, direct only: the provider and fallback kept, paseo_start never added on the same line; the file parses", () => {
     const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "fallback": "direct" }`);
     const result = ok(plan(text, [{ name: "claude", to: "direct", provider: "claude" }]));
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct", "paseo_start": "never" },`);
+    expect(changedLines(text, result.text)).toEqual([3]);
+    expect(servers(result.text).claude).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", fallback: "direct", paseo_start: "never" });
+    expect(checkedProblems(result.text, "linux", ENV)).toEqual(checkedProblems(text, "linux", ENV));
+  });
+
+  test("Setup writes the start value, direct only on an entry without a provider: nothing planned", () => {
+    const result = ok(plan(ONE_LINE, [{ name: "claude", to: "direct", provider: "claude" }]));
     expect(result.text).toBe(ONE_LINE);
-    expect(servers(result.text).claude).toEqual({ command: "bunx", args: ["x"] });
+    expect(result.changes).toEqual([]);
   });
 
-  test("start direct to start in Paseo: paseo_start removed and fallback added on the same line", () => {
-    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_start": "direct" }`);
+  test("start direct to start in Paseo: paseo_start replaced in place by always and fallback added on the same line", () => {
+    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_start": "on_move" }`);
     const result = ok(plan(text, [{ name: "claude", to: "paseo", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct" },`);
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "always", "fallback": "direct" },`);
   });
 
-  test("a value replaced in place: paseo_start paseo becomes direct", () => {
-    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_start": "paseo" }`);
+  test("a value replaced in place: paseo_start always becomes on_move", () => {
+    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_start": "always" }`);
     const result = ok(plan(text, [{ name: "claude", to: "direct-start", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "direct" },`);
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "on_move" },`);
   });
 
-  test("a removal that would take a block comment is refused with the keys to set by hand", () => {
+  test("a block comment in the entry stays: direct only adds paseo_start never after it", () => {
     const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], /* mine */ "paseo_provider": "claude" }`);
-    const result = plan(text, [{ name: "claude", to: "direct", provider: "claude" }]);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe("comment");
-    expect(result.manual).toEqual([`in the claude entry of agent_servers: remove "paseo_provider"`]);
+    const result = ok(plan(text, [{ name: "claude", to: "direct", provider: "claude" }]));
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], /* mine */ "paseo_provider": "claude", "paseo_start": "never" },`);
   });
 });
 
@@ -113,43 +123,40 @@ describe("multi-line entries", () => {
   test("Start in Paseo: a multi-line opencode entry gains paseo_provider and fallback on lines of their own at the entry's indentation", () => {
     const result = ok(plan(MULTI, [{ name: "opencode", to: "paseo", provider: "opencode" }]));
     const lines = result.text.split("\n");
-    expect(lines.slice(4, 10)).toEqual(['    "opencode": {', '      "command": "opencode", // the program', '      "args": ["acp"],', '      "paseo_provider": "opencode",', '      "fallback": "direct",', "    },"]);
+    expect(lines.slice(4, 11)).toEqual(['    "opencode": {', '      "command": "opencode", // the program', '      "args": ["acp"],', '      "paseo_provider": "opencode",', '      "fallback": "direct",', '      "paseo_start": "always",', "    },"]);
     // Every line of the original is still there, in order.
-    expect(lines.filter((_, i) => i !== 7 && i !== 8)).toEqual(MULTI.split("\n"));
+    expect(lines.filter((_, i) => i < 7 || i > 9)).toEqual(MULTI.split("\n"));
   });
 
   test("a last property without a trailing comma gets one, and the new keys follow without one at the end", () => {
     const result = ok(plan(MULTI, [{ name: "c", to: "direct-start", provider: "c" }]));
-    expect(result.text.split("\n").slice(13, 20)).toEqual(['    "c": {', '      "command": "c",', '      "args": [],', '      "paseo_provider": "c",', '      "paseo_start": "direct"', "    }", "  }"]);
+    expect(result.text.split("\n").slice(13, 20)).toEqual(['    "c": {', '      "command": "c",', '      "args": [],', '      "paseo_provider": "c",', '      "paseo_start": "on_move"', "    }", "  }"]);
   });
 
-  test("a key alone on its line is removed with its line; a removal taking a comment on the key's line is refused", () => {
-    const fallbackOnly = ok(plan(MULTI, [{ name: "b", to: "direct-start", provider: "b" }]));
-    expect(fallbackOnly.text).toContain('      "fallback": "direct",\n      "paseo_start": "direct"\n');
-    const refused = plan(MULTI, [{ name: "b", to: "direct", provider: "b" }]);
-    expect(refused.ok).toBe(false);
-    if (refused.ok) return;
-    expect(refused.failures[0]).toContain("paseo_provider");
-    expect(refused.manual).toEqual([`in the b entry of agent_servers: remove "paseo_provider", "fallback"`]);
-    // fallback alone on its line (no comment) goes with its line.
-    const text = MULTI.replace('"paseo_provider": "b", // mine', '"paseo_provider": "b",');
-    const removed = ok(plan(text, [{ name: "b", to: "direct", provider: "b" }]));
-    expect(removed.text).toContain('    "b": {\n      "command": "b",\n    },');
+  test("Setup writes the start value on a multi-line entry: each choice adds paseo_start on its own line, the provider's comment kept", () => {
+    const onMove = ok(plan(MULTI, [{ name: "b", to: "direct-start", provider: "b" }]));
+    expect(onMove.text).toContain('      "paseo_provider": "b", // mine\n      "fallback": "direct",\n      "paseo_start": "on_move"\n');
+    const never = ok(plan(MULTI, [{ name: "b", to: "direct", provider: "b" }]));
+    expect(never.text).toContain('      "paseo_provider": "b", // mine\n      "fallback": "direct",\n      "paseo_start": "never"\n');
+    // A value already there is replaced in place.
+    const back = ok(plan(never.text, [{ name: "b", to: "paseo", provider: "b" }]));
+    expect(back.text).toBe(never.text.replace('"paseo_start": "never"', '"paseo_start": "always"'));
   });
 });
 
 describe("files written by earlier versions", () => {
   for (const name of ["install-0.5.0", "install-0.6.0", "install-0.7.0", "setup-0.7.0"]) {
-    test(`${name}: every row changed in turn touches only the entry's line; back again restores the file`, () => {
+    test(`${name}: every row changed in turn touches only the entry's line, and so does direct only after it`, () => {
       const text = fixture(name);
       const before = servers(text);
       for (const entry of Object.keys(before)) {
         const there = ok(plan(text, [{ name: entry, to: "direct-start", provider: entry }]));
         const line = text.split("\n").findIndex((l) => l.trimStart().startsWith(`"${entry}": {`)) + 1;
         expect(changedLines(text, there.text)).toEqual([line]);
-        expect(servers(there.text)[entry]).toEqual({ ...before[entry], paseo_provider: entry, paseo_start: "direct" });
+        expect(servers(there.text)[entry]).toEqual({ ...before[entry], paseo_provider: entry, paseo_start: "on_move" });
         const back = ok(plan(there.text, [{ name: entry, to: "direct", provider: entry }]));
-        expect(back.text).toBe(text);
+        expect(changedLines(text, back.text)).toEqual([line]);
+        expect(servers(back.text)[entry]).toEqual({ ...before[entry], paseo_provider: entry, paseo_start: "never" });
       }
     });
   }
@@ -177,10 +184,10 @@ describe("line endings and byte order mark", () => {
     const result = ok(plan(crlf, [{ name: "codex", to: "paseo", provider: "codex" }]));
     expect(result.text.startsWith("﻿")).toBe(true);
     expect(result.text.replaceAll("\r\n", "").includes("\n")).toBe(false);
-    expect(result.text).toContain(`"codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "fallback": "direct" },\r\n`);
+    expect(result.text).toContain(`"codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "fallback": "direct", "paseo_start": "always" },\r\n`);
     const multi = `﻿{\r\n  "agent_servers": {\r\n    "o": {\r\n      "command": "o",\r\n    },\r\n  },\r\n}\r\n`;
     const edited = ok(plan(multi, [{ name: "o", to: "paseo", provider: "o" }]));
-    expect(edited.text).toBe(`﻿{\r\n  "agent_servers": {\r\n    "o": {\r\n      "command": "o",\r\n      "paseo_provider": "o",\r\n      "fallback": "direct",\r\n    },\r\n  },\r\n}\r\n`);
+    expect(edited.text).toBe(`﻿{\r\n  "agent_servers": {\r\n    "o": {\r\n      "command": "o",\r\n      "paseo_provider": "o",\r\n      "fallback": "direct",\r\n      "paseo_start": "always",\r\n    },\r\n  },\r\n}\r\n`);
   });
 });
 
@@ -197,7 +204,7 @@ describe("the result check", () => {
     if (result.ok) return;
     expect(result.reason).toBe("check");
     expect(result.failures).toContain("the claude entry is not as planned");
-    expect(result.manual).toEqual([`in the claude entry of agent_servers: set "paseo_provider": "claude", "fallback": "direct"`]);
+    expect(result.manual).toEqual([`in the claude entry of agent_servers: set "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always"`]);
   });
 
   test("checkPaseoSetup names a changed other entry, a gained entry and another setting", () => {
@@ -231,7 +238,7 @@ describe("commented lines", () => {
       "command": "a",
       //"paseo_provider":"a-one"
       // "paseo_provider": "a-two",
-      // "paseo_start": "direct",
+      // "paseo_start": "on_move",
       "env": {
         // "fallback": "direct"
       },
@@ -249,17 +256,16 @@ describe("commented lines", () => {
 `;
     const found = commentedKeys(text);
     expect([...found.keys()]).toEqual(["a"]);
-    expect([...found.get("a")!.values()].map((k) => [k.key, k.value, k.comma])).toEqual([["paseo_provider", "a-one", false], ["paseo_start", "direct", true]]);
+    expect([...found.get("a")!.values()].map((k) => [k.key, k.value, k.comma])).toEqual([["paseo_provider", "a-one", false], ["paseo_start", "on_move", true]]);
   });
 
   test("Commented provider line: start in Paseo uncomments paseo_provider and fallback in place, leaving one paseo_provider line; the file passes the configuration check", () => {
     const result = ok(plan(AUGGIE, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
-    expect(result.text).toBe(AUGGIE.replace(`// "paseo_provider": "auggie-acp",`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback": "direct"`, `"fallback": "direct"`));
+    expect(result.text).toBe(AUGGIE.replace(`// "paseo_provider": "auggie-acp",`, `"paseo_provider": "auggie-acp",`).replace(`// "fallback": "direct"`, `"fallback": "direct",\n      "paseo_start": "always"`));
     expect(count(result.text, `"paseo_provider"`)).toBe(1);
-    expect(changedLines(AUGGIE, result.text)).toEqual([6, 7]);
-    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct", paseo_start: "always" });
     expect(checkedProblems(result.text, "linux", ENV)).toEqual(checkedProblems(AUGGIE, "linux", ENV));
-    expect(result.changes[0]).toMatchObject({ kind: "entry", name: "auggie", ops: [{ key: "paseo_provider", value: "auggie-acp" }, { key: "fallback", value: "direct" }], line: 3 });
+    expect(result.changes[0]).toMatchObject({ kind: "entry", name: "auggie", ops: [{ key: "paseo_provider", value: "auggie-acp" }, { key: "fallback", value: "direct" }, { key: "paseo_start", value: "always" }], line: 3 });
   });
 
   test("Commented provider line with another value: the uncommented line takes the chosen provider", () => {
@@ -270,7 +276,7 @@ describe("commented lines", () => {
   test("Commented fallback line uncommented: with paseo_provider live and fallback commented, start in Paseo uncomments fallback in place and adds the comma it needs", () => {
     const text = AUGGIE.replace(`// "paseo_provider": "auggie-acp",`, `"paseo_provider": "auggie-acp"`).replace(`// "fallback": "direct"`, `//"fallback": "never"`);
     const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
-    expect(result.text.split("\n").slice(4, 8)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct"`, `    },`]);
+    expect(result.text.split("\n").slice(4, 9)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct",`, `      "paseo_start": "always"`, `    },`]);
     expect(count(result.text, `"fallback"`)).toBe(1);
   });
 
@@ -280,12 +286,12 @@ describe("commented lines", () => {
       `      "command": "auggie",`,
       `      "args": ["--acp"],`,
       `      "paseo_provider": "auggie-acp",`,
-      `      "paseo_start": "direct",`,
+      `      "paseo_start": "on_move",`,
       `      // "fallback": "direct"`,
       `    },`,
       `    "claude": { "command": "bunx", "args": ["x"] },`,
     ]);
-    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", paseo_start: "direct" });
+    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", paseo_start: "on_move" });
   });
 
   test("commas: a property before the comment without one gains it; a commented line without one gains it when a property follows", () => {
@@ -294,25 +300,32 @@ describe("commented lines", () => {
     const last = `{\n  "agent_servers": {\n    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"]\n      // "paseo_provider": "auggie-acp"\n      // "fallback": "direct"\n    },\n  },\n}\n`;
     for (const t of [text, middle, last]) {
       const result = ok(plan(t, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
-      expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+      expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct", paseo_start: "always" });
       expect(count(result.text, "//")).toBe(0);
     }
     expect(ok(plan(middle, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }])).text.split("\n")[4]).toBe(`      "paseo_provider": "auggie-acp",`);
-    expect(ok(plan(last, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }])).text.split("\n").slice(4, 7)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct"`]);
+    expect(ok(plan(last, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }])).text.split("\n").slice(4, 8)).toEqual([`      "args": ["--acp"],`, `      "paseo_provider": "auggie-acp",`, `      "fallback": "direct",`, `      "paseo_start": "always"`]);
   });
 
   test("a comment toggled at the start of the line keeps the indentation after its //", () => {
     const text = AUGGIE.replace(`      // "paseo_provider": "auggie-acp",`, `//      "paseo_provider": "auggie-acp",`).replace(`      // "fallback": "direct"`, `//      "fallback": "direct"`);
     const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
-    expect(result.text).toBe(AUGGIE.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback"`, `"fallback"`));
+    expect(result.text).toBe(AUGGIE.replace(`// "paseo_provider"`, `"paseo_provider"`).replace(`// "fallback": "direct"`, `"fallback": "direct",\n      "paseo_start": "always"`));
   });
 
   test("a CRLF file keeps its line endings when a line is uncommented, and of two commented provider lines the first is used", () => {
     const text = AUGGIE.replace(`// "fallback": "direct"`, `// "paseo_provider": "auggie-other"`).replaceAll("\n", "\r\n");
     const result = ok(plan(text, [{ name: "auggie", to: "paseo", provider: "auggie-acp" }]));
-    expect(result.text.split("\r\n").slice(5, 8)).toEqual([`      "paseo_provider": "auggie-acp",`, `      "fallback": "direct",`, `      // "paseo_provider": "auggie-other"`]);
+    expect(result.text.split("\r\n").slice(5, 9)).toEqual([`      "paseo_provider": "auggie-acp",`, `      "fallback": "direct",`, `      "paseo_start": "always",`, `      // "paseo_provider": "auggie-other"`]);
     expect(result.text.replaceAll("\r\n", "")).not.toContain("\n");
-    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct" });
+    expect(servers(result.text).auggie).toEqual({ command: "auggie", args: ["--acp"], paseo_provider: "auggie-acp", fallback: "direct", paseo_start: "always" });
+  });
+
+  test("Setup writes the start value into a commented paseo_start line: the line is uncommented in place with the chosen value", () => {
+    const text = AUGGIE.replace(`// "paseo_provider": "auggie-acp",`, `"paseo_provider": "auggie-acp",\n      // "paseo_start": "on_move",`);
+    const result = ok(plan(text, [{ name: "auggie", to: "direct", provider: "auggie-acp" }]));
+    expect(result.text).toBe(text.replace(`// "paseo_start": "on_move",`, `"paseo_start": "never",`));
+    expect(count(result.text, `"paseo_start"`)).toBe(1);
   });
 
   test("Direct only leaves comments alone: an entry with only commented Paseo lines set to direct only plans nothing", () => {

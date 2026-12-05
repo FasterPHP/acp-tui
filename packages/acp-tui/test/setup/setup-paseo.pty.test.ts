@@ -68,7 +68,8 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     await s.waitFor("enter choose", 5000);
     s.sendKeys("Enter");
     await s.waitFor("? [Y/n]", 5000);
-    expect(s.screenText().join("\n")).toContain('claude: Paseo: start in Paseo (set "paseo_provider": "claude" and "fallback": "direct"; line 3)');
+    // The line is wider than the terminal, so it wraps once.
+    expect(s.screenText().join("\n")).toContain('claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line\n3)');
     s.sendKeys({ text: "y" }, "Enter");
     expect(await s.wait(15000)).toBe(0);
     expect(s.screenText().join("\n")).toContain("wrote your configuration\n  ~/config/acp-tui/config.jsonc");

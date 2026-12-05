@@ -174,7 +174,7 @@ function listed<S extends z.ZodType>(schema: S, list: ValueList): S {
 }
 
 /** The values of an `agent_servers` entry's `paseo_start`. */
-export const PASEO_STARTS = ["paseo", "direct"] as const;
+export const PASEO_STARTS = ["always", "on_move", "never"] as const;
 
 // -- Sections -----------------------------------------------------------------------------------
 
@@ -205,13 +205,14 @@ const AgentServer = z
       .literal("direct")
       .optional()
       .describe("Only \"direct\", and only with paseo_provider, for a session that starts through Paseo: when the bridge is not installed, or you choose to on the card shown while Paseo is not running, run this entry's own command and args directly instead, and say so. Without it such a session never runs directly."),
-    // Absent means "paseo", so every file written before the setting keeps its behaviour; no zod
-    // default, which would make the refine below fire on every entry without paseo_provider.
+    // Absent means "always" (a hand-written entry with only paseo_provider runs through Paseo); no
+    // zod default, which would make the refine below fire on every entry without paseo_provider.
     paseo_start: listed(z.enum(PASEO_STARTS).optional(), {
-      heading: "Only with paseo_provider: where this harness's new sessions start",
+      heading: "Only with paseo_provider: whether this harness's new sessions start in Paseo",
       values: [
-        ["paseo", "through Paseo, by the bridge (the default when it is not set)"],
-        ["direct", "by this entry's own command and args, with no bridge; move to Paseo moves one there when you want it"],
+        ["always", "through Paseo, by the bridge (the default when it is not set)"],
+        ["on_move", "by this entry's own command and args, with no bridge; move to Paseo moves one there when you want it"],
+        ["never", "by this entry's own command and args, as if it had no paseo_provider: no Paseo card, no fallback and no move to Paseo (the provider is kept, so another value is one word away)"],
       ],
       note: "A session reopens the way it was recorded, whichever this says.",
     }),
