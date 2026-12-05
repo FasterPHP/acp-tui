@@ -25,6 +25,7 @@
 
 ### Other changes
 
+- A notice too long for the prompt box's top border is also added to the conversation whole, where it wraps, instead of being readable only cut at the terminal's width.
 - fake-agent's `paseo` scenario takes `--paseo-providers id[:label[:status]],...`, the providers its `_paseo/providers/list` answers, for tests of `acp-tui setup paseo`.
 
 ## 0.7.0

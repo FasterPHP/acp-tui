@@ -46,6 +46,10 @@ export interface AppActions {
   /** "Move this session to Paseo" (session/switch.ts `moveToPaseo`): asks, moves, and says what
    *  happened in notices; resolves once done. */
   moveToPaseo?(): Promise<void>;
+  /** Adds a notice too long for the prompt box's top border to the conversation whole, as
+   *  acp-tui's own notice line (drawn and wrapped like the conversation's text; nothing is sent to
+   *  the harness). Only while a session is open and idle; false when nothing was added. */
+  spillNotice?(text: string): boolean;
 }
 
 export interface AppContextValue {

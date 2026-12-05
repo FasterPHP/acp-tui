@@ -445,6 +445,13 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       }
       await switcher.moveToPaseo(paseoCard.confirmMove);
     },
+    spillNotice: (text) => {
+      const using = controller();
+      const session = using?.getSession();
+      if (!using || !session?.id || session.opening !== null || session.state !== "idle") return false;
+      using.notice(text);
+      return true;
+    },
   };
   const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts };
 

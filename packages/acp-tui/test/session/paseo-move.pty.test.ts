@@ -193,6 +193,29 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect(await s.wait(10000)).toBe(0);
   }, 90000);
 
+  test("Long notice wraps: at a narrow width the refusal of an entry with paseo_start never, cut in the top border, is in the conversation whole", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    const config = join(w.base, "config", "acp-tui", "config.jsonc");
+    const written = JSON.parse(readFileSync(config, "utf8"));
+    written.agent_servers.fake.paseo_start = "never";
+    // The default density, `focus`, which folds what lies between messages: the notice line stays.
+    delete written.density;
+    writeFileSync(config, JSON.stringify(written));
+    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 60, rows: 30 }));
+    await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
+    await s.waitFor(READY, 10000);
+    s.sendKeys({ text: "/move-to-paseo" }, "Enter");
+    const never = 'this harness has "paseo_start": "never"; set it to "on_move" to move its sessions to Paseo';
+    await s.waitFor((p) => flat(p).includes(never), 10000);
+    // Wrapped over several rows: no row holds the whole text.
+    expect(s.screenText().some((row) => row.includes(never))).toBe(false);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+  }, 60000);
+
   test("Entry without a provider: the notice explains paseo_provider, and the harness is still running", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
