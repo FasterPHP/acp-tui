@@ -154,7 +154,7 @@ export function scrub(text: string): string {
 
 const pad = (text: string, cells: number): string => text + " ".repeat(Math.max(0, cells - width(text)));
 
-type Style = "reverse" | "dim" | null;
+type Style = "reverse" | "dim" | "reverse-dim" | null;
 interface Span {
   readonly text: string;
   readonly style: Style;
@@ -223,7 +223,9 @@ function render(spans: readonly Span[], noColor: boolean): string {
   return spans
     .map((s) => {
       if (noColor || s.style === null) return s.text;
-      return s.style === "reverse" ? `${REVERSE_ON}${s.text}${REVERSE_OFF}` : `${DIM_ON}${s.text}${DIM_OFF}`;
+      if (s.style === "reverse") return `${REVERSE_ON}${s.text}${REVERSE_OFF}`;
+      if (s.style === "reverse-dim") return `${REVERSE_ON}${DIM_ON}${s.text}${DIM_OFF}${REVERSE_OFF}`;
+      return `${DIM_ON}${s.text}${DIM_OFF}`;
     })
     .join("");
 }
@@ -327,12 +329,13 @@ function lines(spec: ListSpec, state: State, limit: number, noColor: boolean, li
     spans.push({ text: `${String(i + 1).padEnd(numberWidth)} `, style: null });
     const name = scrub(row.name);
     const muted = row.fixed === true || row.muted === true;
-    spans.push({ text: name, style: focused ? "reverse" : muted ? "dim" : null });
+    // A muted row stays dim under the focus, so moving onto it does not make it look available.
+    spans.push({ text: name, style: focused ? (muted ? "reverse-dim" : "reverse") : muted ? "dim" : null });
     let rest = " ".repeat(nameWidth - width(name));
     if (valueAfter) rest += `  ${pad(`[${scrub(rowValues(spec, row)[state.values[i]!]!.mark)}]`, markWidth + 2)}`;
     for (let c = 0; c < columnCount; c++) rest += `  ${pad(scrub(row.columns?.[c] ?? ""), columnWidths[c]!)}`;
     if (row.detail !== undefined && row.detail !== "") rest += `  ${scrub(row.detail)}`;
-    spans.push({ text: rest.trimEnd(), style: muted && !focused ? "dim" : null });
+    spans.push({ text: rest.trimEnd(), style: muted ? "dim" : null });
     return render(cut(spans, limit), noColor);
   }).filter((line): line is string => line !== null);
   const out = [...wrapped(spec.heading, limit).map((t) => render([{ text: t, style: null }], noColor)), ...body];

@@ -101,8 +101,8 @@ function statusLines(detection: HarnessDetection, fixed: boolean, home: string |
     case "installed":
       return [`found: ${where(detection.found!)}`];
     case "adapter-missing": {
-      const adapter = detection.missing[0] ?? "its adapter";
-      const head = `${detection.adapts} found, ${adapter} missing`;
+      // The program is there, its ACP adapter is not: said so, so the row does not read as missing.
+      const head = "ACP not found";
       return detection.installHint !== undefined ? [`${head}:`, detection.installHint] : [head];
     }
     case "not-found":

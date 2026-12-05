@@ -403,9 +403,11 @@ describe("Keyboard checklist keys and marks", () => {
     expect(first).not.toContain("\x1b[2mopencode");
     expect(first).not.toContain("\x1b[2mclaude");
     expect(first).not.toMatch(/\x1b\[2m[^\x1b]*(Claude Code|OpenCode)/);
-    // Focused, the muted name is in reverse video like any other.
+    // Focused, the muted row stays dim: its name reverse and dim, the rest dim.
     await s.keys(KEY.down);
-    expect(s.output().slice(first.length)).toContain("\x1b[7mcodex\x1b[27m");
+    const focused = s.output().slice(first.length);
+    expect(focused).toContain("\x1b[7m\x1b[2mcodex\x1b[22m\x1b[27m");
+    expect(focused).toContain("\x1b[2m     Codex        not found\x1b[22m");
     await s.keys(KEY.space);
     expect(rows(s)[1]).toBe("> [x] 2 codex     Codex        not found");
     await s.keys(KEY.enter);

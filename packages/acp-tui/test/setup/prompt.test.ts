@@ -70,15 +70,15 @@ describe("Harness checklist", () => {
     expect(new Set(column).size).toBe(1);
   });
 
-  test("Codex without its adapter: unticked, codex found and codex-acp missing, the install line on the next row under the status", () => {
+  test("Codex without its adapter: unticked, ACP not found, the install line on the next row under the status", () => {
     const detections = detected({ codex: "/usr/local/bin/codex" });
     const text = checklistText(options(detections), new Set());
     const lines = text.split("\n");
     const row = lines.findIndex((l) => l.includes(" codex "));
     expect(lines[row]).toStartWith("  [ ] 2 ");
-    expect(lines[row]).toEndWith("codex found, codex-acp missing:");
+    expect(lines[row]).toEndWith("ACP not found:");
     expect(lines[row + 1]!.trim()).toBe("npm install -g @agentclientprotocol/codex-acp");
-    expect(lines[row + 1]!.indexOf("npm")).toBe(lines[row]!.indexOf("codex found"));
+    expect(lines[row + 1]!.indexOf("npm")).toBe(lines[row]!.indexOf("ACP not found"));
   });
 
   test("Nothing found: nothing ticked and the list says no harness was found on the PATH", () => {
