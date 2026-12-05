@@ -15,7 +15,7 @@
 //    then the entries with none listed dim with `x` for their number, never focused or changed. Then,
 //    with more than one entry, the default (the current one focused; choosing it changes nothing).
 //    `--harness <name>=<value>` and `--default` instead.
-// 5. Plan (edit.ts), preview with the sessions left behind by `direct only`, confirm (on a terminal,
+// 5. Plan (edit.ts), preview, confirm (on a terminal,
 //    not with `--yes`), back up, write safely, report in blocks.
 //
 // Exit status: 0 written, nothing to change or (a check) everything present; 1 refused, cancelled,
