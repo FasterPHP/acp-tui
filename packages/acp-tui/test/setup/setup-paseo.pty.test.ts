@@ -92,7 +92,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     // after the resize can draw (the terminal's own reflow never adds one).
     const resized = async (cols: number) => {
       s.resize(cols, 30);
-      await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === cols - 1), 5000);
+      await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === cols - 1) && p.screenText().some((l) => l.includes("enter accept")), 5000);
     };
     for (const cols of [70, 60, 80, 66]) {
       await resized(cols);
@@ -105,7 +105,8 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys("Enter");
     await s.waitFor("enter choose", 5000);
     s.resize(64, 30);
-    await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === 63), 5000);
+    // The cut line is in the preamble, written before the list: wait for the list's hint too.
+    await s.waitFor((p) => p.screenText().some((l) => l.includes(" codex ") && l.endsWith("…") && Bun.stringWidth(l) === 63) && p.screenText().some((l) => l.includes("enter choose")), 5000);
     const screen = s.screenText();
     for (const text of ["Paseo components detected:", "Available providers:", QUESTION, "Which should acp-tui start by default?"]) expect(once(screen, text)).toBe(1);
     order(screen, ["Paseo components detected:", "Available providers:", QUESTION, "Which should acp-tui start by default?"]);
