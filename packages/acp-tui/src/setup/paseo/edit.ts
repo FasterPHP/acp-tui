@@ -9,8 +9,10 @@
 // | `direct-start` | `Paseo: start direct, move when wanted` | `paseo_provider`, `"paseo_start": "on_move"`; `fallback` kept     |
 //
 // Setup writes `paseo_start` with every choice it writes, so the file says which one was made; an
-// entry that never had a `paseo_provider` gains no Paseo keys for `direct only`. Setup only sets
-// keys, never removes one.
+// entry that never had a `paseo_provider` gains no Paseo keys for `direct only`. A row left as it
+// was whose entry has `paseo_provider` but no `paseo_start` (written by hand) gains `paseo_start`
+// with its current value, `always`, and nothing else (`fill`). Setup only sets keys, never removes
+// one.
 //
 // The edits are made on the text, planned from the parse tree, so every byte outside them stays
 // (jsonc-parser's `modify` was tried and rejected: it reformats the property before an insertion,
@@ -67,8 +69,21 @@ export function entryValue(entry: unknown): PaseoValue {
   return start === "never" ? "direct" : start === "on_move" ? "direct-start" : "paseo";
 }
 
-/** The keys to change so that `entry` reads as `to` with `provider` (only those that differ). */
-export function keyOps(entry: unknown, to: PaseoValue, provider: string): KeyOp[] {
+/** The `paseo_start` value each choice writes. */
+export const PASEO_START: Readonly<Record<PaseoValue, string>> = { direct: "never", paseo: "always", "direct-start": "on_move" };
+
+/** Whether an entry has its own `paseo_provider` but no `paseo_start`: a hand-written Paseo entry
+ *  that setup brings in line by writing its current start value, `always`. */
+export function missingStart(entry: unknown): boolean {
+  const object = entry !== null && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
+  const own = object["paseo_provider"];
+  return typeof own === "string" && own !== "" && !Object.hasOwn(object, "paseo_start");
+}
+
+/** The keys to change so that `entry` reads as `to` with `provider` (only those that differ). With
+ *  `fill` (a row the user left as it was) only a missing `paseo_start` is written, with the entry's
+ *  current value; `fallback` is never added then, since its absence is a choice of its own. */
+export function keyOps(entry: unknown, to: PaseoValue, provider: string, fill = false): KeyOp[] {
   const object = entry !== null && typeof entry === "object" ? (entry as Record<string, unknown>) : {};
   const ops: KeyOp[] = [];
   const set = (key: PaseoKey, value: string) => {
@@ -76,6 +91,7 @@ export function keyOps(entry: unknown, to: PaseoValue, provider: string): KeyOp[
   };
   const own = object["paseo_provider"];
   const hasProvider = typeof own === "string" && own !== "";
+  if (fill) return missingStart(entry) ? [{ key: "paseo_start", value: PASEO_START[entryValue(entry)] }] : [];
   if (to === "direct") {
     // The provider is kept, so switching back later is one value; an entry without one gains
     // nothing (`paseo_start` needs `paseo_provider`).
@@ -98,11 +114,13 @@ export function applyOps(entry: unknown, ops: readonly KeyOp[]): Record<string, 
   return out;
 }
 
-/** A changed row: the entry, its new value and its provider. */
+/** A changed row: the entry, its new value and its provider; or, with `fill`, a row left as it was
+ *  whose entry lacks `paseo_start` (`missingStart`), which gains only that key. */
 export interface PaseoRowChoice {
   readonly name: string;
   readonly to: PaseoValue;
   readonly provider: string;
+  readonly fill?: boolean;
 }
 
 /** A change for the report; `line` is the entry's line (or the default's) in the new text. */
@@ -311,7 +329,7 @@ function applyEdits(body: string, edits: readonly Edit[]): string {
 }
 
 /**
- * Plans `rows` (only rows whose value changed) and the default (`defaultName`, null to leave it) for
+ * Plans `rows` (rows whose value changed, and `fill` rows) and the default (`defaultName`, null to leave it) for
  * the file's text. Returns the new text and the changes with their lines, or why nothing is written
  * (with the keys to set by hand). `entries` gives each entry's object as parsed, by name.
  */
@@ -327,7 +345,7 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
   }
   const originalServers = root?.type === "object" ? root.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
   const parsedServers = (parse(original, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {};
-  const planned = choice.rows.map((row) => ({ name: row.name, to: row.to, provider: row.provider, ops: keyOps(parsedServers[row.name], row.to, row.provider) })).filter((r) => r.ops.length > 0);
+  const planned = choice.rows.map((row) => ({ name: row.name, to: row.to, provider: row.provider, fill: row.fill === true, ops: keyOps(parsedServers[row.name], row.to, row.provider, row.fill === true) })).filter((r) => r.ops.length > 0);
   const manual = manualPaseoLines(planned, choice.defaultName);
   if (planned.length > 0 && originalServers?.type !== "object") return { ok: false, reason: "shape", message: "has no agent_servers object", failures: ["the file has no agent_servers object"], manual };
 
@@ -340,7 +358,7 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
   if (bodyErrors.length > 0) return { ok: false, reason: "check", message: "could not be changed safely (uncommenting a line broke the file)", failures: ["uncommenting a line broke the file"], manual };
   const servers = bodyRoot?.type === "object" ? bodyRoot.children?.find((p) => p.children?.[0]?.value === "agent_servers")?.children?.[1] : undefined;
   const bodyServers = body === original ? parsedServers : ((parse(body, [], { allowTrailingComma: true }) as { agent_servers?: Record<string, unknown> } | undefined)?.agent_servers ?? {});
-  const editRows = planned.map((row) => ({ name: row.name, ops: keyOps(bodyServers[row.name], row.to, row.provider) }));
+  const editRows = planned.map((row) => ({ name: row.name, ops: keyOps(bodyServers[row.name], row.to, row.provider, row.fill) }));
 
   const starts = lineStarts(body);
   const lineOf = (offset: number) => position(starts, offset).line - 1;

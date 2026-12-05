@@ -29,7 +29,7 @@ import { choiceRowLines, linesAsked } from "../prompt.ts";
 import { confirm, isTerminal, setupPrompter, type SetupContext, type SetupIo } from "../setup-command.ts";
 import { undoCommand, writeSetup } from "../write.ts";
 import { bridgeMissingLines, checkBlock, checkPaseo, everythingPresent, type PaseoCheck } from "./check.ts";
-import { commentedKeys, entryValue, opsText, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
+import { commentedKeys, entryValue, missingStart, opsText, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
 import { harnessProviders, type HarnessProvider } from "./providers.ts";
 
 export const SETUP_PASEO_HELP = `Usage: acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]
@@ -49,7 +49,8 @@ Enter accepts and Esc cancels:
 
 With more than one harness it asks which acp-tui starts by default. It
 changes only paseo_provider, fallback and paseo_start in the harnesses you
-change, and the default; before writing it shows the changes, asks, and
+change, and the default, and adds paseo_start to an entry that has
+paseo_provider without it; before writing it shows the changes, asks, and
 keeps a backup.
 
   --check            Print the checks and exit: 0 when Paseo, the bridge
@@ -134,6 +135,8 @@ function rawEntries(text: string | null): Record<string, unknown> {
 
 /** The detail of a harness with no Paseo provider available. */
 export const NO_PROVIDER_DETAIL = "(no provider available)";
+/** In the listing, after the detail of an entry with `paseo_provider` but no `paseo_start`. */
+export const NO_START_NOTE = "no paseo_start yet";
 /** The question above the rows. */
 export const PASEO_QUESTION = "How should each harness enabled for acp-tui run?";
 /** The heading of the harnesses as `--check` lists them. */
@@ -228,10 +231,12 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     ...choosable.map((p) => ({ id: p.name, name: p.name, detail: rowDetail(p, entries[p.name]), value: start.get(p.name)! })),
     ...listedOnly.map((p) => ({ id: p.name, name: p.name, detail: NO_PROVIDER_DETAIL, disabled: true, muted: true })),
   ];
+  // The listing (`--check`, or no terminal) also says which entries setup would give `paseo_start`.
+  const listedRows = rowsSpec.map((row) => (row.disabled !== true && missingStart(entries[row.id]) ? { ...row, detail: `${row.detail}, ${NO_START_NOTE}` } : row));
   const listing = (): string[] => [
     "",
     PASEO_LISTING_HEADING,
-    ...choiceRowLines({ rows: rowsSpec, values: valueList }, Object.fromEntries(choosable.map((p) => [p.name, start.get(p.name)!]))),
+    ...choiceRowLines({ rows: listedRows, values: valueList }, Object.fromEntries(choosable.map((p) => [p.name, start.get(p.name)!]))),
   ];
 
   if (parsed.check) {
@@ -283,7 +288,12 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       }
     }
 
-    const rows: PaseoRowChoice[] = offered.filter((p) => values.get(p.name) !== start.get(p.name)).map((p) => ({ name: p.name, to: values.get(p.name)!, provider: p.provider! }));
+    // The rows changed, and every row left as it was whose entry has its own paseo_provider but no
+    // paseo_start: setup brings such hand-written entries in line by writing their current value.
+    const rows: PaseoRowChoice[] = offered.flatMap((p): PaseoRowChoice[] => {
+      if (values.get(p.name) !== start.get(p.name)) return [{ name: p.name, to: values.get(p.name)!, provider: p.provider! }];
+      return missingStart(entries[p.name]) ? [{ name: p.name, to: start.get(p.name)!, provider: p.provider!, fill: true }] : [];
+    });
     const planned = planPaseoSetup(file.text!, { rows, defaultName }, platform, { env, ...(context.fault ? { fault: context.fault } : {}) });
     if (!planned.ok) {
       fail([`the change to ${path} did not check out (${planned.failures.join("; ")}), so nothing was written.`, ...(planned.manual.length > 0 ? ["To do it by hand:", ...planned.manual.map((l) => `  ${l}`)] : [])]);

@@ -45,6 +45,9 @@ const TWO = `{
 }
 `;
 
+/** TWO with codex's paseo_start written, so accepting its rows as they start changes nothing. */
+const TWO_STARTED = TWO.replace(`"paseo_provider": "codex" }`, `"paseo_provider": "codex", "paseo_start": "always" }`);
+
 /** The daemon's providers in most tests: claude and codex, both ready. */
 const LISTED = ["--paseo-providers", "claude,codex"];
 
@@ -178,7 +181,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("Nothing changed: rows accepted as they started and the default kept: nothing needs changing, nothing written", async () => {
-    const w = world(TWO);
+    const w = world(TWO_STARTED);
     const io = streams(true, ["", ""]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("Nothing needs changing; ~/config/acp-tui/config.jsonc was not written.");
@@ -195,19 +198,49 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("Backup and report: claude to start in Paseo, confirmed; a timestamped backup, the change with its line, the file, the backup with its undo command", async () => {
-    const w = world(TWO);
+    const w = world(TWO_STARTED);
     const io = streams(true, ["1p", "", "2", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
     expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n`);
     expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nchanged\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
-    expect(readFileSync(join(w.dir, "config.jsonc.20261203-153012.bak"), "utf8")).toBe(TWO);
+    expect(readFileSync(join(w.dir, "config.jsonc.20261203-153012.bak"), "utf8")).toBe(TWO_STARTED);
     expect(out).toContain(
       `changed\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n\nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
     );
     expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", fallback: "direct", paseo_start: "always" });
     expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "fallback": "direct", "paseo_start": "always" },`);
+  });
+
+  test("Setup adds paseo_start to hand-written entries: codex with paseo_provider and no paseo_start, its row left as it was, gains only \"paseo_start\": \"always\" (no fallback); --check lists it and writes nothing", async () => {
+    const w = world(TWO);
+    const check = streams(false);
+    await runSetupCommand(["paseo", "--check"], check, context(w));
+    expect(check.out()).toContain("  2 codex   [Paseo: start in Paseo]                  Provider: codex, no fallback, no paseo_start yet\n");
+    expect(readFileSync(w.file, "utf8")).toBe(TWO);
+    const io = streams(true, ["", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
+    const out = io.out();
+    expect(out).not.toContain("Nothing needs changing");
+    expect(out).not.toContain("no paseo_start yet");
+    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
+    expect(out).toContain(`changed\n  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always" });
+    expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"] });
+    expect(backups(w).length).toBe(1);
+    // Brought in line, a second run has nothing to change.
+    const again = streams(true, ["", ""]);
+    expect(await runSetupCommand(["paseo", "--plain"], again, context(w))).toBe(0);
+    expect(again.out()).toContain("Nothing needs changing");
+  });
+
+  test("Setup adds paseo_start with --harness and --default too: setting only claude still gives codex its paseo_start", async () => {
+    const w = world(TWO);
+    const io = streams(false);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=on_move", "--yes"], io, context(w))).toBe(0);
+    expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always" });
+    expect(io.out()).toContain(`  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
   });
 
   test("n at the confirmation writes nothing", async () => {
@@ -258,14 +291,14 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   });
 
   test("--default alone answers the questions too: on a terminal nothing is asked about the rows, the default is set and the rows stay", async () => {
-    const w = world(TWO);
+    const w = world(TWO_STARTED);
     const io = streams(true, ["y"]);
     expect(await runSetupCommand(["paseo", "--default", "codex"], io, context(w))).toBe(0);
     expect(io.out()).not.toContain("How should each harness");
     expect(io.out()).toContain("Setup will change ~/config/acp-tui/config.jsonc:\n  default_agent_server set to codex (line 6)\n");
     const text = readFileSync(w.file, "utf8");
     expect(Bun.JSONC.parse(text)).toMatchObject({ default_agent_server: "codex" });
-    expect(text.replace(`"default_agent_server": "codex"`, `"default_agent_server": "claude"`)).toBe(TWO);
+    expect(text.replace(`"default_agent_server": "codex"`, `"default_agent_server": "claude"`)).toBe(TWO_STARTED);
   });
 
   test("Bridge hangs: with the bound given in the context, the block says the bridge did not answer and the questions use the built-in provider names (agy offers antigravity)", async () => {
@@ -393,7 +426,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
         "  daemon    running at 127.0.0.1:6767\n\n" +
         "Available providers:\n  claude\n\n" +
         "Harnesses enabled for acp-tui:\n" +
-        "  1 claude  [Paseo: start in Paseo]                  Provider: claude (Claude)\n" +
+        "  1 claude  [Paseo: start in Paseo]                  Provider: claude (Claude), no paseo_start yet\n" +
         "  x auggie  (no provider available)\n",
     );
   });

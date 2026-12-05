@@ -42,6 +42,16 @@ describe("values and keys", () => {
     expect(entryValue({ command: "codex", paseo_provider: "codex", paseo_start: "never" })).toBe("direct");
   });
 
+  test("Setup adds paseo_start to hand-written entries (fill): only the missing paseo_start with the current value, never fallback; nothing when it is there or there is no provider; a commented paseo_start line is uncommented", () => {
+    expect(keyOps({ command: "c", paseo_provider: "x" }, "paseo", "x", true)).toEqual([{ key: "paseo_start", value: "always" }]);
+    expect(keyOps({ command: "c", paseo_provider: "x", paseo_start: "on_move" }, "direct-start", "x", true)).toEqual([]);
+    expect(keyOps({ command: "c" }, "direct", "x", true)).toEqual([]);
+    const text = `{\n  "agent_servers": {\n    "a": {\n      "command": "a",\n      "paseo_provider": "a",\n      // "paseo_start": "on_move"\n    },\n  },\n}\n`;
+    const result = planPaseoSetup(text, { rows: [{ name: "a", to: "paseo", provider: "a", fill: true }], defaultName: null }, "linux");
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.text).toBe(text.replace(`// "paseo_start": "on_move"`, `"paseo_start": "always"`));
+  });
+
   test("Setup writes the start value: always with the fallback, on_move keeping the fallback, never keeping the provider; nothing for direct only without a provider", () => {
     expect(keyOps({ command: "c" }, "paseo", "claude")).toEqual([{ key: "paseo_provider", value: "claude" }, { key: "fallback", value: "direct" }, { key: "paseo_start", value: "always" }]);
     expect(keyOps({ command: "c", paseo_provider: "claude-alt", fallback: "direct" }, "direct-start", "claude-alt")).toEqual([{ key: "paseo_start", value: "on_move" }]);

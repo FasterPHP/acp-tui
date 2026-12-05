@@ -13,7 +13,7 @@ import { BUN, CLI, paseoWorld } from "./paseo/world.ts";
 const TWO = `{
   "agent_servers": {
     "claude": { "command": "bunx", "args": ["x"] },
-    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex" },
+    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "paseo_start": "always" },
   },
   "default_agent_server": "claude",
 }
