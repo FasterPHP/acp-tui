@@ -182,27 +182,27 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
 
   test("Nothing changed: rows accepted as they started and the default kept: nothing needs changing, nothing written", async () => {
     const w = world(TWO_STARTED);
-    const io = streams(true, ["", ""]);
+    const io = streams(true, [""]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("Nothing needs changing; ~/config/acp-tui/config.jsonc was not written.");
     expect(backups(w)).toEqual([]);
   });
 
-  test("Default kept: Enter at the default question plans no default change; the current default is the answer offered", async () => {
+  test("No default question: with two harnesses setup paseo asks only how each runs and plans no default change", async () => {
     const w = world(TWO);
-    const io = streams(true, ["1d", "", "", "y"]);
+    const io = streams(true, ["1d", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
-    expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
+    expect(io.out()).not.toContain("start by default");
     expect(io.out()).not.toContain("default_agent_server set");
     expect(Bun.JSONC.parse(readFileSync(w.file, "utf8"))).toMatchObject({ default_agent_server: "claude" });
   });
 
   test("Backup and report: claude to start in Paseo, confirmed; a timestamped backup, the change with its line, the file, the backup with its undo command", async () => {
     const w = world(TWO_STARTED);
-    const io = streams(true, ["1p", "", "2", "y"]);
+    const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
-    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 12)\n`);
+    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)\nWrite these changes`);
     // The preview listed the changes; the report says only what it did not.
     expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nwrote your configuration\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
@@ -220,7 +220,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     await runSetupCommand(["paseo", "--check"], check, context(w));
     expect(check.out()).toContain("  2 codex   [Paseo: start in Paseo]                  Provider: codex, no fallback, no paseo_start yet\n");
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
-    const io = streams(true, ["", "", "y"]);
+    const io = streams(true, ["", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
     expect(out).not.toContain("Nothing needs changing");
@@ -231,7 +231,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"] });
     expect(backups(w).length).toBe(1);
     // Brought in line, a second run has nothing to change.
-    const again = streams(true, ["", ""]);
+    const again = streams(true, [""]);
     expect(await runSetupCommand(["paseo", "--plain"], again, context(w))).toBe(0);
     expect(again.out()).toContain("Nothing needs changing");
   });
@@ -243,13 +243,13 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     await runSetupCommand(["paseo", "--check"], check, context(w));
     expect(check.out()).toContain("  2 codex   [Paseo: start in Paseo]                  Provider: codex, fallback is now paseo_fallback\n");
     expect(readFileSync(w.file, "utf8")).toBe(OLD);
-    const io = streams(true, ["", "", "y"]);
+    const io = streams(true, ["", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: renamed "fallback" to "paseo_fallback" (line 4)\n`);
     expect(readFileSync(w.file, "utf8")).toBe(OLD.replace(`"fallback"`, `"paseo_fallback"`));
     expect(backups(w).length).toBe(1);
     // Brought in line, a second run has nothing to change.
-    const again = streams(true, ["", ""]);
+    const again = streams(true, [""]);
     expect(await runSetupCommand(["paseo", "--plain"], again, context(w))).toBe(0);
     expect(again.out()).toContain("Nothing needs changing");
     // Without a preview the report lists the rename.
@@ -271,7 +271,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   test("Report does not repeat the preview: after the confirmation the change is listed once, in the preview; with --yes (no preview) the report lists it", async () => {
     const line = `claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)`;
     const asked = world(TWO_STARTED);
-    const io = streams(true, ["1p", "", "", "y"]);
+    const io = streams(true, ["1p", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(asked))).toBe(0);
     const out = io.out();
     expect(out.split(line).length - 1).toBe(1);
@@ -288,7 +288,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
 
   test("n at the confirmation writes nothing", async () => {
     const w = world(TWO);
-    const io = streams(true, ["1p", "", "", "n"]);
+    const io = streams(true, ["1p", "", "n"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(1);
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
     expect(backups(w)).toEqual([]);
@@ -299,7 +299,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const index = openSessionIndex({ env: w.env });
     for (const id of ["p1", "p2", "p3"]) index.record({ agent: "codex", sessionId: id, directory: w.home, transport: "paseo" });
     const indexBytes = readFileSync(index.path, "utf8");
-    const io = streams(true, ["2n", "", "", "y"]);
+    const io = streams(true, ["2n", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  codex: direct only (set "paseo_start": "never"; line 4)\nWrite these changes`);
     expect(io.out()).not.toContain("sessions left in Paseo");
@@ -394,7 +394,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
   test("Paseo entry with an unavailable provider stays selectable: codex, whose provider Paseo lists as unavailable, can be set back to direct only", async () => {
     const text = `{\n  "agent_servers": {\n    "codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex" },\n    "auggie": { "command": "auggie", "args": ["--acp"] },\n  },\n}\n`;
     const w = world(text, ["--paseo-providers", "codex:Codex:unavailable"]);
-    const io = streams(true, ["1n", "", "", "y"]);
+    const io = streams(true, ["1n", "", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     expect(io.out()).toContain("  1 codex   [direct only]                            Provider: codex (Codex), unavailable in Paseo, no fallback\n");
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "never" });
