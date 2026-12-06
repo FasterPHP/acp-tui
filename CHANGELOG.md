@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.8.1
+
+A tidier configuration file: the harness entries are alphabetical, entries that setup writes have one setting per line, and no comment goes stale when setup runs again. `acp-tui setup paseo` no longer asks for the default harness. The first release published from GitHub Actions with npm trusted publishing and provenance.
 
 ### Breaking changes
 
