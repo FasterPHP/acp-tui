@@ -5,13 +5,13 @@
 // from `conversationMarkdown` over the same scenario); a second export never
 // overwrites the first; the palette runs it too.
 import { afterEach, describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
 import { WINDOWS } from "../windows.ts";
 import { promptBox, READY } from "../pty/regions.ts";
 import { sendPrompt, startCli, type CliRun } from "../conversation/cli.ts";
+import { scratchDir } from "../scratch.ts";
 
 const GOLDEN = readFileSync(join(import.meta.dir, "../selection/golden/export.md"), "utf8");
 
@@ -93,9 +93,8 @@ describe("export as Markdown (task 15.3)", () => {
   test.skipIf(process.getuid?.() === 0 || WINDOWS)(
     "Read-only working directory: the file goes to $TMPDIR and the notice names that path",
     async () => {
-      const base = process.env.TMPDIR ?? tmpdir();
-      const readOnly = mkdtempSync(join(base, "acp-tui-export-ro-"));
-      const fallback = mkdtempSync(join(base, "acp-tui-export-tmp-"));
+      const readOnly = scratchDir("acp-tui-export-ro-");
+      const fallback = scratchDir("acp-tui-export-tmp-");
       chmodSync(readOnly, 0o555);
       try {
         // The directory argument makes it the session's working directory.

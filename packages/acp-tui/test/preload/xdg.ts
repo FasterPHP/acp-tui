@@ -9,6 +9,10 @@
 // per test file, so each file would leave its directory behind: an `afterAll` registered here
 // removes it when the file's tests are done (in a serial run, once at the end, as the directory is
 // shared). The PTY children have exited by then; each test disposes its session.
+//
+// tmp.ts, imported first, points TMPDIR at the run's own temporary directory, so this directory
+// is made inside it and goes with it too.
+import "./tmp.ts";
 import { afterAll } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

@@ -13,10 +13,10 @@
 // section; a section with theme blocks and no config block is checked with `{ "theme": "<name>" }`.
 // Nothing reads the user's own configuration directory.
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { withoutHarnessNotice } from "../config/harness-notice.ts";
+import { scratchDir } from "../scratch.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -72,7 +72,7 @@ function run(xdg: string, cwd: string): { code: number; out: string } {
 }
 
 function scratch(): string {
-  return realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-docs-")));
+  return realpathSync(scratchDir("acp-tui-docs-"));
 }
 
 const found = sections(readFileSync(DOC, "utf8")).filter((s) => s.blocks.length > 0);

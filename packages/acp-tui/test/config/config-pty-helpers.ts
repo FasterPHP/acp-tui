@@ -1,16 +1,16 @@
 // Shared by config.pty.test.ts and config.pty.timing.test.ts (split by the change parallel-tests, tasks 3.x). Not a test file.
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { readEvents } from "../conversation/cli.ts";
 import { startPty, type OscColours, type PtySession } from "../pty/harness.ts";
+import { scratchDir } from "../scratch.ts";
 
 export const ROOT = resolve(import.meta.dir, "../../../..");
 export const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
 export const FAKE_AGENT = join(ROOT, "packages/fake-agent/src/main.ts");
 export const DARK = { foreground: "#bcbec4", background: "#191a1c" } satisfies OscColours;
 
-export const temp = (prefix: string) => realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix)));
+export const temp = (prefix: string) => realpathSync(scratchDir(prefix));
 
 /** A configuration home; `write` saves the user's file as an editor does, by renaming a
  *  temporary file over it. */

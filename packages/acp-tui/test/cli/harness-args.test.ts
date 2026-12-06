@@ -6,8 +6,7 @@
 // and "Directory argument and agent command are told apart" that this change adds. The catalogue is
 // injected (no user configuration is read); directories are temporary.
 import { describe, expect, mock, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildAgentCatalogue } from "../../src/agent/catalogue.ts";
 import { withTilde } from "../../src/agent/examples.ts";
@@ -15,6 +14,7 @@ import { launchArgv } from "../../src/agent/resolve.ts";
 import { shortenHome } from "../../src/layout/segments.ts";
 import { userHome } from "../../src/platform/paths.ts";
 import { CliArgumentError, main, parseArgs, type CliContext, type ParseContext, type StartAppOptions } from "../../src/cli.ts";
+import { scratchDir } from "../scratch.ts";
 
 const FAKE_COMMAND = ["bun", "packages/fake-agent/src/main.ts", "--scenario", "basic"];
 const NAMES = ["auggie", "opencode", "fake", "other"];
@@ -22,7 +22,7 @@ const CATALOGUE = JSON.stringify({ agent_servers: { auggie: { command: "bun", ar
 
 /** A temporary `/work` with `repo-b` and `fake` directories and a file `notes.txt`. */
 function work(): string {
-  const dir = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-harness-args-")));
+  const dir = realpathSync(scratchDir("acp-tui-harness-args-"));
   mkdirSync(join(dir, "repo-b"));
   mkdirSync(join(dir, "fake"));
   writeFileSync(join(dir, "notes.txt"), "not a directory\n");

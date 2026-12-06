@@ -4,16 +4,14 @@
 // variables; OSC 52 goes to `@xterm/headless`, which has no clipboard, and the
 // copied text is read back from the PTY output. Nothing reaches the user's
 // clipboard.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { scratchDir } from "../scratch.ts";
 
 /** No host clipboard reachable, not a remote session; `extra` on top. */
 export function localEnv(extra: Record<string, string | undefined> = {}): Record<string, string | undefined> {
   return {
     WAYLAND_DISPLAY: undefined,
     DISPLAY: undefined,
-    XDG_RUNTIME_DIR: mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-no-display-")),
+    XDG_RUNTIME_DIR: scratchDir("acp-tui-no-display-"),
     SSH_CONNECTION: undefined,
     SSH_CLIENT: undefined,
     SSH_TTY: undefined,

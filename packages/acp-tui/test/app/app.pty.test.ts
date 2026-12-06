@@ -10,13 +10,13 @@
 // line on detach, a prompt error as a line in the conversation, `disconnected`
 // in the status row after the agent crashes, with acp-tui still open.
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, realpathSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { compactEnv } from "../pty/config-home.ts";
 import { startPty, type PtySession } from "../pty/harness.ts";
 import { CARD_HEADER, promptText, READY, REQUIRES_ACTION, statusRow, withoutBar } from "../pty/regions.ts";
 import { WINDOWS } from "../windows.ts";
+import { scratchDir } from "../scratch.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 function tempDir(): string {
-  return realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-app-")));
+  return realpathSync(scratchDir("acp-tui-app-"));
 }
 
 /** The working directory of the last `startCli`: the session's cwd. */

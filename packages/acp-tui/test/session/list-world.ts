@@ -5,11 +5,11 @@
 // index), fake-agent session fixtures in directories that exist, and one
 // fake-agent log per agent name, recording every method each received
 // (`session/close` and `session/cancel` included).
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { openSessionIndex, type RecordInput, type SessionIndex } from "../../src/session/session-index.ts";
 import { startPty, type OscColours, type PtySession } from "../pty/harness.ts";
+import { scratchDir } from "../scratch.ts";
 
 export const ROOT = resolve(import.meta.dir, "../../../..");
 export const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -48,7 +48,7 @@ export interface ListWorld {
 }
 
 export function listWorld(): ListWorld {
-  const base = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-list-")));
+  const base = realpathSync(scratchDir("acp-tui-list-"));
   const configHome = join(base, "config");
   const stateHome = join(base, "state");
   mkdirSync(join(configHome, "acp-tui"), { recursive: true });

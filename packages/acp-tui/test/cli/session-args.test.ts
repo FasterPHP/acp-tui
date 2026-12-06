@@ -8,19 +8,19 @@
 // "Directory argument and agent command are told apart". The catalogue is
 // injected (no user configuration is read); directories are temporary.
 import { describe, expect, mock, test } from "bun:test";
-import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildAgentCatalogue } from "../../src/agent/catalogue.ts";
 import { launchArgv } from "../../src/agent/resolve.ts";
 import { CliArgumentError, main, parseArgs, type CliContext, type StartAppOptions } from "../../src/cli.ts";
 import { withoutHarnessNotice } from "../config/harness-notice.ts";
+import { scratchDir } from "../scratch.ts";
 
 const FAKE_COMMAND = ["bun", "packages/fake-agent/src/main.ts", "--scenario", "basic"];
 
 /** A temporary `/work` with `repo-b` and `config` directories and a file `notes.txt`. */
 function work(): string {
-  const dir = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-session-args-")));
+  const dir = realpathSync(scratchDir("acp-tui-session-args-"));
   mkdirSync(join(dir, "repo-b"));
   mkdirSync(join(dir, "config"));
   writeFileSync(join(dir, "notes.txt"), "not a directory\n");
