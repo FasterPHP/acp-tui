@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configEnv } from "../pty/config-home.ts";
 import { startPty, type PtySession } from "../pty/harness.ts";
-import { promptBox, promptText, READY, statusRow } from "../pty/regions.ts";
+import { promptBox, promptText, READY, RUNNING, statusRow } from "../pty/regions.ts";
 import { tempDir } from "../keys/cli-pty.ts";
 import { boxRows, inner, rowOf, startChrome, type ChromeRun } from "./cli.ts";
 
@@ -742,6 +742,24 @@ describe("acp-tui's name wins a clash (agent-command-shadowing)", () => {
     await run.s.waitFor(/Keys \d+/, 5000);
     expect(sentPrompts(run)).toHaveLength(0);
   }, 20000);
+
+  test("Refusing entry still wins: during a turn, with the agent advertising `move-to-paseo`, `/` lists `/move-to-paseo` once, under `acp-tui`", async () => {
+    const run = start("task-messages", { cols: 90, agentArgs: ["--hold", "--commands", "move-to-paseo"] });
+    await run.s.waitFor(READY, 10000);
+    // `--hold` keeps turn 2 running until it is cancelled.
+    run.s.sendKeys({ text: "one" }, "Enter");
+    await run.s.waitFor(() => sentPrompts(run).length === 1, 10000);
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "two" }, "Enter");
+    await run.s.waitFor(() => sentPrompts(run).length === 2 && RUNNING.test(run.s.screenText().join("\n")), 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).includes("acp-tui"), 5000);
+    await run.s.flush();
+    const list = listRows(agentList(run.s));
+    const moves = list.flatMap((r, i) => (r.startsWith("/move-to-paseo") ? [i] : []));
+    expect(moves).toHaveLength(1);
+    expect(moves[0]!).toBeGreaterThan(list.indexOf("acp-tui"));
+  }, 30000);
 
   test("Advertised name is sent: with the agent advertising `effort` and offering no thinking level option, a typed `/effort` reaches the agent", async () => {
     const run = start("basic", { cols: 90, agentArgs: ["--commands", "effort"] });
