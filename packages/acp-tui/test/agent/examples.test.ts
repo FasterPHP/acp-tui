@@ -6,6 +6,14 @@ import { AGENT_EXAMPLES, selectableExampleNames } from "../../src/agent/examples
 
 const byName = (name: string) => AGENT_EXAMPLES.find((e) => e.name === name)!;
 
+describe("agent examples: order", () => {
+  test("the examples are sorted by name, which is the order of the default file and of the names --harness takes", () => {
+    const names = AGENT_EXAMPLES.map((e) => e.name);
+    expect(names).toEqual([...names].sort());
+    expect(selectableExampleNames()).toEqual(names.filter((n) => n !== "deepseek"));
+  });
+});
+
 describe("agent examples: detection and labels", () => {
   test("every selectable example has a detection rule with at least one program, and a short label", () => {
     for (const name of selectableExampleNames()) {

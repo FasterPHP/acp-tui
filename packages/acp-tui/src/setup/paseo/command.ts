@@ -12,9 +12,10 @@
 // 4. One checklist row per entry with a Paseo provider available (providers.ts: the entry's own, a
 //    commented-out `paseo_provider` line, the built-in map, the entry's name or its name as a prefix,
 //    the first the daemon lists as available), three values each,
-//    then the entries with none listed dim with `x` for their number, never focused or changed. Then,
-//    with more than one entry, the default (the current one focused; choosing it changes nothing).
-//    `--harness <name>=<value>` and `--default` instead.
+//    then the entries with none listed dim with `x` for their number, never focused or changed. No
+//    default question follows (config-file-tidy: how a harness runs never changes the default; `acp-tui
+//    setup --default` sets it). `--harness <name>=<value>` answers the question instead; `--default`
+//    still works for scripts written against 0.8.0.
 // 5. Plan (edit.ts), preview, confirm (on a terminal,
 //    not with `--yes`), back up, write safely, report in blocks (the changes listed only when no
 //    preview showed them).
@@ -33,7 +34,7 @@ import { bridgeMissingLines, checkBlock, checkPaseo, everythingPresent, type Pas
 import { commentedKeys, entryValue, hasOldFallback, missingStart, opsText, RENAME_TEXT, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
 import { harnessProviders, type HarnessProvider } from "./providers.ts";
 
-export const SETUP_PASEO_HELP = `Usage: acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]
+export const SETUP_PASEO_HELP = `Usage: acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--yes] [--plain]
 
 Sets up your harnesses to run through Paseo. It checks Paseo, the
 paseo-acp-bridge and the Paseo daemon (starting the bridge for a moment
@@ -48,12 +49,12 @@ Enter accepts and Esc cancels:
   Paseo: start direct, move when wanted  new sessions directly; "Move this
                                          session to Paseo" moves one
 
-With more than one harness it asks which acp-tui starts by default. It
-changes only paseo_provider, paseo_fallback and paseo_start in the
-harnesses you change, and the default, adds paseo_start to an entry that
-has paseo_provider without it and renames the old key fallback to
+It changes only paseo_provider, paseo_fallback and paseo_start in the
+harnesses you change, adds paseo_start to an entry that has
+paseo_provider without it and renames the old key fallback to
 paseo_fallback; before writing it shows the changes, asks, and keeps a
-backup.
+backup. To choose which harness acp-tui starts by default, run
+acp-tui setup --default <name>.
 
   --check            Print the checks and exit: 0 when Paseo, the bridge
                      and the daemon are all there, else 1. Without a
@@ -62,7 +63,6 @@ backup.
                      Set a harness without asking, as paseo_start does:
                      always, on_move or never (repeatable; commas
                      between them).
-  --default <name>   The harness plain acp-tui starts.
   --yes, -y          Do not ask before writing.
   --plain            Ask line by line (type a row number and a letter,
                      such as 2p) instead of with the arrow keys;
@@ -279,8 +279,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
         out(["", `None of your harnesses has a Paseo provider available (${listedOnly.map((p) => p.name).join(", ")}); give an entry paseo_provider by hand. Nothing was written.`]);
         return 1;
       }
-      // With a default question to follow, the keyboard lists stay on the alternate screen between them.
-      const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList }, { more: file.entries.length > 1 });
+      const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList });
       if (answer === null) {
         out(["", "Setup cancelled; nothing was written."]);
         return 1;
@@ -288,16 +287,6 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       // Only the rows to choose are answered; a row listed only keeps its value.
       values = new Map(start);
       for (const p of choosable) values.set(p.name, (answer[p.name] ?? start.get(p.name)!) as PaseoValue);
-      if (file.entries.length > 1) {
-        out([""]);
-        prompter.printed([""]);
-        const picked = await prompter.defaultChoice(file.entries, suggested);
-        if (picked === null) {
-          out(["", "Setup cancelled; nothing was written."]);
-          return 1;
-        }
-        if (picked !== suggested) defaultName = picked;
-      }
     }
 
     // The rows changed, and every row left as it was whose entry has its own paseo_provider but no

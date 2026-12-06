@@ -29,7 +29,7 @@ import { CLAUDE_EXAMPLE_COMMAND } from "../agent/command.ts";
 import { AGENT_EXAMPLES, type AgentExample } from "../agent/examples.ts";
 import { TERMINAL_TABLE, type TerminalCapabilities } from "../renderer/capabilities.ts";
 import { describeSchema } from "./load.ts";
-import { harnessList, isShippedChoice, shippedChoice, type HarnessChoice } from "./harness-choice.ts";
+import { shippedChoice, type HarnessChoice } from "./harness-choice.ts";
 import {
   AgentServerSchema,
   defaultConfig,
@@ -175,43 +175,62 @@ function strikeMode(c: TerminalCapabilities): "sgr9" | "overlay" | "colour" {
  *  effect. */
 export const EXAMPLE = "Example, not active:";
 
+/** `text` with its first letter capitalised: a commented example's comment starts as a sentence. */
+/** The comment above the commented `default_agent_server` example line. */
+export const DEFAULT_EXAMPLE_TEXT = "Claude as the default harness, once its entry above is enabled.";
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** What a commented-out default is, for settings whose absence is their meaning. */
 const ABSENT = "The default layout's value, shown commented out, applies while this is not set:";
 
 export { AGENT_EXAMPLES };
 
+/** The `"key": value` pairs of an agent example's entry, in the order the default file writes
+ *  them. */
+function entryPairs(entry: AgentExample["entry"]): string[] {
+  const list = (values: readonly string[]) => JSON.stringify(values).replace(/","/g, '", "');
+  return [
+    `"command": ${JSON.stringify(entry.command)}`,
+    `"args": ${list(entry.args)}`,
+    ...(entry.env ? [`"env": ${json(entry.env)}`] : []),
+    ...(entry.additionalDirectoryArgs ? [`"additional_directory_args": ${list(entry.additionalDirectoryArgs)}`] : []),
+    ...(entry.additionalDirectories ? [`"additional_directories": ${list(entry.additionalDirectories)}`] : []),
+    ...(entry.startupTimeoutSeconds !== undefined ? [`"startup_timeout_seconds": ${entry.startupTimeoutSeconds}`] : []),
+  ];
+}
+
 /** An agent example's entry as one JSONC line, with its trailing comma (also what `acp-tui setup`
  *  looks for when it uncomments an example: src/setup/edit.ts). */
 export function agentLine(name: string, entry: AgentExample["entry"]): string {
-  const env = entry.env ? `, "env": ${json(entry.env)}` : "";
-  const list = (values: readonly string[]) => JSON.stringify(values).replace(/","/g, '", "');
-  const directories = entry.additionalDirectoryArgs ? `, "additional_directory_args": ${list(entry.additionalDirectoryArgs)}` : "";
-  const own = entry.additionalDirectories ? `, "additional_directories": ${list(entry.additionalDirectories)}` : "";
-  const timeout = entry.startupTimeoutSeconds !== undefined ? `, "startup_timeout_seconds": ${entry.startupTimeoutSeconds}` : "";
-  return `${JSON.stringify(name)}: { "command": ${JSON.stringify(entry.command)}, "args": ${list(entry.args)}${env}${directories}${own}${timeout} },`;
+  return `${JSON.stringify(name)}: { ${entryPairs(entry).join(", ")} },`;
 }
 
-/** What one rendering puts in effect: the harness choice (install-harness-choice), and whether it
- *  is the shipped one, which keeps every line of the default as it is. */
+/** An agent example's entry with one key per line (arrays and `env` inline), at `indent` with its
+ *  keys `step` further in, and its trailing comma: what the default file writes for an entry in
+ *  effect and what `acp-tui setup` writes when it enables an example. */
+export function agentBlock(name: string, entry: AgentExample["entry"], indent: string, step: string = STEP): string[] {
+  const pairs = entryPairs(entry);
+  return [`${indent}${JSON.stringify(name)}: {`, ...pairs.map((pair, i) => `${indent}${step}${pair}${i < pairs.length - 1 ? "," : ""}`), `${indent}},`];
+}
+
+/** What one rendering puts in effect: the harness choice (install-harness-choice). No text depends
+ *  on it but the entries in effect and `default_agent_server`. */
 interface Rendering {
   readonly choice: HarnessChoice;
-  readonly shipped: boolean;
 }
 
-/** An example's lines: in effect or commented out, followed by its commented alternative
- *  (`auggie`'s), whose comment says how to use it in place of the line above. The default harness's
- *  comment starts "The default harness,"; another entry in effect starts with its own words. */
+/** An example's lines: in effect (one key per line) or commented out (one line), followed by its
+ *  commented alternative (`auggie`'s) after a blank line. An entry in effect is introduced by its
+ *  own words, capitalised; nothing here names the default or what chose the entries. */
 function exampleLines(example: AgentExample, indent: string, ctx: Rendering): string[] {
   const active = ctx.choice.enabled.includes(example.name);
   const suggestion = example.suggestion;
   const [first, ...rest] = suggestion?.about.split(". ") ?? [];
-  const instead = active
-    ? `to use it, put // in front of the ${example.name} line above and remove it from this one`
-    : `to use it, remove the // in front of this line rather than the one above`;
-  const alternative = suggestion ? [...comment(`${EXAMPLE} ${[`${first}; ${instead}`, ...rest].join(". ")}`, indent), ...commentedOut([agentLine(example.name, suggestion.entry)], indent)] : [];
-  if (!active) return [...comment(`${EXAMPLE} ${example.about}`, indent), ...commentedOut([agentLine(example.name, example.entry)], indent), ...alternative];
-  const about = example.name === ctx.choice.defaultName ? `The default harness, ${example.about}` : example.about.charAt(0).toUpperCase() + example.about.slice(1);
-  return [...comment(about, indent), `${indent}${agentLine(example.name, example.entry)}`, ...alternative];
+  const instead = `to use it in place of the ${example.name} entry above, comment out or delete that entry and remove the // in front of this line`;
+  const alternative = suggestion ? ["", ...comment(capital([`${first}; ${instead}`, ...rest].join(". ")), indent), ...commentedOut([agentLine(example.name, suggestion.entry)], indent)] : [];
+  if (!active) return [...comment(capital(example.about), indent), ...commentedOut([agentLine(example.name, example.entry)], indent), ...alternative];
+  return [...comment(example.about.charAt(0).toUpperCase() + example.about.slice(1), indent), ...agentBlock(example.name, example.entry, indent), ...alternative];
 }
 
 type Special = (key: string, schema: AnySchema, indent: string, ctx: Rendering) => string[];
@@ -226,16 +245,14 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       ...(["command", "args", "env", "additional_directory_args", "additional_directories", "paseo_provider", "paseo_fallback", "paseo_start"] as const).flatMap((field) => fieldLines(field, fields[field]!, indent)),
       ...comment('The harness runs in the session directory, so give paths in "command" and "args" as absolute paths.', indent),
       ...comment(
-        ctx.shipped
-          ? "Each harness needs an entry here: acp-tui launches nothing else by name. The default configuration has none in effect: every entry is an example, not active. Install the harness, then remove the // in front of its line to enable it; with more than one enabled, set default_agent_server below to the one acp-tui starts without a harness name."
-          : `Each harness needs an entry here: acp-tui launches nothing else by name. This file was written with the ${ctx.choice.enabled.length === 1 ? "harness" : "harnesses"} you chose in effect, ${harnessList(ctx.choice.enabled)}; every other entry is an example, not active: install the harness, then remove the // in front of its line to add it.`,
+        "Each harness needs an entry here: acp-tui launches nothing else by name. An entry that is not commented out is in effect; every commented one is an example, not active. Install the harness, then remove the // in front of its line, or run acp-tui setup. With more than one in effect, set default_agent_server below to the one acp-tui starts without a harness name.",
         indent,
       ),
       `${indent}"${key}": {`,
       ...AGENT_EXAMPLES.flatMap((example, i) => [...(i > 0 ? [""] : []), ...exampleLines(example, inner, ctx)]),
       "",
       ...comment(
-        `${EXAMPLE} claude run through Paseo, so Paseo's apps show the session too. paseo_provider is Paseo's own name for the provider, and the bridge (the paseo section below) must be installed. The command and args are not run through Paseo; they run only if the entry also sets paseo_fallback to "direct", when the bridge is missing or you choose to run the harness directly.`,
+        `Claude run through Paseo, so Paseo's apps show the session too. paseo_provider is Paseo's own name for the provider, and the bridge (the paseo section below) must be installed. The command and args are not run through Paseo; they run only if the entry also sets paseo_fallback to "direct", when the bridge is missing or you choose to run the harness directly.`,
         inner,
       ),
       ...commentedOut([`"claude-paseo": { "command": ${JSON.stringify(CLAUDE_EXAMPLE_COMMAND[0])}, "args": ${JSON.stringify(CLAUDE_EXAMPLE_COMMAND.slice(1)).replace(/","/g, '", "')}, "paseo_provider": "claude" },`], inner),
@@ -248,7 +265,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
   default_agent_server: (key, schema, indent, ctx) => {
     const name = ctx.choice.defaultName;
     if (name !== null) return [...leafComment(schema, indent), `${indent}"${key}": ${JSON.stringify(name)},`];
-    return [...leafComment(schema, indent), ...comment(`${EXAMPLE} claude as the default harness, once its entry above is enabled.`, indent), ...commentedOut([`"${key}": "claude",`], indent)];
+    return [...leafComment(schema, indent), ...comment(DEFAULT_EXAMPLE_TEXT, indent), ...commentedOut([`"${key}": "claude",`], indent)];
   },
 
   // The bridge's command is commented out, since only a harness with paseo_provider uses it.
@@ -286,7 +303,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       indent,
     ),
     `${indent}"${key}": {`,
-    ...comment(`${EXAMPLE} blue accents, and warnings in bold yellow.`, indent + STEP),
+    ...comment(`Blue accents, and warnings in bold yellow.`, indent + STEP),
     ...commentedOut(['"accent": 4,', '"warning": { "color": 3, "bold": true },'], indent + STEP),
     `${indent}},`,
   ],
@@ -294,7 +311,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
   "glyphs.overrides": (key, schema, indent) => [
     ...comment(`${describeOf(schema) ?? ""} acp-tui glyphs --test prints every glyph by name.`, indent),
     `${indent}"${key}": {`,
-    ...comment(`${EXAMPLE} a triangle as the first-level bullet.`, indent + STEP),
+    ...comment(`A triangle as the first-level bullet.`, indent + STEP),
     ...commentedOut(['"list.bullet.1": "▸",'], indent + STEP),
     `${indent}},`,
   ],
@@ -341,7 +358,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       ),
       ...KEY_CONTEXTS.flatMap((context) => comment(`${JSON.stringify(context)} - ${KEY_ACTIONS[context].join(", ")}`, indent, STEP)),
       `${indent}"${key}": {`,
-      ...comment(`${EXAMPLE} detach moved from ctrl+d to ctrl+q.`, inner),
+      ...comment(`Detach moved from ctrl+d to ctrl+q.`, inner),
       ...commentedOut(['"global": { "ctrl+d": null, "ctrl+q": "detach" },'], inner),
       `${indent}},`,
     ];
@@ -378,43 +395,26 @@ const LOCATION: Readonly<Record<"posix" | "win32", { readonly file: string; read
   },
 };
 
+/** The body of the header's "Making changes" section. */
+const MAKING_CHANGES =
+  "Lines that are not commented out are in effect: edit a value to change that setting. Each holds its built-in default, apart from the harness entries under agent_servers and default_agent_server. A commented-out line shows either the value used while its setting is absent, or an example: remove the // to use it. Delete whatever you do not need: an absent setting keeps its default, except that a harness works only while it has an entry under agent_servers.";
+
 export type FileHeader = readonly { readonly heading: string; readonly paragraphs: readonly string[] }[];
 
-/** What creates a file with a harness choice: install-cli, `acp-tui setup`, or plain `acp-tui`
- *  asking on its first launch. The header names it. */
-export type FileCreator = "install-cli" | "setup" | "first-launch";
-
-const CREATOR_TEXT: Record<FileCreator, string> = {
-  "install-cli": "install-cli wrote this file",
-  setup: "acp-tui setup wrote this file",
-  "first-launch": "acp-tui wrote this file on its first launch",
-};
-
 /** The header: a title, then sections, each a heading and its paragraphs (task 12.7), naming the
- *  platform's location. With a harness choice other than the shipped one, "Making changes" says
- *  that the harness lines differ from the default. */
-export function defaultFileHeader(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice, creator: FileCreator = "install-cli"): FileHeader {
+ *  platform's location. It is the same for every harness choice: it says nothing about who wrote
+ *  the file or which harnesses it holds. */
+export function defaultFileHeader(platform: NodeJS.Platform = process.platform): FileHeader {
   const location = LOCATION[platform === "win32" ? "win32" : "posix"];
-  const asPrinted =
-    choice === undefined || isShippedChoice(choice)
-      ? "Lines that are not commented out are in effect. Each holds its setting's built-in default, so this file as printed changes nothing: acp-tui behaves as it does with no file. Edit a value to change that setting."
-      : "Lines that are not commented out are in effect. Each holds its setting's built-in default, except agent_servers and default_agent_server. Edit a value to change that setting.";
-  // Who wrote the file and what it chose: its own paragraph, ahead of "Making changes".
-  const written = choice === undefined || isShippedChoice(choice) ? [] : [`${CREATOR_TEXT[creator]} with ${harnessList(choice.enabled)} in effect under agent_servers and default_agent_server set to ${choice.defaultName}.`];
   return [
     {
       heading: "acp-tui configuration",
-      paragraphs: [
-        `${location.file} acp-tui config --path shows where acp-tui looks for it. It is JSONC: JSON that allows comments and trailing commas.`,
-        ...written,
-      ],
+      paragraphs: [`${location.file} acp-tui config --path shows where acp-tui looks for it. It is JSONC: JSON that allows comments and trailing commas.`],
     },
     {
       heading: "Making changes",
       paragraphs: [
-        asPrinted,
-        'Lines commented out with // are not in effect. Some show the value acp-tui uses while a setting is absent: uncomment one and change it to replace that value. The others are examples, each introduced by "Example, not active": uncomment one to use it.',
-        "Delete whatever you do not need: a setting that is absent keeps its default. The exception is agent_servers: a harness works only while it has an entry there.",
+        MAKING_CHANGES,
       ],
     },
     {
@@ -451,9 +451,9 @@ export const DEFAULT_FILE_HEADER: FileHeader = defaultFileHeader("linux");
 
 /** The header as comment lines: each heading with a blank comment line after it, and one between
  *  sections. */
-function headerLines(platform: NodeJS.Platform, choice: HarnessChoice, creator: FileCreator): string[] {
+function headerLines(platform: NodeJS.Platform): string[] {
   const lines: string[] = [];
-  defaultFileHeader(platform, choice, creator).forEach(({ heading, paragraphs }, i) => {
+  defaultFileHeader(platform).forEach(({ heading, paragraphs }, i) => {
     if (i > 0) lines.push(blank(""));
     lines.push(...comment(heading, ""), blank(""));
     for (const paragraph of paragraphs) lines.push(...comment(paragraph, ""));
@@ -466,13 +466,13 @@ function headerLines(platform: NodeJS.Platform, choice: HarnessChoice, creator: 
  * choice (install-harness-choice; `harness-choice.ts` builds and checks it), the chosen examples are
  * in effect under `agent_servers` (the default has none), and `default_agent_server` is the chosen
  * default; the shipped choice, or none, gives exactly what `acp-tui config --print-default` prints.
- * `creator` is what the header says wrote a file with another choice.
+ * Apart from those entries and that line the text is the same for every choice.
  */
-export function commentedDefault(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice, creator: FileCreator = "install-cli"): string {
+export function commentedDefault(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice): string {
   const chosen = choice ?? shippedChoice();
-  const ctx: Rendering = { choice: chosen, shipped: isShippedChoice(chosen) };
+  const ctx: Rendering = { choice: chosen };
   const defaults = defaultConfig() as unknown as Record<SectionName, unknown>;
-  const lines: string[] = [...headerLines(platform, chosen, creator), "{"];
+  const lines: string[] = [...headerLines(platform), "{"];
   (Object.keys(SECTIONS) as SectionName[]).forEach((section, i) => {
     if (i > 0) lines.push("");
     lines.push(...setting(section, section, SECTIONS[section] as unknown as AnySchema, defaults[section], STEP, ctx));

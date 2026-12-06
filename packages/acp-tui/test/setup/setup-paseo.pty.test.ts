@@ -51,8 +51,12 @@ function expectWritten(w: ReturnType<typeof world>) {
   if (!expected.ok) throw new Error(expected.message);
   const text = readFileSync(w.file, "utf8");
   expect(text).toBe(expected.text);
-  const changed = TWO.split("\n").flatMap((line, i) => (line !== text.split("\n")[i] ? [i + 1] : []));
-  expect(changed).toEqual([3]);
+  // Only claude's entry, line 3, changed: it was one line and is now one key per line.
+  const before = TWO.split("\n");
+  const after = text.split("\n");
+  expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+  expect(after.slice(after.length - (before.length - 3))).toEqual(before.slice(3));
+  expect(after[2]).toBe('    "claude": {');
   expect(readdirSync(w.dir).filter((f) => f.endsWith(".bak")).map((f) => readFileSync(`${w.dir}/${f}`, "utf8"))).toEqual([TWO]);
   expect(w.ran()).toBe(false);
   expect(w.bridgeAlive()).toBe(false);
@@ -63,7 +67,7 @@ function expectWritten(w: ReturnType<typeof world>) {
 
 // Skipped on Windows: #!/bin/sh stubs and mode bits (the flow is covered in process).
 describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
-  test("with keys: Space moves claude to start in Paseo, Enter, Enter keeps the default, y writes; config --check is clean and only claude's line changed", async () => {
+  test("with keys: Space moves claude to start in Paseo, Enter accepts, y writes; config --check is clean and only claude's line changed", async () => {
     const w = world();
     const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
     sessions.push(s);
@@ -79,8 +83,6 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys("Space");
     await s.waitFor("> 1 claude  [Paseo: start in Paseo]", 5000);
     s.sendKeys("Enter");
-    await s.waitFor("enter choose", 5000);
-    s.sendKeys("Enter");
     await s.waitFor("? [Y/n]", 5000);
     // The line is wider than the terminal, so it wraps once.
     expect(s.screenText().join("\n")).toContain('claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always";\n line 3)');
@@ -90,19 +92,15 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expectWritten(w);
   });
 
-  test("Lists on the alternate screen: the Paseo question and the default question share one stay on it, entered once and left once before the preview; the main screen then holds the blocks once and each answered list's final drawing once", async () => {
+  test("Lists on the alternate screen: the Paseo question has one stay on it, entered once and left once before the preview, with no default question after it; the main screen then holds the blocks once and each answered list's final drawing once", async () => {
     const w = world();
     const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
     sessions.push(s);
     await s.waitFor("enter accept", 20000);
     expect(s.term.buffer.active.type).toBe("alternate");
     s.sendKeys("Space", "Enter");
-    await s.waitFor("enter choose", 5000);
-    // Still the same stay: the default question did not leave and enter again.
-    expect(s.rawOutput().split(ENTER)).toHaveLength(2);
-    expect(s.rawOutput()).not.toContain(LEAVE);
-    s.sendKeys("Enter");
     await s.waitFor("? [Y/n]", 5000);
+    expect(s.screenText().join("\n")).not.toContain("start by default");
     expect(s.term.buffer.active.type).toBe("normal");
     const raw = s.rawOutput();
     expect(raw.split(ENTER)).toHaveLength(2);
@@ -111,10 +109,10 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys({ text: "n" }, "Enter");
     expect(await s.wait(15000)).toBe(1);
     const main = s.scrollbackText();
-    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q, "Nothing was written."]) expect(count(main, text)).toBe(1);
-    order(main, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q, "Nothing was written."]);
+    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, "Nothing was written."]) expect(count(main, text)).toBe(1);
+    order(main, ["Paseo components detected:", "Available providers:", QUESTION, "Nothing was written."]);
+    expect(main.some((l) => l.includes(DEFAULT_Q))).toBe(false);
     expect(main.filter((l) => / 1 claude {2}\[Paseo: start in Paseo\]/.test(l))).toHaveLength(1);
-    expect(main.filter((l) => l === "✓ 1 claude")).toHaveLength(1);
     expect(main.some((l) => l.includes("enter accept") || l.includes("enter choose"))).toBe(false);
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
   });
@@ -147,28 +145,19 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
         expect(BLOCK_LINES.slice(BLOCK_LINES.length - kept.length)).toEqual(kept);
       }
     }
-    s.sendKeys("Enter");
-    await s.waitFor("enter choose", 5000);
-    await resized(64, 30, "enter choose");
-    const screen = s.screenText();
-    for (const text of ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]) expect(count(screen, text)).toBe(1);
-    order(screen, ["Paseo components detected:", "Available providers:", QUESTION, DEFAULT_Q]);
-    expect(screen.filter((l) => l.includes("enter choose"))).toHaveLength(1);
     // Answered narrower than the blocks' longest line, so the main screen reflows before it is shown again.
     s.resize(34, 30);
-    await s.waitFor((p) => p.term.cols === 34 && p.screenText().some((l) => / 2 codex /.test(l) && l.endsWith("…") && Bun.stringWidth(l) === 33) && p.screenText().some((l) => l.includes("enter choose")), 5000);
+    await s.waitFor((p) => p.term.cols === 34 && p.screenText().some((l) => / 2 codex /.test(l) && l.endsWith("…") && Bun.stringWidth(l) === 33), 5000);
     // Nothing changed, so no preview: the report follows the record at once.
     s.sendKeys("Enter");
     expect(await s.wait(15000)).toBe(0);
     const main = s.scrollbackText();
-    // The record is drawn at the width it is printed at: the questions wrap at 34 columns.
+    // The record is drawn at the width it is printed at: the question wraps at 34 columns.
     const question = "How should each harness enabled";
-    const defaultQuestion = "Which should acp-tui start by";
-    for (const text of ["Paseo components detected:", "Available providers:", question, defaultQuestion]) expect(count(main, text)).toBe(1);
-    order(main, ["Paseo components detected:", "  paseo     ~/bin/paseo", "Available providers:", "  codex", question, defaultQuestion, "✓ 1 claude"]);
-    expect(main.findIndex((l) => l.startsWith("Nothing needs changing"))).toBeGreaterThan(main.indexOf("✓ 1 claude"));
+    for (const text of ["Paseo components detected:", "Available providers:", question]) expect(count(main, text)).toBe(1);
+    order(main, ["Paseo components detected:", "  paseo     ~/bin/paseo", "Available providers:", "  codex", question]);
+    expect(main.findIndex((l) => l.startsWith("Nothing needs changing"))).toBeGreaterThan(main.findIndex((l) => l.includes(question)));
     expect(main.filter((l) => / 1 claude {2}\[direct only\]/.test(l))).toHaveLength(1);
-    expect(main.filter((l) => l === "✓ 1 claude")).toHaveLength(1);
     expect(s.rawOutput()).not.toContain("\x1b[3J");
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
   });
@@ -220,7 +209,7 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     expect(readFileSync(w.file, "utf8")).toBe(text);
   });
 
-  test("with ACP_TUI_PROMPT=lines: 1p, Enter, Enter at the default question and y write the same", async () => {
+  test("with ACP_TUI_PROMPT=lines: 1p, Enter and y write the same, with no default question", async () => {
     const w = world();
     const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: "lines" } });
     sessions.push(s);
@@ -228,9 +217,8 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
     s.sendKeys({ text: "1p" }, "Enter");
     await s.waitFor(/1 claude +\[Paseo: start in Paseo\]/, 5000);
     s.sendKeys("Enter");
-    await s.waitFor("Which should acp-tui start by default? 1 claude, 2 codex [1]:", 5000);
-    s.sendKeys("Enter");
     await s.waitFor("? [Y/n]", 5000);
+    expect(s.screenText().join("\n")).not.toContain("start by default");
     s.sendKeys({ text: "y" }, "Enter");
     expect(await s.wait(15000)).toBe(0);
     expectWritten(w);

@@ -79,8 +79,8 @@ describe.skipIf(WINDOWS)("First-launch harness prompt (tui-harness-setup)", () =
     expect(await s.wait(15000)).toBe(0);
 
     const text = readFileSync(w.file, "utf8");
-    expect(text).toMatch(/^ {4}"claude": \{ "command": "bunx"/m);
-    expect(text).toMatch(/^ {4}"codex": \{ "command": "codex-acp"/m);
+    expect(text).toMatch(/^ {4}"claude": \{$\n {6}"command": "bunx"/m);
+    expect(text).toMatch(/^ {4}"codex": \{$\n {6}"command": "codex-acp"/m);
     expect(text).toMatch(/^ {2}"default_agent_server": "claude",$/m);
     expect(existsSync(w.marker)).toBe(false);
     // After exit, the main screen holds the list's final drawing and the report below the command line.

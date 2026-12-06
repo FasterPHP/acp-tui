@@ -734,10 +734,10 @@ describe("install-cli --harness", () => {
     expect(await installMain(["--dir", bin, "--harness", "auggie"], collect().io, envOf(home, bin))).toBe(0);
     const text = readFileSync(configFile(home), "utf8");
     expect(text).toBe(commentedDefault(process.platform, harnessChoice(["auggie"])));
-    expect(text).toMatch(/^ {4}"auggie": \{ "command": "auggie", "args": \["--acp"\], "additional_directory_args": \["--add-workspace", "\{dir\}"\] \},$/m);
+    expect(text).toContain('    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      "additional_directory_args": ["--add-workspace", "{dir}"]\n    },\n\n');
     expect(text).toMatch(/^ {4}\/\/ "auggie": .*"additional_directories": \["\/path\/to\/projects"\] \},$/m);
     expect(text).toMatch(/^ {2}"default_agent_server": "auggie",$/m);
-    expect(text.replace(/\n\s*\/\/ /g, " ")).toContain("to use it, put // in front of the auggie line above and remove it from this one");
+    expect(text.replace(/\n\s*\/\/ /g, " ")).toContain("to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line");
   });
 
   test("without --harness: the file enables no harness, and the install says how to enable one (install-harness-choice D7)", async () => {
@@ -764,7 +764,7 @@ describe("install-cli --harness", () => {
     const bin = join(home, "bin");
     const { io, err } = collect();
     expect(await installMain(["--dir", bin, "--harness", "claude,nope"], io, envOf(home, bin))).toBe(2);
-    expect(err.join("")).toContain("unknown harness 'nope'; --harness takes auggie, claude, opencode, codex");
+    expect(err.join("")).toContain("unknown harness 'nope'; --harness takes agy, auggie, claude, codex");
     expect(err.join("")).toContain("nothing was installed");
     expect(existsSync(bin)).toBe(false);
     expect(existsSync(join(home, "config"))).toBe(false);

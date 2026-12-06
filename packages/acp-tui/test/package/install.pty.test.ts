@@ -212,7 +212,7 @@ describe.skipIf(!ENABLED)("Package install (tui-package)", () => {
         s.sendKeys("Ctrl+D");
         expect(await s.wait(15_000)).toBe(0);
         const text = readFileSync(w.file, "utf8");
-        expect(text).toMatch(/^ {4}"claude": \{ "command": "bunx"/m);
+        expect(text).toMatch(/^ {4}"claude": \{$\n {6}"command": "bunx"/m);
         expect(existsSync(w.marker)).toBe(false);
         expect(s.scrollbackText().join("\n")).not.toContain("install-cli");
       }, RUN_TIMEOUT);

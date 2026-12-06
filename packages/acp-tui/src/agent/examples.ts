@@ -25,8 +25,7 @@ export interface AgentExampleEntry {
 /** One agent example: what it is and where its command is documented, and its entry. */
 export interface AgentExample {
   readonly name: string;
-  /** What it is, as a sentence's start that reads after "Example, not active:" and after "The
-   *  default harness," (the default file adds whichever applies). */
+  /** What it is, as a sentence's start that reads as a comment (the default file capitalises it). */
   readonly about: string;
   readonly entry: AgentExampleEntry;
   /** A commented alternative written below the entry, with what it changes (the default file adds
@@ -58,12 +57,20 @@ export interface HarnessDetectionRule {
 export const AUGGIE_DIRECTORY_ARGS: readonly string[] = ["--add-workspace", "{dir}"];
 
 /**
- * The agent examples (task 12.7). Each command was checked against the agent's own documentation
+ * The agent examples (task 12.7), sorted by name: the default file lists them in this order
+ * (config-file-tidy), and a test keeps it so. Each command was checked against the agent's own documentation
  * or the ACP agents list (agentclientprotocol.com/overview/agents) on 13 October 2026, and its
  * comment names the source. DeepSeek has no ACP agent of its own, so it is reached through
  * OpenCode.
  */
 export const AGENT_EXAMPLES: readonly AgentExample[] = [
+  {
+    name: "agy",
+    about: `Google's Antigravity CLI (agy), installed with ${AGY_INSTALL_HINT} (PowerShell: irm https://antigravity.google/cli/install.ps1 | iex); sign in once with agy or agy acp --login. Not yet checked with acp-tui. Sources: antigravity.google/docs/cli/acp and antigravity.google/docs/getting-started.`,
+    entry: { command: "agy", args: ["acp"] },
+    label: "Antigravity CLI",
+    detect: { programs: ["agy"] },
+  },
   {
     name: "auggie",
     about: `Auggie, installed with ${AUGGIE_INSTALL_HINT}. This one entry runs either generation, whichever your npm installed: acp-tui recognises 0.x and 1.x when Auggie starts and logs you in with the matching command (auggie auth login for 1.x, auggie login for 0.x). To choose a thinking effort at start-up, add --thinking <effort> to args for 1.x, or --reasoning-effort <effort> for 0.x. Auggie 1.x asks for no permission unless it is given rules: to be asked before it runs commands or changes files, add "--permission", "bash:ask-user", "--permission", "write:ask-user", "--permission", "edit:ask-user" to args (not checked with 0.x, so keep them out of an entry that may run it). Auggie 1.x indexes a directory only once it is allowed: acp-tui asks, and on your yes restarts Auggie with --allow-indexing, which Auggie saves as a lasting rule. additional_directory_args is the template acp-tui uses to pass each additional directory to a harness that does not take them through ACP, here as --add-workspace: the entry's additional_directories, a project's, --add-dir and /add-dir. Source: docs.augmentcode.com/cli/acp.`,
@@ -84,47 +91,11 @@ export const AGENT_EXAMPLES: readonly AgentExample[] = [
     detect: { programs: ["claude"] },
   },
   {
-    name: "opencode",
-    about: `OpenCode, installed with ${OPENCODE_INSTALL_HINT} and logged in with opencode auth login. Without the acp argument OpenCode starts its own terminal interface. Source: opencode.ai/docs/acp.`,
-    entry: { command: "opencode", args: ["acp"] },
-    label: "OpenCode",
-    detect: { programs: ["opencode"] },
-  },
-  {
     name: "codex",
     about: "OpenAI Codex through codex-acp, installed with npm install -g @agentclientprotocol/codex-acp. Source: github.com/agentclientprotocol/codex-acp.",
     entry: { command: "codex-acp", args: [] },
     label: "OpenAI Codex",
     detect: { programs: ["codex-acp"], adapts: "codex" },
-  },
-
-  {
-    name: "deepseek",
-    about:
-      'DeepSeek has no ACP agent of its own, so reach it through a harness such as OpenCode. Connect DeepSeek in OpenCode with /connect, then give this entry an OpenCode config file that sets "model" to a DeepSeek model, which /models lists. Sources: opencode.ai/docs/providers and opencode.ai/docs/config for OPENCODE_CONFIG.',
-    entry: { command: "opencode", args: ["acp"], env: { OPENCODE_CONFIG: "/home/you/.config/opencode/deepseek.json" } },
-    selectable: false,
-  },
-  {
-    name: "pi",
-    about: "the pi coding agent through pi-acp, installed with npm install -g pi-acp; pi itself must be on the PATH. Source: github.com/svkozak/pi-acp.",
-    entry: { command: "pi-acp", args: [] },
-    label: "pi coding agent",
-    detect: { programs: ["pi-acp", "pi"], adapts: "pi" },
-  },
-  {
-    name: "agy",
-    about: `Google's Antigravity CLI (agy), installed with ${AGY_INSTALL_HINT} (PowerShell: irm https://antigravity.google/cli/install.ps1 | iex); sign in once with agy or agy acp --login. Not yet checked with acp-tui. Sources: antigravity.google/docs/cli/acp and antigravity.google/docs/getting-started.`,
-    entry: { command: "agy", args: ["acp"] },
-    label: "Antigravity CLI",
-    detect: { programs: ["agy"] },
-  },
-  {
-    name: "qwen",
-    about: "Qwen Code. Source: qwenlm.github.io/qwen-code-docs, Zed integration.",
-    entry: { command: "qwen", args: ["--acp"] },
-    label: "Qwen Code",
-    detect: { programs: ["qwen"] },
   },
   {
     name: "copilot",
@@ -141,11 +112,39 @@ export const AGENT_EXAMPLES: readonly AgentExample[] = [
     detect: { programs: ["cursor-agent"] },
   },
   {
+    name: "deepseek",
+    about:
+      'DeepSeek has no ACP agent of its own, so reach it through a harness such as OpenCode. Connect DeepSeek in OpenCode with /connect, then give this entry an OpenCode config file that sets "model" to a DeepSeek model, which /models lists. Sources: opencode.ai/docs/providers and opencode.ai/docs/config for OPENCODE_CONFIG.',
+    entry: { command: "opencode", args: ["acp"], env: { OPENCODE_CONFIG: "/home/you/.config/opencode/deepseek.json" } },
+    selectable: false,
+  },
+  {
     name: "goose",
     about: "Goose. Source: goose-docs.ai/docs/guides/acp-clients.",
     entry: { command: "goose", args: ["acp"] },
     label: "Goose",
     detect: { programs: ["goose"] },
+  },
+  {
+    name: "opencode",
+    about: `OpenCode, installed with ${OPENCODE_INSTALL_HINT} and logged in with opencode auth login. Without the acp argument OpenCode starts its own terminal interface. Source: opencode.ai/docs/acp.`,
+    entry: { command: "opencode", args: ["acp"] },
+    label: "OpenCode",
+    detect: { programs: ["opencode"] },
+  },
+  {
+    name: "pi",
+    about: "the pi coding agent through pi-acp, installed with npm install -g pi-acp; pi itself must be on the PATH. Source: github.com/svkozak/pi-acp.",
+    entry: { command: "pi-acp", args: [] },
+    label: "pi coding agent",
+    detect: { programs: ["pi-acp", "pi"], adapts: "pi" },
+  },
+  {
+    name: "qwen",
+    about: "Qwen Code. Source: qwenlm.github.io/qwen-code-docs, Zed integration.",
+    entry: { command: "qwen", args: ["--acp"] },
+    label: "Qwen Code",
+    detect: { programs: ["qwen"] },
   },
 ];
 

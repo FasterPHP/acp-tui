@@ -2,9 +2,20 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- `acp-tui setup` no longer writes `Enabled with acp-tui setup:` above an example it enables (in a file from 0.8.0 or earlier it removes `Example, not active:` from the comment instead, so the comment reads as in a freshly written file) or `// Set with acp-tui setup.` where it sets the default (it removes the comment line about the example default). Nothing in acp-tui looked for them.
+- `acp-tui setup paseo` rewrites a one-line entry it changes one key per line (its own keys first, then the new ones), which reverses 0.8.0's keeping such entries on one line. An entry with a comment inside it, or sharing its line, still stays on one line.
+
 ### Other changes
 
 - The test suite removes the temporary directories it creates.
+- The configuration file no longer records what chose its contents: the header does not say what wrote the file or which harnesses it holds, the paragraph above `agent_servers` is the same for every file, an entry in effect is not called "the default harness", and the commented `auggie` alternative says how to use it in place of the entry above whether or not that is in effect. A later `acp-tui setup` therefore leaves no comment untrue. `acp-tui config --print-default` changes only in that wording.
+- `acp-tui setup paseo` no longer asks which harness acp-tui starts by default: how a harness runs never changes the default, and `acp-tui setup --default <name>` sets it. `--default <name>` still works with `setup paseo` for scripts written against 0.8.0, but is no longer in its help.
+- A commented example's comment no longer starts with `Example, not active:`, which stops being true once the entry is uncommented (the comment starts with a capital letter instead), and the header's "Making changes" section is shorter: it says that lines not commented out are in effect and that a commented-out line shows either the value used while its setting is absent or an example, to use by removing the `//`.
+- The harness examples are listed alphabetically (`agy`, `auggie`, `claude`, `codex`, `copilot`, `cursor`, `deepseek`, `goose`, `opencode`, `pi`, `qwen`, then the `claude-paseo` example), and so are the names `install-cli --harness` takes. The setup checklist and the default question keep their order, most likely harnesses first.
+- A harness `acp-tui setup`, the first launch or `install-cli` puts in effect is written one key per line, with a blank line between entries, including between `auggie` and its commented alternative. Commented examples stay one line each. An entry setup has to add goes before the first entry in effect whose name sorts after it, not at the start of `agent_servers`.
+- Files written by 0.8.0 and earlier keep their comments, since setup never rewrites a comment it did not write. `acp-tui config --diff-default` shows the differences; to get a fresh file, move yours aside (for example to `config.jsonc.old`) and run `acp-tui setup`, then copy your settings back.
 
 ## 0.8.0
 

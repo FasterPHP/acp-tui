@@ -202,7 +202,7 @@ describe("createConfiguration", () => {
     const choice = harnessChoice(["claude", "codex"]);
     const outcome = createConfiguration(env, choice, "linux");
     expect(outcome).toEqual({ created: true, file: join(dir, "xdg", "acp-tui", "config.jsonc") });
-    expect(readFileSync(outcome.file, "utf8")).toBe(commentedDefault("linux", choice, "setup"));
+    expect(readFileSync(outcome.file, "utf8")).toBe(commentedDefault("linux", choice));
     expect(mode(outcome.file)).toBe(0o600);
     expect(mode(join(dir, "xdg", "acp-tui"))).toBe(0o700);
     writeFileSync(outcome.file, "{}");
