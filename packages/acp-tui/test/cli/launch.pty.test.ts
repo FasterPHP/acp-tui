@@ -6,13 +6,13 @@
 // own log, and the status row shows it). Each run has its own empty
 // XDG_CONFIG_HOME and XDG_STATE_HOME.
 import { afterEach, describe, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { CLAUDE_EXAMPLE_COMMAND } from "../../src/agent/command.ts";
 import type { LaunchDescription } from "../../src/agent/resolve.ts";
 import { startPty, type PtySession } from "../pty/harness.ts";
 import { READY, statusRow } from "../pty/regions.ts";
+import { scratchDir } from "../scratch.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -20,7 +20,7 @@ const STUB = join(ROOT, "packages/acp-tui/test/cli/cli-launch-stub.ts");
 const FAKE_AGENT = join(ROOT, "packages/fake-agent/src/main.ts");
 
 function temp(prefix: string): string {
-  return realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix)));
+  return realpathSync(scratchDir(prefix));
 }
 
 /** A private configuration and state home (no index; no config.jsonc unless `config` is given). */
