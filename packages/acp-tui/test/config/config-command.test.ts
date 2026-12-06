@@ -8,7 +8,7 @@ import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkProblems, harnessStateProblems, runConfigCommand } from "../../src/config-command.ts";
 import { formatProblemWithSeverity, hasErrors } from "../../src/config/problems.ts";
-import { AGENT_EXAMPLES, commentedDefault, EXAMPLE } from "../../src/config/default-file.ts";
+import { AGENT_EXAMPLES, commentedDefault } from "../../src/config/default-file.ts";
 import { effectiveConfig, nextLastGood } from "../../src/config/effective.ts";
 import { configJsonSchemaText } from "../../src/config/json-schema.ts";
 import { describeSchema, HARNESS_NAME_SUBCOMMANDS, parseConfigText } from "../../src/config/load.ts";
@@ -65,6 +65,19 @@ const commentText = (text: string): string =>
 
 /** The effective configuration when the user has no file: the default configuration's active lines. */
 const noFileConfig = (file: string) => effectiveConfig({ user: parseConfigText(null, file, { kind: "user", knownAgents: [] }).sections, project: {} });
+
+/** How the comment of each commented example starts (no marker says so: an example stops being one
+ *  once it is uncommented). */
+const EXAMPLE_STARTS = [
+  ...AGENT_EXAMPLES.map((e) => e.about.charAt(0).toUpperCase() + e.about.slice(1, 12)),
+  "The same with a directory",
+  "Claude run through Paseo",
+  "Claude as the default harness",
+  "Blue accents",
+  "A triangle as",
+  "Detach moved",
+];
+const startsExample = (line: string): boolean => EXAMPLE_STARTS.some((start) => line.trim().startsWith(`// ${start}`));
 
 describe("Commented default configuration (tasks 9.2 and 12.7)", async () => {
   test("Default loads as the default: saved as the user's file, config --check reports no problem and the effective configuration equals the one with no file", async () => {
@@ -165,7 +178,7 @@ describe("Commented default configuration (tasks 9.2 and 12.7)", async () => {
     }
   });
 
-  test("Agent examples (task 12.7): claude with its real command, codex-acp, opencode acp and the others, each introduced as an example that is not active and naming its source", async () => {
+  test("Agent examples (task 12.7): claude with its real command, codex-acp, opencode acp and the others, each commented out and naming its source", async () => {
     const text = commentedDefault();
     expect(text).toContain(`// "claude": { "command": "${CLAUDE_EXAMPLE_COMMAND[0]}", "args": [${CLAUDE_EXAMPLE_COMMAND.slice(1).map((arg) => JSON.stringify(arg)).join(", ")}], "startup_timeout_seconds": 120 },`);
     expect(text).toContain('// "codex": { "command": "codex-acp", "args": [] },');
@@ -176,19 +189,19 @@ describe("Commented default configuration (tasks 9.2 and 12.7)", async () => {
       // No entry is in effect in the default (install-harness-choice D7): each is commented out.
       const at = lines.findIndex((l) => l.trim().startsWith(`// "${example.name}": {`));
       expect(at).toBeGreaterThan(-1);
-      // The comment above the entry starts with the example marker and names a source.
+      // The comment above the entry starts the example and names a source.
       let start = at - 1;
-      while (!lines[start]!.includes(EXAMPLE)) start--;
+      while (!startsExample(lines[start]!)) start--;
       const about = lines.slice(start, at).join(" ");
       expect(about).toMatch(/Sources?: /);
     }
   });
 
   test("uncommenting every example gives a clean configuration with every example agent", async () => {
-    // Remove the comment marks from each line that follows an "Example, not active" comment.
+    // Remove the comment marks from each line that follows an example's comment.
     const lines = commentedDefault().split("\n");
     for (let i = 0; i < lines.length; i++) {
-      if (!lines[i]!.includes(EXAMPLE)) continue;
+      if (!startsExample(lines[i]!)) continue;
       let j = i + 1;
       // A commented line of JSONC starts with a key and its colon (prose may start with a quoted argument).
       const line = /^\s*\/\/ "[^"]+": /;
@@ -574,7 +587,7 @@ describe("Harnesses come only from agent_servers (configured-harnesses, tui-conf
     const prose = text.replace(/\n\s*\/\/ /g, " ");
     expect(prose).toContain("additional_directory_args is the template acp-tui");
     expect(prose).toContain("Writing --add-workspace <dir> in args also works, but bypasses acp-tui");
-    expect(prose).toContain("the same with a directory; to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line.");
+    expect(prose).toContain("The same with a directory; to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line.");
     expect(prose).toContain("An entry that is not commented out is in effect; every commented one is an example, not active.");
     // The order of the examples is alphabetical, the Paseo example last, and nothing is in effect.
     const names = [...text.matchAll(/^ {4}\/\/ "([\w-]+)": \{ "command"/gm)].map((m) => m[1]);

@@ -90,13 +90,9 @@ describe("Enabling a harness in an existing file", () => {
     const before = commentedDefault("linux");
     const result = plan(before, choose(["codex"]));
     const { removed, added } = lineDiff(before.split("\n"), result.text.split("\n"));
-    expect(removed.map((l) => l.trim())).toEqual([
-      "// Example, not active: OpenAI Codex through codex-acp, installed with npm install -g",
-      `// ${line("codex")}`,
-      "// Example, not active: claude as the default harness, once its entry above is enabled.",
-      '// "default_agent_server": "claude",',
-    ]);
-    expect(added.map((l) => l.trim())).toEqual(["// OpenAI Codex through codex-acp, installed with npm install -g", ...block("codex", "").map((l) => l.trim()), '"default_agent_server": "codex",']);
+    // The comments need no change: a commented example's comment is written as an entry's.
+    expect(removed.map((l) => l.trim())).toEqual([`// ${line("codex")}`, "// Claude as the default harness, once its entry above is enabled.", '// "default_agent_server": "claude",']);
+    expect(added.map((l) => l.trim())).toEqual([...block("codex", "").map((l) => l.trim()), '"default_agent_server": "codex",']);
     const lines = result.text.split("\n");
     expect(lines.map((l) => l.trim())).not.toContain("// Set with acp-tui setup.");
     expect(result.changes).toEqual([
@@ -104,6 +100,13 @@ describe("Enabling a harness in an existing file", () => {
       { kind: "default", key: "default_agent_server", name: "codex", how: "uncommented", line: lines.indexOf('  "default_agent_server": "codex",') + 1 },
     ]);
     expect(result.changes.map(describeChange)).toEqual(["enabled codex: uncommented its example", "default_agent_server set to codex"]);
+  });
+
+  test("A 0.8.0 example's comment loses Example, not active: and starts with a capital", () => {
+    const result = plan(fixture("0.8.0"), choose(["codex"]));
+    expect(result.text).toContain("    // OpenAI Codex through codex-acp, installed with npm install -g");
+    expect(result.text).not.toContain("Example, not active: OpenAI Codex");
+    expect(result.text).not.toContain("Example, not active: claude as the default");
   });
 
   test("Example from 0.8.0 directly above the next comment: one key per line, then a blank line", () => {

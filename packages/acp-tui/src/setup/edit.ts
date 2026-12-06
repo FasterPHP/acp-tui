@@ -6,8 +6,8 @@
 //
 // - A chosen harness without an entry: the line of `agent_servers` that is exactly its commented
 //   example, as `acp-tui config --print-default` writes it (`agentLine`), is replaced by the entry
-//   with one key per line (`agentBlock`); `Example, not active: ` is removed from the first line of
-//   its comment; a comma is added after the entry before it when that has none; and a blank line
+//   with one key per line (`agentBlock`); `Example, not active: ` (written up to 0.8.0) is removed
+//   from the first line of its comment; a comma is added after the entry before it when that has none; and a blank line
 //   follows it when a comment or property would otherwise sit directly below. Without such a line
 //   (the user changed it, or the file predates the example), the entry is inserted the same way
 //   before the first entry in effect whose name sorts after it (above that entry's comment), else
@@ -29,7 +29,7 @@
 // Nothing here loads OpenTUI or Solid: install-cli and the setup subcommand run without the renderer.
 import { createScanner, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser";
 import { AGENT_EXAMPLES, exampleServerEntry } from "../agent/examples.ts";
-import { agentBlock, agentLine, EXAMPLE } from "../config/default-file.ts";
+import { agentBlock, agentLine, DEFAULT_EXAMPLE_TEXT, EXAMPLE } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
 import { harnessStateProblems } from "../config-command.ts";
 import { sameValue } from "../config/effective.ts";
@@ -75,7 +75,9 @@ export interface PlanOptions {
 }
 
 /** The comment that introduces the default file's commented `default_agent_server` line. */
-export const DEFAULT_EXAMPLE_COMMENT = `// ${EXAMPLE} claude as the default harness, once its entry above is enabled.`;
+export const DEFAULT_EXAMPLE_COMMENT = `// ${DEFAULT_EXAMPLE_TEXT}`;
+/** The same comment as acp-tui 0.8.0 and earlier wrote it. */
+const OLD_DEFAULT_EXAMPLE_COMMENT = `// ${EXAMPLE} claude as the default harness, once its entry above is enabled.`;
 
 /** A change to the original text: replace `length` characters at `offset` with `text`. */
 interface Edit {
@@ -305,7 +307,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
         edits.push(edit);
         pending.push({ change: { kind: "default", key: "default_agent_server", name: defaultName, how: "uncommented" }, edit, at: 0 });
         // The default file's comment about the example line names `claude`: it goes with the example.
-        if (found > 0 && lines.get(found - 1).trim() === DEFAULT_EXAMPLE_COMMENT) edits.push({ offset: lines.start(found - 1), length: lines.start(found) - lines.start(found - 1), text: "" });
+        if (found > 0 && [DEFAULT_EXAMPLE_COMMENT, OLD_DEFAULT_EXAMPLE_COMMENT].includes(lines.get(found - 1).trim())) edits.push({ offset: lines.start(found - 1), length: lines.start(found) - lines.start(found - 1), text: "" });
         addComma(root, lines.start(found));
       } else defaultInsert = `"default_agent_server": ${JSON.stringify(defaultName)},`;
     }

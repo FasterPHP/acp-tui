@@ -25,8 +25,7 @@ export interface AgentExampleEntry {
 /** One agent example: what it is and where its command is documented, and its entry. */
 export interface AgentExample {
   readonly name: string;
-  /** What it is, as a sentence's start that reads after "Example, not active:" (the default file
-   *  capitalises it for an entry in effect). */
+  /** What it is, as a sentence's start that reads as a comment (the default file capitalises it). */
   readonly about: string;
   readonly entry: AgentExampleEntry;
   /** A commented alternative written below the entry, with what it changes (the default file adds

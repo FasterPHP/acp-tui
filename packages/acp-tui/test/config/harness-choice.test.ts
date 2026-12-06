@@ -2,7 +2,7 @@
 // and the default file rendered with it (commentedDefault's `choice`; spec tui-config "Harness
 // choice at install"). Nothing here reads or writes a configuration file.
 import { describe, expect, test } from "bun:test";
-import { AGENT_EXAMPLES, commentedDefault, EXAMPLE } from "../../src/config/default-file.ts";
+import { AGENT_EXAMPLES, commentedDefault } from "../../src/config/default-file.ts";
 import { harnessChoice, harnessList, isShippedChoice, selectableHarnesses, shippedChoice, splitHarnessNames } from "../../src/config/harness-choice.ts";
 import { parseConfigText } from "../../src/config/load.ts";
 import { exampleServerEntry } from "../../src/agent/examples.ts";
@@ -88,12 +88,13 @@ describe("commentedDefault with a harness choice", () => {
     // auggie is commented out and introduced as an example, and so is its workspace alternative.
     const auggie = lines.findIndex((l) => l.startsWith('    // "auggie": {'));
     expect(auggie).toBeGreaterThan(-1);
-    expect(lines.slice(auggie - 20, auggie).join(" ")).toContain(`${EXAMPLE} Auggie, installed with`);
+    expect(lines.slice(auggie - 20, auggie).join(" ")).toContain("Auggie, installed with");
     expect(lines[auggie + 1 + lines.slice(auggie + 1).findIndex((l) => l.startsWith('    // "auggie": {'))]).toContain("/path/to/projects");
     const flat = flatOf(text);
-    expect(flat).toContain("the same with a directory; to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line.");
+    expect(flat).toContain("The same with a directory; to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line.");
     for (const stale of ["The default harness", "wrote this file", "was written with", "where the default configuration has none", "so this file as printed changes nothing"]) expect(flat).not.toContain(stale);
-    expect(flat).toContain("apart from any harness entries under agent_servers and default_agent_server. Edit a value");
+    expect(flat).toContain("Lines that are not commented out are in effect: edit a value to change that setting. Each holds its built-in default, apart from the harness entries under agent_servers and default_agent_server. A commented-out line shows either the value used while its setting is absent, or an example: remove the // to use it.");
+    expect(flat).not.toContain("Example, not active");
     expect(text).toContain("// Claude Code through the claude-agent-acp adapter");
   });
 
@@ -109,13 +110,13 @@ describe("commentedDefault with a harness choice", () => {
         if (!inEntry && !/^ {4}\/\/ "[a-z-]+": \{.*\},$/.test(l) && !/^\s*"default_agent_server"/.test(l)) out.push(l);
         if (inEntry && /^ {4}\},$/.test(l)) inEntry = false;
       }
-      return out.join("\n").replace(/ {4}\/\/ (Example, not active: )?(Auggie|Claude Code|OpenAI Codex)[^\n]*\n(?: {4}\/\/ [^\n]*\n)*/g, "");
+      return out.join("\n").replace(/ {4}\/\/ (Auggie|Claude Code|OpenAI Codex)[^\n]*\n(?: {4}\/\/ [^\n]*\n)*/g, "");
     };
     expect(strip(a)).toBe(strip(b));
   });
 
   test("Alternative wording: the commented auggie alternative reads the same with auggie in effect and without", () => {
-    const sentence = (text: string): string => /the same with a directory; to use it in place of the auggie entry above[^.]*\./.exec(flatOf(text))![0];
+    const sentence = (text: string): string => /The same with a directory; to use it in place of the auggie entry above[^.]*\./.exec(flatOf(text))![0];
     expect(sentence(commentedDefault("linux", harnessChoice(["auggie"])))).toBe(sentence(commentedDefault("linux")));
   });
 
@@ -127,7 +128,7 @@ describe("commentedDefault with a harness choice", () => {
 
   test("auggie beside another harness keeps its workspace alternative, commented out, after a blank line", () => {
     const text = commentedDefault("linux", harnessChoice(["claude", "auggie"]));
-    expect(text).toContain('    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      "additional_directory_args": ["--add-workspace", "{dir}"]\n    },\n\n    // Example, not active: the same with a directory');
+    expect(text).toContain('    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      "additional_directory_args": ["--add-workspace", "{dir}"]\n    },\n\n    // The same with a directory');
     expect(text).toContain('"additional_directories": ["/path/to/projects"]');
     const parsed = parseConfigText(text, "/x/config.jsonc", { knownAgents: [] });
     expect(parsed.problems).toEqual([]);

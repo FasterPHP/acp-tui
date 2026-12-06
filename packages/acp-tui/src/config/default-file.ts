@@ -175,6 +175,12 @@ function strikeMode(c: TerminalCapabilities): "sgr9" | "overlay" | "colour" {
  *  effect. */
 export const EXAMPLE = "Example, not active:";
 
+/** `text` with its first letter capitalised: a commented example's comment starts as a sentence. */
+/** The comment above the commented `default_agent_server` example line. */
+export const DEFAULT_EXAMPLE_TEXT = "Claude as the default harness, once its entry above is enabled.";
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** What a commented-out default is, for settings whose absence is their meaning. */
 const ABSENT = "The default layout's value, shown commented out, applies while this is not set:";
 
@@ -222,8 +228,8 @@ function exampleLines(example: AgentExample, indent: string, ctx: Rendering): st
   const suggestion = example.suggestion;
   const [first, ...rest] = suggestion?.about.split(". ") ?? [];
   const instead = `to use it in place of the ${example.name} entry above, comment out or delete that entry and remove the // in front of this line`;
-  const alternative = suggestion ? ["", ...comment(`${EXAMPLE} ${[`${first}; ${instead}`, ...rest].join(". ")}`, indent), ...commentedOut([agentLine(example.name, suggestion.entry)], indent)] : [];
-  if (!active) return [...comment(`${EXAMPLE} ${example.about}`, indent), ...commentedOut([agentLine(example.name, example.entry)], indent), ...alternative];
+  const alternative = suggestion ? ["", ...comment(capital([`${first}; ${instead}`, ...rest].join(". ")), indent), ...commentedOut([agentLine(example.name, suggestion.entry)], indent)] : [];
+  if (!active) return [...comment(capital(example.about), indent), ...commentedOut([agentLine(example.name, example.entry)], indent), ...alternative];
   return [...comment(example.about.charAt(0).toUpperCase() + example.about.slice(1), indent), ...agentBlock(example.name, example.entry, indent), ...alternative];
 }
 
@@ -246,7 +252,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       ...AGENT_EXAMPLES.flatMap((example, i) => [...(i > 0 ? [""] : []), ...exampleLines(example, inner, ctx)]),
       "",
       ...comment(
-        `${EXAMPLE} claude run through Paseo, so Paseo's apps show the session too. paseo_provider is Paseo's own name for the provider, and the bridge (the paseo section below) must be installed. The command and args are not run through Paseo; they run only if the entry also sets paseo_fallback to "direct", when the bridge is missing or you choose to run the harness directly.`,
+        `Claude run through Paseo, so Paseo's apps show the session too. paseo_provider is Paseo's own name for the provider, and the bridge (the paseo section below) must be installed. The command and args are not run through Paseo; they run only if the entry also sets paseo_fallback to "direct", when the bridge is missing or you choose to run the harness directly.`,
         inner,
       ),
       ...commentedOut([`"claude-paseo": { "command": ${JSON.stringify(CLAUDE_EXAMPLE_COMMAND[0])}, "args": ${JSON.stringify(CLAUDE_EXAMPLE_COMMAND.slice(1)).replace(/","/g, '", "')}, "paseo_provider": "claude" },`], inner),
@@ -259,7 +265,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
   default_agent_server: (key, schema, indent, ctx) => {
     const name = ctx.choice.defaultName;
     if (name !== null) return [...leafComment(schema, indent), `${indent}"${key}": ${JSON.stringify(name)},`];
-    return [...leafComment(schema, indent), ...comment(`${EXAMPLE} claude as the default harness, once its entry above is enabled.`, indent), ...commentedOut([`"${key}": "claude",`], indent)];
+    return [...leafComment(schema, indent), ...comment(DEFAULT_EXAMPLE_TEXT, indent), ...commentedOut([`"${key}": "claude",`], indent)];
   },
 
   // The bridge's command is commented out, since only a harness with paseo_provider uses it.
@@ -297,7 +303,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       indent,
     ),
     `${indent}"${key}": {`,
-    ...comment(`${EXAMPLE} blue accents, and warnings in bold yellow.`, indent + STEP),
+    ...comment(`Blue accents, and warnings in bold yellow.`, indent + STEP),
     ...commentedOut(['"accent": 4,', '"warning": { "color": 3, "bold": true },'], indent + STEP),
     `${indent}},`,
   ],
@@ -305,7 +311,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
   "glyphs.overrides": (key, schema, indent) => [
     ...comment(`${describeOf(schema) ?? ""} acp-tui glyphs --test prints every glyph by name.`, indent),
     `${indent}"${key}": {`,
-    ...comment(`${EXAMPLE} a triangle as the first-level bullet.`, indent + STEP),
+    ...comment(`A triangle as the first-level bullet.`, indent + STEP),
     ...commentedOut(['"list.bullet.1": "▸",'], indent + STEP),
     `${indent}},`,
   ],
@@ -352,7 +358,7 @@ const SPECIALS: Readonly<Record<string, Special>> = {
       ),
       ...KEY_CONTEXTS.flatMap((context) => comment(`${JSON.stringify(context)} - ${KEY_ACTIONS[context].join(", ")}`, indent, STEP)),
       `${indent}"${key}": {`,
-      ...comment(`${EXAMPLE} detach moved from ctrl+d to ctrl+q.`, inner),
+      ...comment(`Detach moved from ctrl+d to ctrl+q.`, inner),
       ...commentedOut(['"global": { "ctrl+d": null, "ctrl+q": "detach" },'], inner),
       `${indent}},`,
     ];
@@ -389,6 +395,10 @@ const LOCATION: Readonly<Record<"posix" | "win32", { readonly file: string; read
   },
 };
 
+/** The body of the header's "Making changes" section. */
+const MAKING_CHANGES =
+  "Lines that are not commented out are in effect: edit a value to change that setting. Each holds its built-in default, apart from the harness entries under agent_servers and default_agent_server. A commented-out line shows either the value used while its setting is absent, or an example: remove the // to use it. Delete whatever you do not need: an absent setting keeps its default, except that a harness works only while it has an entry under agent_servers.";
+
 export type FileHeader = readonly { readonly heading: string; readonly paragraphs: readonly string[] }[];
 
 /** The header: a title, then sections, each a heading and its paragraphs (task 12.7), naming the
@@ -396,8 +406,6 @@ export type FileHeader = readonly { readonly heading: string; readonly paragraph
  *  the file or which harnesses it holds. */
 export function defaultFileHeader(platform: NodeJS.Platform = process.platform): FileHeader {
   const location = LOCATION[platform === "win32" ? "win32" : "posix"];
-  const asPrinted =
-    "Lines that are not commented out are in effect. Each holds its setting's built-in default, apart from any harness entries under agent_servers and default_agent_server. Edit a value to change that setting.";
   return [
     {
       heading: "acp-tui configuration",
@@ -406,9 +414,7 @@ export function defaultFileHeader(platform: NodeJS.Platform = process.platform):
     {
       heading: "Making changes",
       paragraphs: [
-        asPrinted,
-        'Lines commented out with // are not in effect. Some show the value acp-tui uses while a setting is absent: uncomment one and change it to replace that value. The others are examples, each introduced by "Example, not active": uncomment one to use it.',
-        "Delete whatever you do not need: a setting that is absent keeps its default. The exception is agent_servers: a harness works only while it has an entry there.",
+        MAKING_CHANGES,
       ],
     },
     {
