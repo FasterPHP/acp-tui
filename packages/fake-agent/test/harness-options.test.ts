@@ -11,6 +11,26 @@ import { SLACK_MS, timed } from "./delays-helpers.ts";
 
 const MAIN_TS = fileURLToPath(new URL("../src/main.ts", import.meta.url));
 
+describe("fake-agent --commands", () => {
+  test("an available_commands_update with the named commands follows session/new and session/load", async () => {
+    const { client, updates } = recordingClient();
+    const handle = spawnFakeAgent({ scenario: "basic", args: ["--commands", "help, move-to-paseo", "--load"], client });
+    try {
+      await handle.conn.initialize({ protocolVersion: 1 });
+      const session = await handle.conn.newSession({ cwd: tmpdir(), mcpServers: [] });
+      const names = () =>
+        updates.flatMap((u) => (u.sessionUpdate === "available_commands_update" ? [u.availableCommands.map((c) => c.name)] : []));
+      for (let i = 0; i < 100 && names().length < 1; i += 1) await Bun.sleep(20);
+      expect(names()).toEqual([["help", "move-to-paseo"]]);
+      await handle.conn.loadSession({ sessionId: session.sessionId, cwd: tmpdir(), mcpServers: [] });
+      for (let i = 0; i < 100 && names().length < 2; i += 1) await Bun.sleep(20);
+      expect(names()).toEqual([["help", "move-to-paseo"], ["help", "move-to-paseo"]]);
+    } finally {
+      handle.stop();
+    }
+  });
+});
+
 describe("fake-agent --additional-directories and --add-workspace", () => {
   test("initialize advertises the capability only with the flag", async () => {
     const { client } = recordingClient();

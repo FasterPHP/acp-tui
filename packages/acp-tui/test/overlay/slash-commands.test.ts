@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { filterItems } from "../../src/overlay/list.ts";
 import { COMMAND_TITLES, DEFAULT_KEY_MAP, KEY_ACTIONS, KEY_CONTEXTS, keyLabel, keysFor } from "../../src/keys/keymap.ts";
 import type { CatalogueEntry } from "../../src/keys/register.ts";
-import { ACP_TUI_GROUP, agentItems, completionOf, enterCompletes, paletteItems, rankSlashMatches, SLASH_COMMANDS, slashItems, slashStart, typedAddDirectory, typedSlashCommand } from "../../src/overlay/palette.ts";
+import { ACP_TUI_GROUP, agentItems, completionOf, enterCompletes, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedSlashCommand } from "../../src/overlay/palette.ts";
 
 function fullCatalogue(): CatalogueEntry[] {
   return KEY_CONTEXTS.flatMap((context) =>
@@ -52,11 +52,28 @@ describe("acp-tui commands in the slash menu (task 10.1)", () => {
     expect(names(all)).toEqual(["/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
   });
 
-  test("The agent's name wins: an advertised command of the same name leaves acp-tui's out", () => {
-    const items = slashItems(fullCatalogue(), state({ configOptions: [select("model")], agentCommands: ["model", "help"] }));
-    expect(names(items)).not.toContain("/model");
-    expect(names(items)).not.toContain("/help");
-    expect(names(items)).toContain("/exit");
+  test("acp-tui's name wins: an advertised command of the same name keeps acp-tui's entry and is hidden", () => {
+    const st = state({ configOptions: [select("model")], agentCommands: ["model", "help", "review"] });
+    const items = slashItems(fullCatalogue(), st);
+    expect(names(items)).toContain("/model");
+    expect(names(items)).toContain("/help");
+    expect([...shadowedAgentNames(fullCatalogue(), st)].sort()).toEqual(["help", "model"]);
+  });
+
+  test("Agent command hidden by acp-tui's: an advertised move-to-paseo is hidden, review is not", () => {
+    const st = state({ agentCommands: ["review", "move-to-paseo"] });
+    expect(names(slashItems(fullCatalogue(), st)).filter((n) => n === "/move-to-paseo")).toEqual(["/move-to-paseo"]);
+    expect([...shadowedAgentNames(fullCatalogue(), st)]).toEqual(["move-to-paseo"]);
+  });
+
+  test("The agent's name wins: an unlisted acp-tui command (no thought_level option) hides nothing", () => {
+    const st = state({ configOptions: [select("model")], agentCommands: ["effort"] });
+    expect(names(slashItems(fullCatalogue(), st))).not.toContain("/effort");
+    expect(shadowedAgentNames(fullCatalogue(), st).has("effort")).toBe(false);
+  });
+
+  test("names compare exactly: an agent's `Model` does not clash with `model`", () => {
+    expect(shadowedAgentNames(fullCatalogue(), state({ configOptions: [select("model")], agentCommands: ["Model"] })).size).toBe(0);
   });
 
   test("each entry runs the catalogue command the table names, with its context", () => {
@@ -82,9 +99,14 @@ describe("typed acp-tui commands (task 10.3)", () => {
     }
   });
 
-  test("Advertised name is sent: the agent's /help is not acp-tui's", () => {
-    expect(typedSlashCommand("/help", fullCatalogue(), { ...options, agentCommands: ["help"] })).toBeNull();
+  test("Advertised name runs acp-tui's command: the agent's /help does not take /help", () => {
+    expect(typedSlashCommand("/help", fullCatalogue(), { ...options, agentCommands: ["help"] })?.command).toBe("global.keyHelp");
+    expect(typedSlashCommand("/move-to-paseo", fullCatalogue(), { ...options, agentCommands: ["move-to-paseo"] })?.command).toBe("global.moveToPaseo");
     expect(typedSlashCommand("/help", fullCatalogue(), options)?.command).toBe("global.keyHelp");
+  });
+
+  test("Advertised name is sent: an unlisted name such as /effort with no thinking level option goes to the agent", () => {
+    expect(typedSlashCommand("/effort", fullCatalogue(), { ...options, agentCommands: ["effort"] })).toBeNull();
   });
 
   test("an unavailable command is sent as text: /effort without a thinking level option", () => {
@@ -107,9 +129,9 @@ describe("/add-dir (harness-feedback task 7.1; spec tui-palette \"Directory type
     expect(typedSlashCommand("/add-dir ../lib", fullCatalogue(), options)).toBeNull();
   });
 
-  test("The agent's name wins: an advertised add-dir command is sent as text", () => {
-    expect(typedAddDirectory("/add-dir ../lib", fullCatalogue(), { ...options, agentCommands: ["add-dir"] })).toBeNull();
-    expect(names(slashItems(fullCatalogue(), { ...options, agentCommands: ["add-dir"] }))).not.toContain("/add-dir");
+  test("acp-tui's name wins: with an advertised add-dir command, /add-dir <path> still runs acp-tui's", () => {
+    expect(typedAddDirectory("/add-dir ../lib", fullCatalogue(), { ...options, agentCommands: ["add-dir"] })).toBe("../lib");
+    expect(names(slashItems(fullCatalogue(), { ...options, agentCommands: ["add-dir"] }))).toContain("/add-dir");
   });
 
   test("The palette lists `Add a directory…` with the directory count as its value, and none when there are no directories", () => {

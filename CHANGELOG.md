@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- acp-tui's own slash commands now win a name clash with the harness's. While the slash menu lists one of acp-tui's commands, a harness command of the same name is hidden from the menu, and typing that name alone runs acp-tui's command. Claude Code, for example, advertises `model` and `effort`: `/model` and `/effort` now open acp-tui's pickers, which set the same options and show them in the pills. A name followed by arguments (`/model sonnet`) is still sent to the harness, and where acp-tui does not list its command (`/effort` when the harness offers no thinking level), the harness's command shows and a typed name reaches it as before. This keeps acp-tui's `/move-to-paseo` reachable when a harness advertises an installed skill of that name.
+
 ## 0.8.1
 
 A tidier configuration file: the harness entries are alphabetical, entries that setup writes have one setting per line, and no comment goes stale when setup runs again. `acp-tui setup paseo` no longer asks for the default harness. The first release published from GitHub Actions with npm trusted publishing and provenance.

@@ -437,21 +437,24 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
 export interface SlashState {
   /** The options the pickers offer (`pickerOptions`). */
   readonly configOptions: readonly SessionConfigOption[];
-  /** The names, without the slash, of the commands the agent advertises (sanitised). */
+  /** The names, without the slash, of the commands the agent advertises (sanitised): those that
+   *  share a name with a listed slash command are hidden (`shadowedAgentNames`). */
   readonly agentCommands: readonly string[];
   /** Routes for entries no key is bound to, as in `PaletteState`. */
   readonly routes?: Readonly<Record<string, string>>;
 }
 
-/** The slash commands that can run now: their action is registered (`catalogue`), a picker has an
- *  option to choose from, and the agent advertises no command of the same name (its entry wins). */
+/** The slash commands the menu lists: their action is registered (`catalogue`) and a picker has an
+ *  option to choose from, whether or not the agent advertises a command of the same name (acp-tui's
+ *  entry wins a clash; spec tui-palette "acp-tui commands in the slash menu"). An action that would
+ *  refuse at this moment (`/move-to-paseo` during a turn) still counts, so the menu does not change
+ *  under the user between turns. */
 function availableSlash(catalogue: readonly CatalogueEntry[], state: SlashState): { readonly command: SlashCommand; readonly entry: CatalogueEntry }[] {
   const byName = new Map(catalogue.map((entry) => [entry.name, entry]));
-  const advertised = new Set(state.agentCommands);
   const out: { command: SlashCommand; entry: CatalogueEntry }[] = [];
   for (const command of SLASH_COMMANDS) {
     const entry = byName.get(command.command);
-    if (!entry || advertised.has(command.name)) continue;
+    if (!entry) continue;
     if (command.picks !== undefined) {
       const option = configFor(state.configOptions, command.picks);
       if (!option || option.type !== "select") continue;
@@ -459,6 +462,14 @@ function availableSlash(catalogue: readonly CatalogueEntry[], state: SlashState)
     out.push({ command, entry });
   }
   return out;
+}
+
+/** The names of the agent's commands that a listed slash command of the same name hides from the
+ *  menu (spec tui-palette "Agent commands in the slash menu"). An unlisted slash command, such as
+ *  `/effort` with no `thought_level` option, hides nothing. Names compare exactly, as sanitised. */
+export function shadowedAgentNames(catalogue: readonly CatalogueEntry[], state: SlashState): Set<string> {
+  const advertised = new Set(state.agentCommands);
+  return new Set(availableSlash(catalogue, state).map(({ command }) => command.name).filter((name) => advertised.has(name)));
 }
 
 /** The menu's items for acp-tui's slash commands, under `ACP_TUI_GROUP`, in alphabetical order of
@@ -480,16 +491,16 @@ export function slashItems(catalogue: readonly CatalogueEntry[], state: SlashSta
 
 /** The slash command a sent prompt is exactly, ignoring white space around it, while it can run
  *  (design D10; spec tui-palette "Typed acp-tui commands": "with white space before and after it
- *  ignored", so a completed `/exit ` runs); null for anything else, such as a
- *  command with arguments or a name the agent advertises. */
+ *  ignored", so a completed `/exit ` runs), whether or not the agent advertises a command of
+ *  that name; null for anything else, such as a command with arguments or an unlisted name. */
 export function typedSlashCommand(text: string, catalogue: readonly CatalogueEntry[], state: SlashState): SlashCommand | null {
   const typed = text.trim();
   return availableSlash(catalogue, state).find(({ command }) => typed === `/${command.name}`)?.command ?? null;
 }
 
 /** The path of a sent prompt that is `/add-dir` followed by a path (one line; a pair of quotes round
- *  it is dropped), while the command can run and the agent advertises no command of that name
- *  (spec tui-palette "Typed acp-tui commands"); null for anything else, including `/add-dir`
+ *  it is dropped), while the menu lists the command, whatever the agent advertises (spec
+ *  tui-palette "Typed acp-tui commands"); null for anything else, including `/add-dir`
  *  alone, which is the plain command. */
 export function typedAddDirectory(text: string, catalogue: readonly CatalogueEntry[], state: SlashState): string | null {
   const match = /^\s*\/add-dir[ \t]+(\S[^\r\n]*?)\s*$/.exec(text);

@@ -104,6 +104,7 @@ import {
   enterCompletes,
   slashItems,
   typedAddDirectory,
+  shadowedAgentNames,
   typedSlashCommand,
   type PaletteFacts,
   type PaletteItem,
@@ -292,7 +293,12 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   };
   const agentSource: ListSource = {
     title: () => "Slash commands",
-    items: () => [...agentItems(store.session.commands).map((item) => ({ ...item, group: null })), ...slashItems(catalogue(), slashState())],
+    items: () => {
+      // An agent command named like one of acp-tui's listed slash commands is hidden: acp-tui's wins.
+      const shadowed = shadowedAgentNames(catalogue(), slashState());
+      const agents = agentItems(store.session.commands).filter((item) => item.action.kind !== "agent" || !shadowed.has(item.action.name));
+      return [...agents.map((item) => ({ ...item, group: null })), ...slashItems(catalogue(), slashState())];
+    },
     filter: () => true,
     placeholder: "type to filter the commands",
     grouped: true,
@@ -671,8 +677,8 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     return true;
   };
 
-  /** A sent prompt that is exactly one of acp-tui's slash commands, with the agent advertising no
-   *  command of that name: runs the command as choosing it from the menu does (the prompt box has
+  /** A sent prompt that is exactly one of acp-tui's listed slash commands, whatever the agent
+   *  advertises (acp-tui's name wins a clash): runs the command as choosing it from the menu does (the prompt box has
    *  cleared its draft); false for anything else, which is sent as text. */
   const runTypedSlash = (text: string): boolean => {
     const catalogueNow = commandCatalogue(keymap, keyMap);

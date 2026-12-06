@@ -94,6 +94,9 @@ export interface FakeAgentOptions {
   readonly noInitialize?: boolean;
   /** `--additional-directories`: advertise `sessionCapabilities.additionalDirectories`. */
   readonly additionalDirectories?: boolean;
+  /** `--commands`: an `available_commands_update` with these names (each described `<name> command`)
+   *  once any session opens (new, load or resume), whatever the scenario. */
+  readonly commands?: readonly string[];
   /** `--session-delay`: milliseconds `session/new`, `session/load` and `session/resume` wait before answering (absolute). */
   readonly sessionDelayMs?: number;
   /** `--session-heartbeat`: an agent message chunk every this many milliseconds during that wait. */
@@ -145,6 +148,7 @@ export function createFakeAgent(
   options: FakeAgentOptions,
 ): Agent {
   const { scenario, logger, delayScale, items, chunk, longGap, hold = false, tools, startDelayMs = 0, authRequired, agentInfo, agentTitle } = options;
+  const { commands = [] } = options;
   const { noInitialize = false, additionalDirectories = false, sessionDelayMs = 0, sessionHeartbeatMs, sessionPermission = false } = options;
   const sessions: FakeAgentSessionOptions = options.sessions ?? {
     load: false,
@@ -295,6 +299,14 @@ export function createFakeAgent(
 
   /** Tells the scenario a session is open, once the response that opened it has gone out. */
   function announceOpened(sessionId: string, how: "new" | "load" | "resume"): void {
+    if (commands.length > 0) {
+      setTimeout(() => {
+        void sendUpdate(sessionId, {
+          sessionUpdate: "available_commands_update",
+          availableCommands: commands.map((name) => ({ name, description: `${name} command` })),
+        });
+      }, 0);
+    }
     if (!scenario.opened) return;
     setTimeout(() => {
       try {
