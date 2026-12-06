@@ -95,7 +95,7 @@ import { createSessionSwitcher, MOVE_REFUSED_CARD } from "../session/switch.ts";
 import { createSessionList } from "../overlay/SessionList.tsx";
 import { createCursorColour, type CursorColour } from "./cursor-colour.ts";
 import { rendererWrite } from "../renderer/write-out.ts";
-import { bindTerminalColours, createLiveTheme, createThemeRefresh, type ThemeColours } from "../theme/index.ts";
+import { bindTerminalColours, createLiveTheme, createThemeRefresh, type ThemeColours, type TokenName } from "../theme/index.ts";
 import { createConfiguredTheme } from "../theme/configured.ts";
 import { createPalette, createRequiredChoiceHost } from "../overlay/Overlay.tsx";
 import { createCards } from "../card/ChromeCard.tsx";
@@ -216,8 +216,10 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   let unsent: string | null = null;
   // A notice in the prompt box's top border for a while (configuration problems, several agents
   // with the session ID, an unwritable index).
-  const notice = (text: string, cut?: { readonly more: string; readonly short: string }): void => {
-    const id = store.notify(sanitise(text, "approval"), "warning", cut && { more: sanitise(cut.more, "approval"), short: sanitise(cut.short, "approval") });
+  // A successful outcome (a move to Paseo, a reload) is drawn `muted`, as the other success
+  // notices are; everything else in the warning colour.
+  const notice = (text: string, token: TokenName = "warning", cut?: { readonly more: string; readonly short: string }): void => {
+    const id = store.notify(sanitise(text, "approval"), token, cut && { more: sanitise(cut.more, "approval"), short: sanitise(cut.short, "approval") });
     setTimeout(() => store.dismissNotice(id), STARTUP_NOTICE_MS);
   };
   let lifecycleRef: Lifecycle | null = null;
@@ -443,6 +445,14 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       }
       await switcher.moveToPaseo(paseoCard.confirmMove);
     },
+    spillNotice: (text, muted) => {
+      const using = controller();
+      const session = using?.getSession();
+      if (!using || !session?.id || session.opening !== null || session.state !== "idle") return false;
+      // A notice raised in the muted colour (a success) stays muted in the conversation.
+      using.notice(text, muted === true ? { muted: true } : undefined);
+      return true;
+    },
   };
   const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts };
 
@@ -573,7 +583,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
           const problemsNotice = () => {
             const routeMap = extras.keyMap ?? resolveKeyOverrides(config.config().keys).map;
             const summary = problemNotice(config.problems(), problemsRoute(routeMap));
-            if (summary) notice(summary.text, summary);
+            if (summary) notice(summary.text, "warning", summary);
           };
           problemsNotice();
           // Notices from the command line (an obsolete option, mvp-configuration design D14).

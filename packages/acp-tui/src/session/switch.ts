@@ -57,7 +57,7 @@ import type { ConnectedController, LaunchedHarness } from "./controller.ts";
 import type { SessionRecorder } from "./recorder.ts";
 import { oneLine, type SessionIndex, type SessionRecord } from "./session-index.ts";
 import type { HarnessProfileId } from "../agent/harness-profiles.ts";
-import { agentLabel, connectLaunch, markDaemonReached, prepareLaunch, RESUME_HINT, SessionOpenFailure, ignoresDirectoriesNotice, startOn, type PreparedLaunch, type SessionTarget } from "./start.ts";
+import { agentLabel, connectLaunch, markDaemonReached, prepareLaunch, RESUME_HINT, SessionOpenFailure, ignoresDirectoriesNotice, startOn, type NoticeToken, type PreparedLaunch, type SessionTarget } from "./start.ts";
 import type { SessionStore } from "./store.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 
@@ -110,6 +110,8 @@ export const ADD_DIRECTORY_REFUSED_OPENING = "a directory can be added once the 
 /** "Move this session to Paseo" (phase-2c design D10; spec tui-paseo "Move this session to Paseo"
  *  and "Moves recorded and undone on failure"): the notices. */
 export const MOVE_NEEDS_PROVIDER = "set paseo_provider on this harness to move its sessions to Paseo";
+/** For an entry with `"paseo_start": "never"`, which behaves as if it had no `paseo_provider`. */
+export const MOVE_NEVER = 'this harness has "paseo_start": "never"; set it to "on_move" to move its sessions to Paseo';
 export const MOVE_ALREADY_PASEO = "this session is already in Paseo";
 export const MOVE_REFUSED_RUNNING = "a session can be moved to Paseo once the turn has ended";
 export const MOVE_REFUSED_PERMISSION = "a session can be moved to Paseo once the permission request is answered";
@@ -153,8 +155,8 @@ export interface SessionSwitcherOptions {
   readonly logger?: DebugLogger;
   readonly index: SessionIndex;
   readonly store: Pick<SessionStore, "attach" | "replace">;
-  /** Shows a notice. */
-  notify?(text: string): void;
+  /** Shows a notice, in `token` (default the warning colour; `muted` for a successful outcome). */
+  notify?(text: string, token?: NoticeToken): void;
   /** True once the user has exited. */
   cancelled?(): boolean;
   readonly elicitation?: ElicitationHandler;
@@ -353,7 +355,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     ...(options.onHarnessInitialized ? { onHarnessInitialized: options.onHarnessInitialized } : {}),
     ...(options.onHarnessActivity ? { onHarnessActivity: options.onHarnessActivity } : {}),
     ...(options.now ? { now: options.now } : {}),
-    ...(options.notify ? { notify: (text: string) => options.notify?.(text) } : {}),
+    ...(options.notify ? { notify: (text: string, token?: NoticeToken) => options.notify?.(text, token) } : {}),
     ...(options.paseoCard ? { paseoCard: options.paseoCard } : {}),
     ...(options.workspacePicker ? { workspacePicker: options.workspacePicker } : {}),
     ...(options.providerPicker ? { providerPicker: options.providerPicker } : {}),
@@ -397,7 +399,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       throw error;
     }
   }
-  const notify = (text: string): void => options.notify?.(text);
+  const notify = (text: string, token?: NoticeToken): void => options.notify?.(text, token);
 
   function refusal(): string | null {
     const session = state?.controller.getSession();
@@ -912,6 +914,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     }
     const provider = found?.paseoProvider;
     if (!found || provider === undefined) return refuse(MOVE_NEEDS_PROVIDER);
+    if (found.paseoStart === "never") return refuse(MOVE_NEVER);
     if (session.turn?.openPermissionToolCallId) return refuse(MOVE_REFUSED_PERMISSION);
     if (session.state !== "idle") return refuse(MOVE_REFUSED_RUNNING);
     if (session.opening !== null) return refuse(MOVE_REFUSED_OPENING);
@@ -925,15 +928,17 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     if (again) return refuse(again);
     if (state !== using) return "cancelled";
 
-    // 2. The bridge, beside the running harness: the entry's Paseo launch.
+    // 2. The bridge, beside the running harness: the entry's Paseo launch, looked up here whatever
+    // the entry's `paseo_start` (an `on_move` entry never looked for it before); a missing bridge
+    // refuses the move with the harness still running.
     let run: EntryRun;
     try {
-      run = entryRun(found, catalogue, {});
+      run = entryRun(found, catalogue, { start: "paseo" });
     } catch (error) {
       return refuse(moveEnded(message(error)));
     }
     const bridgeProgram = run.paseoRun?.command ?? "paseo-acp-bridge";
-    // A missing bridge with `"fallback": "direct"` gives the direct run: not a bridge either.
+    // A missing bridge with `"paseo_fallback": "direct"` gives the direct run: not a bridge either.
     if (run.transport !== "paseo") return refuse(moveEnded(`${commandDisplayName(bridgeProgram)} was not found on the PATH`));
     const base: AgentBase = { agentName: found.name, agentSource: using.launch.agentSource, ...run };
     const sessionDirectory = directory();
@@ -1032,7 +1037,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     }
     // The draft goes with the session to its new ID.
     options.drafts?.carry?.({ harness: found.name, sessionId }, { harness: found.name, sessionId: imported });
-    notify(movedNotice(provider));
+    notify(movedNotice(provider), "muted");
     return "moved";
   }
 

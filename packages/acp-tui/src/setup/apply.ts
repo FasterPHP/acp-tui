@@ -10,9 +10,10 @@
 //   install-cli --harness` writes it), an edit of the existing one (`planSetup`), nothing to change,
 //   or a refusal with the lines to add by hand.
 // - `commitChoice` writes it (an existing file through `writeSetup`, which first makes the backup)
-//   and returns the report: each change with its line in the new file, the install line of a chosen
-//   harness that is not on the PATH, the path, the backup with the command that undoes the change,
-//   then the problems the configuration check reports.
+//   and returns the report as blocks (setup-paseo-and-npm D4): each change with its line in the new
+//   file, the path, the backup with the command that undoes the change, the install line of each
+//   chosen harness that is not on the PATH, a warning when the default is one of them, then the
+//   problems the configuration check reports.
 //
 // Nothing here loads OpenTUI or Solid (test/setup/import-graph.test.ts).
 import { lstatSync, readFileSync } from "node:fs";
@@ -45,6 +46,8 @@ export interface ApplyOptions {
   readonly writers?: Omit<WriterCheckOptions, "platform" | "env">;
   /** The rename's seams (`renameOver`'s retries on Windows). */
   readonly rename?: Pick<WriteOptions, "rename" | "sleep">;
+  /** What a new file's header says wrote it: `acp-tui setup` by default. */
+  readonly creator?: "setup" | "first-launch";
 }
 
 /** The user's file as setup found it. */
@@ -161,9 +164,23 @@ export function changeLines(changes: readonly SetupChange[]): string[] {
 export function notInstalledLine(name: string, detections: readonly HarnessDetection[]): string | null {
   const detection = detections.find((d) => d.name === name);
   if (detection === undefined || detection.state === "installed") return null;
-  if (detection.state === "adapter-missing") return `  ${name}: ${detection.missing[0]} is not installed${detection.installHint !== undefined ? `: ${detection.installHint}` : ""}`;
-  if (detection.installHint !== undefined) return `  ${name} is not installed: ${detection.installHint}`;
-  return `  ${name} (${detection.label}) was not found on the PATH`;
+  if (detection.state === "adapter-missing") return `${name}: ${detection.missing[0]} is not installed${detection.installHint !== undefined ? `: ${detection.installHint}` : ""}`;
+  if (detection.installHint !== undefined) return `${name} is not installed: ${detection.installHint}`;
+  return `${name} (${detection.label}) was not found on the PATH`;
+}
+
+/**
+ * The warning for a default that is not on the `PATH`: `codex is the default but is not installed;
+ * acp-tui will not start it until you install it: <install line>` (without the install line when
+ * acp-tui knows none). Null when it was found, when detection does not know it, or when the file
+ * already enables it (its entry may name a program outside the `PATH`).
+ */
+export function defaultNotInstalledLine(name: string | null, detections: readonly HarnessDetection[], entries: readonly string[] = []): string | null {
+  if (name === null || entries.includes(name)) return null;
+  const detection = detections.find((d) => d.name === name);
+  if (detection === undefined || detection.state === "installed") return null;
+  const head = `${name} is the default but is not installed; acp-tui will not start it until you install it`;
+  return detection.installHint !== undefined ? `${head}: ${detection.installHint}` : head;
 }
 
 /** The changes a new file holds, found in its text: each enabled entry's line and the default's. */
@@ -194,34 +211,65 @@ export function checkLines(options: ApplyOptions = {}): string[] {
 /** The outcome of writing: the report on success, else why nothing was written. */
 export type Committed = { readonly ok: true; readonly lines: readonly string[] } | { readonly ok: false; readonly lines: readonly string[] };
 
+/** The headings of the report's blocks. */
+export const REPORT_HEADINGS = {
+  changes: "changed",
+  created: "created your configuration",
+  wrote: "wrote your configuration",
+  backup: "kept a backup of the previous file",
+  install: "not installed yet",
+  defaultMissing: "warning: the default harness is not installed",
+  problems: "the configuration check reports",
+} as const;
+
+/** Blocks as lines: each heading, its values indented by two spaces, a blank line between blocks;
+ *  a block with no values is left out. */
+export function blockLines(blocks: readonly (readonly [heading: string, values: readonly string[]])[]): string[] {
+  return blocks.filter(([, values]) => values.length > 0).flatMap(([heading, values], i) => [...(i > 0 ? [""] : []), heading, ...values.map((v) => `  ${v}`)]);
+}
+
 /**
- * Writes a planned choice and returns the report (design D9): each change with its line in the new
- * file, after an enabled harness that is not on the PATH its install line, then `wrote` (or
- * `created`) and the path, the backup with the command that undoes the change, and the check's
- * problems.
+ * Writes a planned choice and returns the report (design D9, as blocks by setup-paseo-and-npm D4):
+ * the changes, each with its line in the new file (left out when `previewed`: the preview just
+ * showed them); the file written (or created); the backup with
+ * the command that undoes the change, indented under it; for each enabled harness that is not on
+ * the PATH its install line; a warning when the default is not installed; and the check's problems.
  */
-export function commitChoice(file: SetupFile, planned: Extract<PlannedChoice, { kind: "create" | "edit" }>, detections: readonly HarnessDetection[], options: ApplyOptions = {}): Committed {
+export function commitChoice(
+  file: SetupFile,
+  planned: Extract<PlannedChoice, { kind: "create" | "edit" }>,
+  detections: readonly HarnessDetection[],
+  options: ApplyOptions & { readonly previewed?: boolean } = {},
+): Committed {
   const { platform, env } = optionsFor(options);
   let changes: readonly SetupChange[];
-  let tail: string[];
+  const where: [string, string[]][] = [];
   if (planned.kind === "create") {
-    const outcome = createConfiguration(env, planned.choice, platform);
+    const outcome = createConfiguration(env, planned.choice, platform, options.creator ?? "setup");
     if (!outcome.created) return { ok: false, lines: [`${shortPath(outcome.file, options)} appeared while setup was running; run setup again`] };
     changes = createdChanges(readFileSync(outcome.file, "utf8"), planned.choice);
-    tail = [`created ${shortPath(outcome.file, options)}`];
+    where.push([REPORT_HEADINGS.created, [shortPath(outcome.file, options)]]);
   } else {
     const written = writeSetup(file.path, planned.plan.text, { ...options.writers, ...options.rename, platform, env, expected: file.text!, ...(options.now ? { now: options.now } : {}) });
     if (!written.ok) return { ok: false, lines: [`${written.message}`] };
     changes = planned.plan.changes;
-    tail = [`wrote ${shortPath(file.path, options)}`, `backup: ${shortPath(written.backup, options)}`, `  to undo: ${undoCommand(written.backup, written.target, platform)}`];
+    where.push([REPORT_HEADINGS.wrote, [shortPath(file.path, options)]]);
+    where.push([REPORT_HEADINGS.backup, [shortPath(written.backup, options), `  to undo: ${undoCommand(written.backup, written.target, platform)}`]]);
   }
-  const lines: string[] = [];
-  for (const change of changes) {
-    lines.push(change.kind === "enabled" && planned.kind === "create" ? `enabled ${change.name} (line ${change.line})` : changeLines([change])[0]!);
-    if (change.kind === "enabled") {
-      const missing = notInstalledLine(change.name, detections);
-      if (missing !== null) lines.push(missing);
-    }
-  }
-  return { ok: true, lines: [...lines, ...tail, ...checkLines(options)] };
+  const changed = changes.map((change) => (change.kind === "enabled" && planned.kind === "create" ? `enabled ${change.name} (line ${change.line})` : changeLines([change])[0]!));
+  const install = changes.flatMap((change) => {
+    const missing = change.kind === "enabled" ? notInstalledLine(change.name, detections) : null;
+    return missing !== null ? [missing] : [];
+  });
+  const missingDefault = defaultNotInstalledLine(planned.choice.defaultName, detections, file.entries);
+  return {
+    ok: true,
+    lines: blockLines([
+      [REPORT_HEADINGS.changes, options.previewed === true ? [] : changed],
+      ...where,
+      [REPORT_HEADINGS.install, install],
+      [REPORT_HEADINGS.defaultMissing, missingDefault !== null ? [missingDefault] : []],
+      [REPORT_HEADINGS.problems, checkLines(options)],
+    ]),
+  };
 }

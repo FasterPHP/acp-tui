@@ -9,7 +9,10 @@ import type { WhichFunction } from "../../src/agent/which.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
 import { runSetupCommand, type SetupContext, type SetupIo } from "../../src/setup/setup-command.ts";
 import { undoCommand } from "../../src/setup/write.ts";
+import { codexAcpInstallHint } from "../../src/agent/command.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
+import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
+import { fakeKeys, KEY, screen } from "./keys/screen.ts";
 import { main } from "../../src/cli.ts";
 import { WINDOWS } from "../windows.ts";
 
@@ -117,6 +120,9 @@ describe("Setup subcommand", () => {
     expect(io.out()).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
     expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex [1]: ");
     expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
+    // One blank line (the typed answer's own newline apart: scripted input echoes none) between the last question and the report.
+    // The preview listed the changes, so the report starts with the file written.
+    expect(io.out()).toContain("? [Y/n] \nwrote your configuration\n");
     expect(io.asked()).toBe(4);
     expect(io.closed()).toBe(true);
     expect(io.err()).toBe("");
@@ -142,13 +148,15 @@ describe("Setup subcommand", () => {
     expect(h.backups()).toEqual([]);
   });
 
-  test("No file: the file is created exactly as install-cli --harness writes it, with no confirmation", async () => {
+  test("No file: the file is created as install-cli --harness writes it, naming acp-tui setup as its writer, with no confirmation", async () => {
     const h = setupHome(null, ["claude", "opencode"]);
     const io = streams(true, ["claude opencode", "", "2"]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
-    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
+    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }, "setup"));
+    expect(h.text().replace(/\n\s*\/\/ ?/g, " ")).toContain("acp-tui setup wrote this file with claude and opencode in effect");
+    expect(h.text()).not.toContain("install-cli wrote this file");
     expect(io.out()).not.toContain("Write these changes");
-    expect(io.out()).toContain(`created ${SHORT}\n`);
+    expect(io.out()).toContain(`created your configuration\n  ${SHORT}\n`);
     expect(h.backups()).toEqual([]);
   });
 
@@ -279,6 +287,25 @@ describe("Setup never waits without a terminal", () => {
 });
 
 describe("Setup reports its changes", () => {
+  test("Report does not repeat the preview: after the confirmation each change is listed once, in the preview; named with --yes (no preview), the report lists them", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude", "codex-acp"]);
+    const io = streams(true, ["claude codex", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    const out = io.out();
+    const preview = out.slice(out.indexOf(`Setup will change ${SHORT}:`), out.indexOf("[Y/n]"));
+    expect(preview).toMatch(/\n {2}enabled claude: added under agent_servers \(line \d+\)\n/);
+    expect(out.match(/enabled claude: added under agent_servers/g)).toHaveLength(1);
+    expect(out.match(/default_agent_server set to claude/g)).toHaveLength(1);
+    expect(out).not.toMatch(/^changed$/m);
+    expect(out).toContain(`? [Y/n] \nwrote your configuration\n  ${SHORT}\n\nkept a backup of the previous file\n`);
+
+    const yes = setupHome(NO_ENTRIES, ["claude"]);
+    const named = streams(true);
+    expect(await runSetupCommand(["--harness", "claude", "--yes"], named, yes.context)).toBe(0);
+    expect(named.out()).not.toContain("Setup will change");
+    expect(named.out()).toMatch(/^changed\n {2}enabled claude: added under agent_servers \(line \d+\)\n/);
+  });
+
   test("Report: claude's example uncommented and the default set, each with its line, the path, the backup with its undo line, and no problem", async () => {
     const h = setupHome(commentedDefault(PLATFORM), ["claude"]);
     const io = streams(false);
@@ -289,23 +316,69 @@ describe("Setup reports its changes", () => {
     const bak = join(h.home, "config", "acp-tui", "config.jsonc.20261202-153012.bak");
     expect(io.out()).toBe(
       [
-        `enabled claude: uncommented its example (line ${entryLine})`,
-        `default_agent_server set to claude (line ${defaultLine})`,
-        `wrote ${SHORT}`,
-        `backup: ${SHORT}.20261202-153012.bak`,
-        `  to undo: ${undoCommand(bak, h.file, PLATFORM)}`,
+        "changed",
+        `  enabled claude: uncommented its example (line ${entryLine})`,
+        `  default_agent_server set to claude (line ${defaultLine})`,
+        "",
+        "wrote your configuration",
+        `  ${SHORT}`,
+        "",
+        "kept a backup of the previous file",
+        `  ${SHORT}.20261202-153012.bak`,
+        `    to undo: ${undoCommand(bak, h.file, PLATFORM)}`,
         "",
       ].join("\n"),
     );
     expect(readFileSync(bak, "utf8")).toBe(commentedDefault(PLATFORM));
   });
 
-  test("Chosen but not installed: the report adds Auggie's install line after enabled auggie; Claude Code not found is said without one", async () => {
+  test("Chosen but not installed: the report adds Auggie's install line after enabled auggie, in its own block; Claude Code not found is said without one", async () => {
     const h = setupHome(NO_ENTRIES);
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "auggie,claude"], io, h.context)).toBe(0);
-    expect(io.out()).toMatch(/enabled auggie: added under agent_servers \(line \d+\)\n {2}auggie is not installed: npm(?:\.cmd)? install -g @augmentcode\/auggie/);
-    expect(io.out()).toMatch(/enabled claude: added under agent_servers \(line \d+\)\n {2}claude \(Claude Code\) was not found on the PATH\n/);
+    const out = io.out();
+    expect(out).toMatch(/\n {2}enabled auggie: added under agent_servers \(line \d+\)\n/);
+    expect(out).toMatch(/\nnot installed yet\n {2}auggie is not installed: npm(?:\.cmd)? install -g @augmentcode\/auggie[^\n]*\n {2}claude \(Claude Code\) was not found on the PATH\n/);
+    expect(out.indexOf("auggie is not installed")).toBeGreaterThan(out.indexOf("enabled auggie"));
+  });
+
+  test("Default not installed: codex chosen as the default but not on the PATH; the report warns with its install line after the not installed yet block", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude,codex", "--default", "codex"], io, h.context)).toBe(0);
+    const out = io.out();
+    const hint = codexAcpInstallHint(PLATFORM);
+    expect(out).toContain(`\nnot installed yet\n  codex is not installed: ${hint}\n\nwarning: the default harness is not installed\n  codex is the default but is not installed; acp-tui will not start it until you install it: ${hint}\n`);
+  });
+
+  test("Default not installed: the line questions label codex and Enter alone answers claude; no warning then", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    const io = streams(true, ["1 2", "", "", "y"]);
+    expect(await runSetupCommand([], io, h.context)).toBe(0);
+    expect(io.out()).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
+    expect(io.out()).toContain("default_agent_server set to claude");
+    expect(io.out()).not.toContain("is the default but is not installed");
+  });
+
+  test("Default not installed: Claude Code chosen alone and not found; the warning has no install line", async () => {
+    const h = setupHome(NO_ENTRIES);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
+    expect(io.out()).toContain("\nwarning: the default harness is not installed\n  claude is the default but is not installed; acp-tui will not start it until you install it\n");
+  });
+
+  test("Blocks: claude and opencode enabled in an existing file with a backup; each block a heading and indented lines, one blank line between, the undo command indented under the backup", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude", "opencode"]);
+    const io = streams(false);
+    expect(await runSetupCommand(["--harness", "claude,opencode", "--default", "claude"], io, h.context)).toBe(0);
+    const blocks = io.out().trimEnd().split("\n\n").map((b) => b.split("\n"));
+    expect(blocks.map((b) => b[0])).toEqual(["changed", "wrote your configuration", "kept a backup of the previous file"]);
+    for (const block of blocks) for (const line of block.slice(1)) expect(line).toMatch(/^ {2}\S|^ {4}to undo: /);
+    expect(blocks[0]!.slice(1)).toEqual([expect.stringMatching(/^ {2}enabled claude: added under agent_servers \(line \d+\)$/), expect.stringMatching(/^ {2}enabled opencode: added under agent_servers \(line \d+\)$/), expect.stringMatching(/^ {2}default_agent_server set to claude \(line \d+\)$/)]);
+    expect(blocks[1]).toEqual(["wrote your configuration", `  ${SHORT}`]);
+    expect(blocks[2]![1]).toBe(`  ${SHORT}.20261202-153012.bak`);
+    expect(blocks[2]![2]).toStartWith("    to undo: ");
+    expect(blocks[2]).toHaveLength(3);
   });
 
   test("the problems the configuration check reports follow the report", async () => {
@@ -313,6 +386,86 @@ describe("Setup reports its changes", () => {
     const io = streams(false);
     expect(await runSetupCommand(["--harness", "claude"], io, h.context)).toBe(0);
     expect(io.out()).toMatch(/config\.jsonc:\d+:\d+: error: mouse takes /);
+  });
+});
+
+describe("Setup's questions: keyboard list or lines", () => {
+  /** A raw terminal over a headless xterm, counting how often it is opened and restored. */
+  function keyed(s: ReturnType<typeof screen>) {
+    const { open: keys, record } = fakeKeys(s);
+    return { keys, record };
+  }
+  const waitFor = async (s: ReturnType<typeof screen>, text: string) => {
+    for (let i = 0; i < 500 && !s.lines().some((l) => l.includes(text)); i++) await Bun.sleep(2);
+  };
+
+  test("Setup adds with keys: only the file's opencode ticked first, Space on the focused claude row ticks it, Enter and the confirmation write it", async () => {
+    const h = setupHome(OPENCODE_ONLY, ["claude", "opencode"]);
+    const s = screen({ cols: 160, rows: 40 });
+    const { keys, record } = keyed(s);
+    const io = { ...streams(true, ["y"]), keys };
+    const pending = runSetupCommand([], io, h.context);
+    await waitFor(s, "enter accept");
+    const first = s.lines().join("\n");
+    expect(first).toMatch(/> \[ \] 1 +claude/);
+    expect(first).toMatch(/\[x\] \d +opencode/);
+    await s.keys(KEY.space, KEY.enter);
+    await waitFor(s, "enter choose");
+    await s.keys(KEY.enter);
+    expect(await pending).toBe(0);
+    expect(record).toEqual({ opened: 1, restored: 1, interrupted: 0, entered: 1, left: 1 });
+    expect(Object.keys(entries(h.text())).sort()).toEqual(["claude", "opencode"]);
+    expect(io.asked()).toBe(1);
+    expect(io.out()).toContain(`Write these changes to ${SHORT}? [Y/n] `);
+    expect(io.closed()).toBe(true);
+  });
+
+  test("Refresh finds a new harness: codex-acp installed while the list is shown, r finds it, and the report uses the new detection (no install line, no warning)", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let installed = false;
+    const which: WhichFunction = (name) => (name === "claude" || (installed && name === "codex-acp") ? `/usr/local/bin/${name}` : null);
+    const context = { ...h.context, detect: { ...h.context.detect, which } };
+    const s = screen({ cols: 160, rows: 40 });
+    const { keys } = keyed(s);
+    const io = { ...streams(true, ["y"]), keys };
+    const pending = runSetupCommand([], io, context);
+    await waitFor(s, "r refresh");
+    expect(s.lines().join("\n")).toMatch(/\[ \] 2 +codex +OpenAI Codex +not found/);
+    installed = true;
+    await s.keys(KEY.down, "r");
+    await waitFor(s, "found: /usr/local/bin/codex-acp");
+    expect(s.lines().join("\n")).toMatch(/> \[ \] 2 +codex +OpenAI Codex +found: \/usr\/local\/bin\/codex-acp/);
+    await s.keys(KEY.space, KEY.enter);
+    expect(await pending).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["codex"]);
+    expect(io.out()).not.toContain("not installed");
+  });
+
+  test("Plain option: --plain asks line by line and never opens raw input", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let opened = 0;
+    const io = { ...streams(true, ["1", "", "y"]), keys: (): KeyTerminal | null => (opened++, null) };
+    expect(await runSetupCommand(["--plain"], io, h.context)).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["claude"]);
+    expect(opened).toBe(0);
+    expect(io.out()).toContain("Type numbers or names to tick or untick");
+  });
+
+  test("Asked for lines: ACP_TUI_PROMPT=lines asks line by line, and 1 toggles the first harness", async () => {
+    const h = setupHome(NO_ENTRIES, ["claude"]);
+    let opened = 0;
+    const io = { ...streams(true, ["1", "", "y"]), keys: (): KeyTerminal | null => (opened++, null) };
+    const context = { ...h.context, env: { ...h.context.env, ACP_TUI_PROMPT: "lines" } };
+    expect(await runSetupCommand([], io, context)).toBe(0);
+    expect(opened).toBe(0);
+    expect(Object.keys(entries(h.text()))).toEqual(["claude"]);
+  });
+
+  test("--help names --plain", async () => {
+    const io = streams(false);
+    expect(await runSetupCommand(["--help"], io, setupHome(null).context)).toBe(0);
+    expect(io.out()).toContain("[--yes] [--plain]");
+    expect(io.out()).toContain("  --plain ");
   });
 });
 

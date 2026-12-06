@@ -38,6 +38,7 @@ import { loadAgentCatalogue, NoDefaultError, NoHarnessError, type AgentCatalogue
 import { exampleHarnesses, exampleRefusal, withTilde, type ExampleHarness } from "./agent/examples.ts";
 import { projectDirectoriesNotice, resolveLaunch, type LaunchDescription, type ResolveContext } from "./agent/resolve.ts";
 import type { ConfigOverrides } from "./config/effective.ts";
+import { installKind, type InstallKind } from "./install-kind.ts";
 import { createDebugLogger, type DebugLogger } from "./log.ts";
 import {
   CLIPBOARD_MODES,
@@ -53,6 +54,7 @@ import { openSessionIndex } from "./session/session-index.ts";
 import { startLaunch } from "./session/start.ts";
 import { SELECTION_HELP } from "./selection/help.ts";
 import type { PromptIo } from "./setup/prompt.ts";
+import type { KeyTerminal } from "./setup/keys/terminal.ts";
 import type { SetupContext, SetupIo } from "./setup/setup-command.ts";
 
 /** Which session to open: `--resume <id>` (`resume`), `--continue`, `--resume` without an ID (the
@@ -98,6 +100,12 @@ export interface CliOptions {
 /** The notice for the retired `--spike` (mvp-configuration design D14): the phase-1a launcher still
  *  passes it until the command is reinstalled. */
 export const OBSOLETE_SPIKE_NOTICE = "--spike is obsolete and ignored; reinstall the command with bun run install-cli";
+/** The same notice from the npm package, whose update replaces the command. */
+export const OBSOLETE_SPIKE_NOTICE_PACKAGE = "--spike is obsolete and ignored; update the command with bun update -g acp-tui (or npm update -g acp-tui)";
+
+/** What a package install's refusal of an unknown word adds: its command loses a `--` directly
+ *  after it (Bun drops it), so `acp-tui -- some-agent` arrives as `some-agent`. */
+export const PACKAGE_COMMAND_HINT = "to run a command, write acp-tui . -- <command>";
 
 export class CliArgumentError extends Error {
   constructor(message: string) {
@@ -106,14 +114,16 @@ export class CliArgumentError extends Error {
   }
 }
 
-export const HELP_TEXT = `acp-tui: a full-screen terminal client for the Agent Client Protocol (ACP).
+const PACKAGE_HELP_MARK = "\u0000package\u0000";
+
+const HELP_TEMPLATE = `acp-tui: a full-screen terminal client for the Agent Client Protocol (ACP).
 
 Usage:
   acp-tui [harness] [directory] [options]
   acp-tui [harness] [directory] [options] -- <command> [args...]
   acp-tui config --check|--print-default|--print-schema|--path|--diff-default
   acp-tui glyphs --test [set]
-  acp-tui setup [--harness <names>] [--default <name>] [--yes]
+  acp-tui setup [--harness <names>] [--default <name>] [--yes] [--plain]
 
 Harnesses:
   A harness is the coding agent program acp-tui launches and talks to over
@@ -124,7 +134,7 @@ Harnesses:
   A harness works once it has an agent_servers entry; "acp-tui setup"
   enables the ones you choose. Name it first ("acp-tui auggie -r") or
   with --harness; else acp-tui launches default_agent_server, or the only
-  entry. Any other command runs only after "--".
+  entry. Any other command runs only after "--".${PACKAGE_HELP_MARK}
   A new session starts in the directory argument, else in the launch one.
 
 Options:
@@ -175,6 +185,16 @@ acp-tui runs on the terminal's alternate screen. Exiting detaches from the
 harness; it never closes the session.
 `;
 
+/** The help for an install kind: from the npm package, whose command loses a `--` directly after
+ *  it, the directory comes first. */
+export function helpText(kind: InstallKind = installKind()): string {
+  const note = kind === "package" ? '\n  Installed as a package, write the directory first, as in\n  "acp-tui . -- <command>".' : "";
+  return HELP_TEMPLATE.replace(PACKAGE_HELP_MARK, note);
+}
+
+/** The help of a checkout. */
+export const HELP_TEXT = helpText("checkout");
+
 function oneOf<T extends string>(option: string, value: string, allowed: readonly T[]): T {
   if ((allowed as readonly string[]).includes(value)) return value as T;
   const list = allowed.length === 2 ? allowed.join(" or ") : `${allowed.slice(0, -1).join(", ")} or ${allowed.at(-1)}`;
@@ -214,6 +234,8 @@ export interface ParseContext {
   /** Each harness's own arguments, so a word that is one of them (`acp` after `opencode`) is
    *  explained. Default none. */
   readonly harnessCommands?: Readonly<Record<string, readonly string[]>>;
+  /** How acp-tui was installed, for the messages that name a command; default detected. */
+  readonly installKind?: InstallKind;
 }
 
 /**
@@ -234,7 +256,9 @@ export function parseArgs(argv: readonly string[], context: ParseContext = {}): 
   const isHarness = (word: string): boolean => harnesses.includes(word);
   const examples = context.examples ?? [];
   const exampleNamed = (word: string): ExampleHarness | undefined => examples.find((e) => e.name === word);
-  const refuseExample = (example: ExampleHarness): CliArgumentError => new CliArgumentError(exampleRefusal(example, context.configPath ?? "the configuration file"));
+  const refuseExample = (example: ExampleHarness): CliArgumentError => new CliArgumentError(exampleRefusal(example, context.configPath ?? "the configuration file", kind));
+  const kind = context.installKind ?? installKind();
+  const spikeNotice = kind === "package" ? OBSOLETE_SPIKE_NOTICE_PACKAGE : OBSOLETE_SPIKE_NOTICE;
   let help = false;
   let version = false;
   let agentName: string | null = null;
@@ -327,6 +351,9 @@ export function parseArgs(argv: readonly string[], context: ParseContext = {}): 
       const own = agentName !== null ? context.harnessCommands?.[agentName] : undefined;
       const runs = agentName !== null && own !== undefined && own.slice(1).includes(arg) ? `; harness '${agentName}' already runs '${own.join(" ")}'` : "";
       const none = harnesses.length === 0 ? `; no harness is configured${context.configPath !== undefined ? ` in ${withTilde(context.configPath)}` : ""}` : "";
+      // From the package, `acp-tui -- some-agent` reaches here as `some-agent` (Bun drops the `--`),
+      // so the bare `--` form would only fail again: the directory form is the way.
+      if (kind === "package") throw new CliArgumentError(`'${arg}' is not a configured harness${names} or a directory${runs}${none}; ${PACKAGE_COMMAND_HINT}`);
       throw new CliArgumentError(`'${arg}' is not a configured harness${names} or a directory; an ad hoc command goes after --, as in acp-tui -- ${arg}${runs}${none}`);
     }
     if (arg === "--continue" || arg === "-c") {
@@ -358,7 +385,7 @@ export function parseArgs(argv: readonly string[], context: ParseContext = {}): 
     if (arg === "--spike" || arg.startsWith("--spike=")) {
       const next = argv[i + 1];
       if (arg === "--spike" && next !== undefined && !next.startsWith("-") && existingDirectory(next, cwd) === null) i += 1;
-      if (!notices.includes(OBSOLETE_SPIKE_NOTICE)) notices.push(OBSOLETE_SPIKE_NOTICE);
+      if (!notices.includes(spikeNotice)) notices.push(spikeNotice);
       continue;
     }
     const eq = arg.indexOf("=");
@@ -501,6 +528,8 @@ export interface CliIo {
   readonly stdin?: { readonly isTTY: boolean | undefined };
   /** Opens the line reader the setup questions use; default `lineIo()` on the process's streams. */
   readonly prompt?: () => PromptIo & { close?(): void };
+  /** Opens raw input for the setup questions' keyboard list; default the process's own terminal. */
+  readonly keys?: () => KeyTerminal | null;
 }
 
 const PROCESS_IO: CliIo = { stdout: process.stdout, stderr: process.stderr, stdin: process.stdin };
@@ -513,7 +542,7 @@ export interface CliContext extends ParseContext, ResolveContext {
 
 /** The streams `acp-tui setup` and the first-launch prompt use. */
 function setupIo(io: CliIo): SetupIo {
-  return { stdout: io.stdout, stderr: io.stderr, ...(io.stdin ? { stdin: io.stdin } : {}), ...(io.prompt ? { prompt: io.prompt } : {}) };
+  return { stdout: io.stdout, stderr: io.stderr, ...(io.stdin ? { stdin: io.stdin } : {}), ...(io.prompt ? { prompt: io.prompt } : {}), ...(io.keys ? { keys: io.keys } : {}) };
 }
 
 /**
@@ -569,12 +598,12 @@ export async function main(
   }
 
   if (options.help) {
-    io.stdout.write(HELP_TEXT);
+    io.stdout.write(helpText(context.installKind ?? installKind()));
     return 0;
   }
   if (options.version) {
     const { gatherVersionInfo, versionLines } = await import("./version.ts");
-    io.stdout.write(`${versionLines(gatherVersionInfo()).join("\n")}\n`);
+    io.stdout.write(`${versionLines(gatherVersionInfo(process.env, undefined, context.installKind ?? installKind())).join("\n")}\n`);
     return 0;
   }
 

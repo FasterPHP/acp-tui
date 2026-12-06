@@ -181,6 +181,23 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     const n = notice();
     return topBorder(n ? { text: n.text, token: n.token, ...(n.more ? { more: n.more } : {}), ...(n.short ? { short: n.short } : {}) } : null, props.width, frameToken(), store.ui.scroll.newBelow, busy());
   });
+  // The top border is one row, so a notice too long for it is cut there; it is also added to the
+  // conversation whole, once, where it wraps like any line. A notice raised while the session is
+  // still starting or loading its history waits for it (so it lands after the history, as the
+  // directory marker does); one raised during a turn stays only in the border, since it would land
+  // in the middle of the answer or read as stale after it. A notice with `more` already says where
+  // to read the rest, so it is only cut.
+  const decided = new Set<number>();
+  createEffect(() => {
+    const n = notice();
+    if (!n || n.more !== undefined || decided.has(n.id)) return;
+    if (top().map((segment) => segment.text).join("").includes(n.text)) return;
+    if (store.session.state !== "idle") {
+      decided.add(n.id);
+      return;
+    }
+    if (actions.spillNotice?.(n.text, n.token === "muted")) decided.add(n.id);
+  });
   // A click on the `↓ N new` indicator resumes following (it does not move focus).
   const topClick = (event: MouseEvent, column: number) => {
     const n = store.ui.scroll.newBelow;

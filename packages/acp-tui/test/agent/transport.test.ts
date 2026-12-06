@@ -7,8 +7,8 @@ import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { buildAgentCatalogue } from "../../src/agent/catalogue.ts";
-import { launchArgv, resolveLaunch } from "../../src/agent/resolve.ts";
-import { directFallback, entryRun, listMetaFor, MOVE_TO_PASEO_NOTICE, PaseoBridgeMissingError, PaseoProviderGoneError } from "../../src/agent/transport.ts";
+import { launchArgv, movedSessionNotice, resolveLaunch } from "../../src/agent/resolve.ts";
+import { directFallback, directFallbackNotice, entryRun, listMetaFor, MOVE_TO_PASEO_NOTICE, transportNoticeToken, PaseoBridgeMissingError, PaseoProviderGoneError } from "../../src/agent/transport.ts";
 import { openSessionIndex } from "../../src/session/session-index.ts";
 
 const present = () => true;
@@ -61,7 +61,7 @@ describe("entryRun", () => {
   });
 
   test("Fallback when the bridge is missing: the entry's own command, with the notice", () => {
-    const c = catalogue({ fake: { command: "fake", args: ["a"], paseo_provider: "fake2", fallback: "direct" } });
+    const c = catalogue({ fake: { command: "fake", args: ["a"], paseo_provider: "fake2", paseo_fallback: "direct" } });
     const run = entryRun(c.agents.get("fake")!, c, { exists: absent });
     expect([run.command, ...run.args]).toEqual(["fake", "a"]);
     expect(run.transport).toBe("direct");
@@ -78,7 +78,7 @@ describe("entryRun", () => {
   });
 
   test("a session recorded through Paseo is never opened directly: the missing bridge is the error even with a fallback", () => {
-    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", fallback: "direct" } });
+    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", paseo_fallback: "direct" } });
     expect(() => entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: absent })).toThrow(PaseoBridgeMissingError);
   });
 
@@ -88,7 +88,7 @@ describe("entryRun", () => {
   });
 
   test("directFallback switches a Paseo launch to the entry's own command with the notice; null without a direct run", () => {
-    const c = catalogue({ claude: { ...CLAUDE, fallback: "direct" } });
+    const c = catalogue({ claude: { ...CLAUDE, paseo_fallback: "direct" } });
     const run = { agentName: "claude", ...entryRun(c.agents.get("claude")!, c, { exists: present }) };
     const direct = directFallback(run)!;
     expect([direct.command, ...direct.args]).toEqual(["claude-agent-acp", "--x"]);
@@ -103,6 +103,106 @@ describe("entryRun", () => {
     expect(listMetaFor({ transport: "paseo", paseoProvider: "fake2" })).toEqual({ paseo: { provider: "fake2" } });
     expect(listMetaFor({ transport: "direct", paseoProvider: "fake2" })).toBeUndefined();
     expect(listMetaFor({})).toBeUndefined();
+  });
+});
+
+describe("entryRun with paseo_start", () => {
+  /** An `exists` that fails the test if the bridge is looked up at all. */
+  const neverLooked = () => {
+    throw new Error("the bridge was looked up");
+  };
+  const DIRECT_START = { command: "fake", args: ["a"], paseo_provider: "fake2", paseo_start: "on_move" };
+
+  test("Start always: the bridge is started exactly as without paseo_start", () => {
+    const c = catalogue({ claude: { ...CLAUDE, paseo_start: "always" } });
+    const without = catalogue({ claude: CLAUDE });
+    const run = entryRun(c.agents.get("claude")!, c, { exists: present });
+    expect(run).toEqual(entryRun(without.agents.get("claude")!, without, { exists: present }));
+    expect([run.command, ...run.args]).toEqual(["paseo-acp-bridge", "--provider", "claude"]);
+    expect(run.transport).toBe("paseo");
+  });
+
+  test("Absent start means always: an entry with paseo_provider and no paseo_start starts through the bridge", () => {
+    const c = catalogue({ claude: CLAUDE });
+    expect(c.agents.get("claude")!.paseoStart).toBeUndefined();
+    const run = entryRun(c.agents.get("claude")!, c, { exists: present });
+    expect(run.transport).toBe("paseo");
+    expect(() => entryRun(c.agents.get("claude")!, c, { exists: absent })).toThrow(PaseoBridgeMissingError);
+  });
+
+  test("Start on move, new session, bridge not installed: the entry's own command, no notice, no bridge lookup, and the bridge's run kept for the move", () => {
+    const c = catalogue({ fake: DIRECT_START });
+    const run = entryRun(c.agents.get("fake")!, c, { exists: neverLooked });
+    expect([run.command, ...run.args]).toEqual(["fake", "a"]);
+    expect(run.transport).toBe("direct");
+    expect(run.transportNotices).toBeUndefined();
+    expect(run.paseoProvider).toBe("fake2");
+    expect(run.paseoRun).toEqual({ command: "paseo-acp-bridge", args: ["--provider", "fake2"] });
+    expect(listMetaFor(run)).toBeUndefined();
+    // With a fallback too: still no lookup and no notice.
+    const withFallback = catalogue({ fake: { ...DIRECT_START, paseo_fallback: "direct" } });
+    const again = entryRun(withFallback.agents.get("fake")!, withFallback, { exists: neverLooked });
+    expect(again.transport).toBe("direct");
+    expect(again.transportNotices).toBeUndefined();
+  });
+
+  test("Direct session of a direct-start entry: recorded as direct, it runs directly with no notice naming move to Paseo", () => {
+    const c = catalogue({ fake: DIRECT_START });
+    const run = entryRun(c.agents.get("fake")!, c, { recorded: "direct", exists: neverLooked });
+    expect(run.command).toBe("fake");
+    expect(run.transport).toBe("direct");
+    expect(run.transportNotices).toBeUndefined();
+    // A record without a transport (indexed) is direct too.
+    expect(entryRun(c.agents.get("fake")!, c, { indexed: true, exists: neverLooked }).transportNotices).toBeUndefined();
+  });
+
+  test("a session of a direct-start entry recorded through Paseo opens through the bridge, and a missing bridge is the error even with a fallback", () => {
+    const c = catalogue({ fake: { ...DIRECT_START, paseo_fallback: "direct" } });
+    const run = entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: present });
+    expect([run.command, ...run.args]).toEqual(["paseo-acp-bridge", "--provider", "fake2"]);
+    expect(run.transport).toBe("paseo");
+    expect(() => entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: absent })).toThrow(PaseoBridgeMissingError);
+  });
+
+  test("the move asks for the Paseo run whatever paseo_start says: the bridge when found, the missing-bridge error when not", () => {
+    const c = catalogue({ fake: DIRECT_START });
+    const run = entryRun(c.agents.get("fake")!, c, { start: "paseo", exists: present });
+    expect(run.transport).toBe("paseo");
+    expect(() => entryRun(c.agents.get("fake")!, c, { start: "paseo", exists: absent })).toThrow(new PaseoBridgeMissingError("fake", "fake2", "paseo-acp-bridge"));
+  });
+});
+
+describe("entryRun with paseo_start never", () => {
+  const neverLooked = () => {
+    throw new Error("the bridge was looked up");
+  };
+  const NEVER = { command: "fake", args: ["a"], paseo_provider: "fake2", paseo_start: "never", paseo_fallback: "direct" };
+
+  test("Start never behaves as no provider: a new or direct session runs the entry's own command with nothing of Paseo", () => {
+    const c = catalogue({ fake: NEVER });
+    const plain = catalogue({ fake: { command: "fake", args: ["a"] } });
+    const expected = entryRun(plain.agents.get("fake")!, plain, { exists: absent });
+    for (const options of [{}, { recorded: "direct" as const }, { indexed: true }]) {
+      const run = entryRun(c.agents.get("fake")!, c, { ...options, exists: neverLooked });
+      expect(run).toEqual(expected);
+      expect(run.transport).toBe("direct");
+      expect(run.paseoProvider).toBeUndefined();
+      expect(run.paseoRun).toBeUndefined();
+      expect(run.directRun).toBeUndefined();
+      expect(run.fallback).toBeUndefined();
+      expect(run.transportNotices).toBeUndefined();
+      expect(listMetaFor(run)).toBeUndefined();
+      // Nothing to fall back to either: the card's `run <name> directly` has no direct run.
+      expect(directFallback({ ...run, agentName: "fake" })).toBeNull();
+    }
+  });
+
+  test("Start never: a session recorded through Paseo still reopens through the bridge", () => {
+    const c = catalogue({ fake: NEVER });
+    const run = entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: present });
+    expect([run.command, ...run.args]).toEqual(["paseo-acp-bridge", "--provider", "fake2"]);
+    expect(run.transport).toBe("paseo");
+    expect(() => entryRun(c.agents.get("fake")!, c, { recorded: "paseo", exists: absent })).toThrow(PaseoBridgeMissingError);
   });
 });
 
@@ -133,5 +233,53 @@ describe("resolveLaunch with paseo_provider", () => {
     expect(launchArgv(named)).toEqual(["fake"]);
     const viaPaseo = resolveLaunch(options(null, { kind: "resume", id: "new" }), context);
     expect(launchArgv(viaPaseo)).toEqual(["paseo-acp-bridge", "--provider", "fake2"]);
+  });
+
+  test("New session, bridge not installed: acp-tui fake with paseo_start on_move resolves the entry's own command with no notice and no bridge lookup", () => {
+    const home = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-transport-state-"));
+    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", paseo_start: "on_move" } });
+    const looked: string[] = [];
+    const context = { cwd, catalogue: () => c, configDirectories: noDirs, programExists: (program: string) => (looked.push(program), false), index: () => openSessionIndex({ stateHome: home }) };
+    const launch = resolveLaunch(options("fake"), context);
+    expect(launchArgv(launch)).toEqual(["fake"]);
+    expect(launch.transport).toBe("direct");
+    expect(launch.transportNotices).toBeUndefined();
+    expect(looked).toEqual([]);
+  });
+
+  test("Unindexed ID: acp-tui fake --resume <id> of an ID the index does not hold asks the entry's own command", () => {
+    const home = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-transport-state-"));
+    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", paseo_start: "on_move" } });
+    const looked: string[] = [];
+    const context = { cwd, catalogue: () => c, configDirectories: noDirs, programExists: (program: string) => (looked.push(program), true), index: () => openSessionIndex({ stateHome: home }) };
+    const launch = resolveLaunch(options("fake", { kind: "resume", id: "nowhere" }), context);
+    expect(launchArgv(launch)).toEqual(["fake"]);
+    expect(launch.transport).toBe("direct");
+    expect(launch.indexed).toBeNull();
+    expect(looked).toEqual([]);
+  });
+
+  test("Direct session of a direct-start entry: --resume <id> of a direct record reopens it with the entry's own command and no notice; a paseo record through the bridge", () => {
+    const home = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-transport-state-"));
+    const index = openSessionIndex({ stateHome: home });
+    index.record({ agent: "fake", sessionId: "old", directory: cwd, transport: "direct" });
+    index.record({ agent: "fake", sessionId: "moved", directory: cwd, transport: "paseo" });
+    const c = catalogue({ fake: { command: "fake", args: [], paseo_provider: "fake2", paseo_start: "on_move" } });
+    const context = { cwd, catalogue: () => c, configDirectories: noDirs, programExists: present, index: () => openSessionIndex({ stateHome: home }) };
+    const old = resolveLaunch(options(null, { kind: "resume", id: "old" }), context);
+    expect(launchArgv(old)).toEqual(["fake"]);
+    expect(old.transportNotices).toBeUndefined();
+    expect(resolveLaunch(options("fake", { kind: "resume", id: "old" }), context).transportNotices).toBeUndefined();
+    const moved = resolveLaunch(options(null, { kind: "resume", id: "moved" }), context);
+    expect(launchArgv(moved)).toEqual(["paseo-acp-bridge", "--provider", "fake2"]);
+    expect(moved.transport).toBe("paseo");
+  });
+});
+
+describe("Transport notice colours", () => {
+  test("the move hint and a moved session's notice are muted; running directly in place of Paseo is a warning", () => {
+    expect(transportNoticeToken(MOVE_TO_PASEO_NOTICE)).toBe("muted");
+    expect(transportNoticeToken(movedSessionNotice("s-42", "paseo-imported-1"))).toBe("muted");
+    expect(transportNoticeToken(directFallbackNotice("claude"))).toBe("warning");
   });
 });

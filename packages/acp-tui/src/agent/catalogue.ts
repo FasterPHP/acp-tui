@@ -22,14 +22,18 @@
 // Install and login hints follow the program an entry runs, whatever it is called
 // (src/agent/hints.ts). Agents never come from a per-project `.acp-tui.jsonc` (design 6.10) or from
 // the session index: this module reads one file, the user's own.
+import type { InstallKind } from "../install-kind.ts";
 import { sanitise } from "acp-model";
 import { parseConfigText, type ParsedSource } from "../config/load.ts";
 import { formatProblem } from "../config/problems.ts";
-import { AgentServerSchema } from "../config/schema.ts";
+import { AgentServerSchema, type PASEO_STARTS } from "../config/schema.ts";
 import { readConfigFile, userConfigFile } from "../config/sources.ts";
 import { defaultNotConfigured, exampleHarnesses, exampleRefusal, noDefaultChosen, noHarnessEnabled } from "./examples.ts";
 import { DEFAULT_STARTUP_TIMEOUT_SECONDS, LEGACY_DEFAULT_HARNESS } from "./command.ts";
 import { hintsFor } from "./hints.ts";
+
+/** An `agent_servers` entry's `paseo_start`. */
+export type PaseoStart = (typeof PASEO_STARTS)[number];
 
 /** A launchable agent: its name, the command and its arguments, and environment added to acp-tui's own. */
 export interface AgentEntry {
@@ -51,8 +55,11 @@ export interface AgentEntry {
   readonly harnessDirectories?: readonly string[];
   /** The entry's `paseo_provider`: the harness runs through the Paseo bridge (src/agent/transport.ts). */
   readonly paseoProvider?: string;
-  /** The entry's `fallback`: with `direct`, its own command runs when the bridge cannot. */
+  /** The entry's `paseo_fallback` (once `fallback`): with `direct`, its own command runs when the bridge cannot. */
   readonly fallback?: "direct";
+  /** The entry's `paseo_start`: `on_move` and `never` run new sessions by its own command, `never`
+   *  as if it had no `paseo_provider` (absent: `always`, through Paseo). */
+  readonly paseoStart?: PaseoStart;
 }
 
 /** The `paseo` section: the bridge's command and the arguments added for every Paseo harness. */
@@ -165,7 +172,8 @@ export function catalogueFromSource(source: ParsedSource, options: { refused?: s
       ...(entry.additional_directory_args !== undefined ? { additionalDirectoryArgs: entry.additional_directory_args } : {}),
       ...(entry.additional_directories !== undefined && entry.additional_directories.length > 0 ? { harnessDirectories: entry.additional_directories } : {}),
       ...(entry.paseo_provider !== undefined ? { paseoProvider: entry.paseo_provider } : {}),
-      ...(entry.fallback !== undefined ? { fallback: entry.fallback } : {}),
+      ...((entry.paseo_fallback ?? entry.fallback) !== undefined ? { fallback: (entry.paseo_fallback ?? entry.fallback)! } : {}),
+      ...(entry.paseo_start !== undefined ? { paseoStart: entry.paseo_start } : {}),
     });
   }
   const invalid = new Map(Object.entries(source.invalidAgents));
@@ -260,17 +268,17 @@ export function defaultAgentName(catalogue: AgentCatalogue): string | null {
  *  was refused or has a problem), with which to set when several are and none is the default
  *  (`NoDefaultError`), and
  *  as `findAgent` does for an invalid entry. */
-export function findDefaultAgent(catalogue: AgentCatalogue): AgentEntry {
+export function findDefaultAgent(catalogue: AgentCatalogue, kind?: InstallKind): AgentEntry {
   const name = defaultAgentName(catalogue);
   if (name === null) {
     const names = [...catalogue.agents.keys(), ...catalogue.invalid.keys()];
     if (names.length > 1) throw new NoDefaultError(noDefaultChosen(names, catalogue.path), catalogue, names);
     const why = whyNone(catalogue);
-    const message = noHarnessEnabled(catalogue.path, catalogue.fileExists ?? true);
+    const message = noHarnessEnabled(catalogue.path, catalogue.fileExists ?? true, kind);
     throw new NoHarnessError(why === "" ? message : `${why}\n${message}`, catalogue);
   }
   if (!catalogue.agents.has(name) && !catalogue.invalid.has(name) && !catalogue.refused && !catalogue.fileProblem) {
-    throw new AgentNameError(defaultNotConfigured(name, catalogue.path));
+    throw new AgentNameError(defaultNotConfigured(name, catalogue.path, kind));
   }
   return findAgent(catalogue, name);
 }

@@ -10,7 +10,10 @@ import { loadAgentCatalogue } from "../../src/agent/catalogue.ts";
 import type { WhichFunction } from "../../src/agent/which.ts";
 import { main, type CliContext, type CliIo, type StartAppOptions } from "../../src/cli.ts";
 import { commentedDefault } from "../../src/config/default-file.ts";
+import { codexAcpInstallHint } from "../../src/agent/command.ts";
 import type { PromptIo } from "../../src/setup/prompt.ts";
+import type { KeyTerminal } from "../../src/setup/keys/terminal.ts";
+import { fakeKeys, KEY, screen } from "../setup/keys/screen.ts";
 import { WINDOWS } from "../windows.ts";
 
 /** On Windows, the writer check with the file owned by the user (every file reports mode 0666 there). */
@@ -45,7 +48,7 @@ function world(text: string | null, found: readonly string[] = []) {
 }
 
 /** `main` with a terminal (or not) and a scripted user; the launch `startApp` received. */
-async function run(argv: string[], w: ReturnType<typeof world>, answers: readonly string[] = [], terminal: { stdin: boolean; stdout: boolean } = { stdin: true, stdout: true }) {
+async function run(argv: string[], w: ReturnType<typeof world>, answers: readonly string[] = [], terminal: { stdin: boolean; stdout: boolean } = { stdin: true, stdout: true }, keys?: () => KeyTerminal | null) {
   let out = "";
   let err = "";
   let asked = 0;
@@ -60,6 +63,7 @@ async function run(argv: string[], w: ReturnType<typeof world>, answers: readonl
       readLine: async () => (asked++, queue.length > 0 ? queue.shift()! : null),
       close: () => void (closed = true),
     }),
+    ...(keys !== undefined ? { keys } : {}),
   };
   const startApp = mock(async (_options: StartAppOptions) => 0);
   const code = await main(argv, io, startApp, w.context);
@@ -75,9 +79,10 @@ describe("First-launch harness prompt", () => {
     expect(r.launch?.agentName).toBe("claude");
     expect(r.launch?.agentSource).toBe("default");
     expect(r.launch?.directory).toBe(w.home);
-    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude"], defaultName: "claude" }));
+    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude"], defaultName: "claude" }, "first-launch"));
+    expect(readFileSync(w.file, "utf8").replace(/\n\s*\/\/ ?/g, " ")).toContain("acp-tui wrote this file on its first launch with claude in effect");
     expect(r.out).toContain("No harness is enabled yet. Choose the harnesses acp-tui may start:");
-    expect(r.out).toMatch(new RegExp(`enabled claude \\(line \\d+\\)\ndefault_agent_server set to claude \\(line \\d+\\)\ncreated ${escaped(SHORT)}\n`));
+    expect(r.out).toMatch(new RegExp(`\nchanged\n  enabled claude \\(line \\d+\\)\n  default_agent_server set to claude \\(line \\d+\\)\n\ncreated your configuration\n  ${escaped(SHORT)}\n`));
     expect(r.closed).toBe(true);
     expect(r.err).toBe("");
   });
@@ -93,7 +98,7 @@ describe("First-launch harness prompt", () => {
     expect(now).toContain('"opencode": { "command": "opencode", "args": ["acp"] },');
     expect(now).toContain('"default_agent_server": "opencode",');
     expect(readdirSync(w.dir).filter((f) => f.endsWith(".bak"))).toHaveLength(1);
-    expect(r.out).toContain(`backup: ${SHORT}.`);
+    expect(r.out).toContain(`\nkept a backup of the previous file\n  ${SHORT}.`);
   });
 
   test("Nothing chosen: unticking everything, or q, writes nothing, prints the no-harness message and exits 1", async () => {
@@ -156,6 +161,15 @@ describe("First-launch harness prompt", () => {
     expect(readFileSync(w.file, "utf8")).toBe(text);
   });
 
+  test("Default not installed: claude found, codex ticked and chosen as the default anyway; the report warns with codex's install line", async () => {
+    const w = world(null, ["claude"]);
+    const r = await run([], w, ["2", "", "2"]);
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("Which should acp-tui start by default? 1 claude, 2 codex (not installed) [1]: ");
+    expect(r.out).toContain(`\nwarning: the default harness is not installed\n  codex is the default but is not installed; acp-tui will not start it until you install it: ${codexAcpInstallHint(process.platform)}\n`);
+    expect(r.launch?.agentName).toBe("codex");
+  });
+
   test("Several entries, no default: only the default question, the answer written as default_agent_server, and it is launched", async () => {
     const text = `{\n  "agent_servers": {\n    "claude": { "command": "claude-x" },\n    "codex": { "command": "codex-x" }\n  }\n}\n`;
     const w = world(text, ["claude"]);
@@ -183,5 +197,41 @@ describe("First-launch harness prompt", () => {
     expect(r.code).toBe(0);
     expect(r.launch?.agentName).toBe("opencode");
     expect(r.launch?.session.kind).toBe("continue");
+  });
+});
+
+// setup-paseo-and-npm: the first-launch questions as a keyboard list, or lines when asked for
+// (spec tui-harness-setup "Questions only on a terminal" and "Line prompt fallback").
+describe("First-launch prompt: keyboard list or lines", () => {
+  test("Keyboard list: claude found and ticked, Down, Space and Enter add codex, Enter picks claude; the terminal is restored before the launch", async () => {
+    const w = world(null, ["claude"]);
+    const s = screen({ cols: 160, rows: 40 });
+    const { open: keys, record } = fakeKeys(s);
+    const waitFor = async (text: string) => {
+      for (let i = 0; i < 500 && !s.lines().some((l) => l.includes(text)); i++) await Bun.sleep(2);
+    };
+    const pending = run([], w, [], { stdin: true, stdout: true }, keys);
+    await waitFor("enter accept");
+    expect(s.lines().join("\n")).toMatch(/> \[x\] 1 +claude/);
+    await s.keys(KEY.down, KEY.space, KEY.enter);
+    await waitFor("enter choose");
+    await s.keys(KEY.enter);
+    const r = await pending;
+    expect(r.code).toBe(0);
+    expect(r.asked).toBe(0);
+    expect(record).toMatchObject({ opened: 1, restored: 1 });
+    expect(r.launch?.agentName).toBe("claude");
+    expect(readFileSync(w.file, "utf8")).toBe(commentedDefault(process.platform, { enabled: ["claude", "codex"], defaultName: "claude" }, "first-launch"));
+  });
+
+  test("Asked for lines: ACP_TUI_PROMPT=lines asks line by line and never opens raw input", async () => {
+    const w = world(null, ["claude"]);
+    const context = { ...w.context, setup: { ...w.context.setup!, env: { ...w.context.setup!.env, ACP_TUI_PROMPT: "lines" } } };
+    let opened = 0;
+    const r = await run([], { ...w, context }, [""], { stdin: true, stdout: true }, () => (opened++, null));
+    expect(r.code).toBe(0);
+    expect(opened).toBe(0);
+    expect(r.out).toContain("Type numbers or names to tick or untick");
+    expect(r.launch?.agentName).toBe("claude");
   });
 });

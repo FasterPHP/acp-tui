@@ -14,9 +14,9 @@ It gives you a conversation that stays fast over thousands of items, rendered Ma
 
 ## Requirements
 
-- git
-- [Bun](https://bun.sh) 1.3.14 or later
+- [Bun](https://bun.sh) 1.3.14 or later: acp-tui runs on Bun, however you install it
 - One harness (below). Most are npm packages, which need Node.js.
+- git, to install from a checkout
 
 ## Install on Linux and macOS
 
@@ -30,7 +30,26 @@ Install your harness and log in to it first:
 | Auggie | `npm install -g @augmentcode/auggie` (Node 20.6 or later), then `auggie auth login` | `auggie` | yes (1.2 and 0.37) |
 | Antigravity CLI | `curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then sign in with `agy acp --login` | `agy` | yes (1.5) |
 
-Then install acp-tui. In a terminal, `bun run install-cli` asks which harnesses to enable (the ones it finds on your `PATH` are ticked) and which should start by default. For scripts and CI, name them instead:
+Anything that speaks ACP can be a harness: the configuration file lists more examples (Copilot, Cursor, Goose, Qwen Code, pi), each one uncommented line away. [docs/harnesses.md](docs/harnesses.md) has notes on particular harnesses.
+
+Then install acp-tui, from its package or from a checkout of this repository.
+
+### From the package
+
+From release 0.8.0 acp-tui is published on npm as `acp-tui`. Install Bun first if you do not have it, then acp-tui:
+
+```sh
+curl -fsSL https://bun.sh/install | bash
+bun add -g acp-tui
+```
+
+`npm install -g acp-tui` works too, as long as Bun is on your `PATH`: npm installs the command, and Bun runs it. Nothing is written to your configuration when you install. The first plain `acp-tui` in a terminal asks which harnesses to enable (the ones it finds on your `PATH` are ticked; the arrow keys move, Space ticks, Enter accepts) and which should start by default, then writes `~/.config/acp-tui/config.jsonc` and starts the harness; for scripts, `acp-tui setup --harness claude` writes the file without questions. There is no `config.dist.jsonc` beside your file with a package install: `acp-tui config --print-default` prints the default configuration of the installed version, and `acp-tui config --diff-default` compares your file with it.
+
+To run an agent command that has no entry in your configuration, put the directory first: `acp-tui . -- my-agent --acp`. Installed from the package, a `--` written directly after `acp-tui` does not reach it.
+
+### From a checkout
+
+In a terminal, `bun run install-cli` asks which harnesses to enable (the ones it finds on your `PATH` are ticked) and which should start by default: the arrow keys move, Space ticks, Enter accepts and Esc cancels (`--plain` asks line by line instead). For scripts and CI, name them instead:
 
 ```sh
 git clone https://github.com/FasterPHP/acp-tui.git
@@ -48,8 +67,6 @@ export PATH="$HOME/.local/bin:$PATH"
 ```
 
 You can also run the checkout without installing it, as `bun packages/acp-tui/src/cli.ts`; it reads the same configuration file, and with none no harness is enabled, so it says how to enable one.
-
-Anything that speaks ACP can be a harness: the configuration file lists more examples (Copilot, Cursor, Goose, Qwen Code, pi), each one uncommented line away. [docs/harnesses.md](docs/harnesses.md) has notes on particular harnesses.
 
 ## Install on Windows
 
@@ -72,7 +89,25 @@ acp-tui starts a session in the directory you launched it from, so choose the di
 
 If the harness is not installed, or you have not logged in, acp-tui says so and what to run. If no harness is enabled yet, plain `acp-tui` asks which to enable (in a terminal; elsewhere it says how); if your configuration file names a default harness that has no entry, it says so and where to copy the entry from.
 
+## Using Paseo
+
+[Paseo](https://paseo.sh) runs coding agents and shares their sessions between Paseo Desktop, the phone app and acp-tui, so a session started in one can be carried on in another. To run a harness through it (Linux and macOS; Claude Code, Codex, OpenCode, Copilot, pi and Antigravity CLI have a Paseo provider):
+
+1. Install Paseo: `npm install -g @getpaseo/cli`, or Paseo Desktop from https://paseo.sh/download.
+2. Install the bridge, [paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge), from its release 0.2.0: `bun add -g paseo-acp-bridge` (or `npm install -g paseo-acp-bridge`).
+3. Run `acp-tui setup paseo`. It checks Paseo, the bridge and the daemon, then asks for each harness whether it runs directly only, starts its sessions in Paseo, or starts them directly and moves one to Paseo when you want (`Move this session to Paseo`), and writes your choice to your configuration file after a backup.
+
+[docs/configuration.md](docs/configuration.md#paseo) describes the settings and what to expect.
+
 ## Updating
+
+From the package, with the tool you installed it with:
+
+```sh
+bun update -g acp-tui      # or: npm update -g acp-tui
+```
+
+From a checkout:
 
 ```sh
 cd path/to/acp-tui
@@ -83,12 +118,16 @@ This runs `git pull --ff-only` and then `bun install` if the lock file changed, 
 
 ## Uninstalling
 
+From the package, `bun remove -g acp-tui` (or `npm uninstall -g acp-tui`) removes it. From a checkout,
+
 ```sh
 cd path/to/acp-tui
 bun run install-cli --uninstall
 ```
 
-removes the command. Your configuration (`~/.config/acp-tui`) and acp-tui's state (`~/.local/state/acp-tui`: the session index and any crash reports) stay until you delete them; deleting the checkout removes the program.
+removes the command, and deleting the checkout removes the program. Your configuration (`~/.config/acp-tui`) and acp-tui's state (`~/.local/state/acp-tui`: the session index and any crash reports) stay until you delete them.
+
+If you have both a package install and a checkout's command, whichever comes first on your `PATH` runs: `acp-tui --version` shows `(package)` for the package and the commit for a checkout. Uninstall the one you do not use.
 
 ## Feedback
 

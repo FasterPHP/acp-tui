@@ -391,7 +391,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
 }
 
 /** What a check compares problems by: not their place, which an inserted line moves. */
-const problemKey = (p: ConfigProblem): string => `${p.severity} ${p.path} ${p.message.replace(/ ?\(line \d+, column \d+\)/g, "")}`;
+export const problemKey = (p: ConfigProblem): string => `${p.severity} ${p.path} ${p.message.replace(/ ?\(line \d+, column \d+\)/g, "")}`;
 
 /** Every name in `agent_servers`, valid or not. */
 const entryNames = (parsed: ParsedSource): string[] => [...Object.keys((parsed.sections.agent_servers ?? {}) as object), ...Object.keys(parsed.invalidAgents)];
@@ -399,7 +399,7 @@ const entryNames = (parsed: ParsedSource): string[] => [...Object.keys((parsed.s
 /** The problems `config --check` reports about the user's file for `text`: the loader's, its
  *  notices and the harness state (the theme, key and glyph checks do not depend on what setup
  *  changes). */
-function checkedProblems(text: string, platform: Platform, env: Env): ConfigProblem[] {
+export function checkedProblems(text: string, platform: Platform, env: Env): ConfigProblem[] {
   const read = readConfiguration({ env, platform, sessionDirectory: null, read: () => ({ text, unsafe: null, error: null }) });
   return [...read.problems, ...read.notices, ...harnessStateProblems(read)];
 }

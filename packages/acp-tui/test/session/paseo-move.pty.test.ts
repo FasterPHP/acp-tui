@@ -105,6 +105,31 @@ const bare = (text: string) => text.replace(/\s+/g, "");
 
 const CARD_TEXT = "It carries on here, and also shows in Paseo Desktop and on your phone.";
 
+/** A light terminal's colours, so the theme takes its light-background look. */
+const LIGHT = { foreground: "#000000", background: "#ffffff" };
+/** The warning token's colours (`BRIGHT_RED` on a light background, `YELLOW` on a dark one) and red,
+ *  as palette colours: `mode:index`, xterm's palette mode being 0x2000000. */
+const WARNING_COLOURS = [`${0x2000000}:9`, `${0x2000000}:1`, `${0x2000000}:3`];
+
+/** The foreground of the first cell of `text` on the screen, as `mode:colour`, or null. */
+/** The colour of every row that starts `text` (the border's copy and the conversation's). */
+function noticeColours(s: PtySession, text: string): string[] {
+  const rows = s.screenText();
+  return rows.flatMap((row, y) => {
+    const x = row.indexOf(text);
+    const c = x < 0 ? undefined : s.cell(s.term.buffer.active.baseY + y, x);
+    return c ? [`${c.getFgColorMode()}:${c.getFgColor()}`] : [];
+  });
+}
+
+function noticeColour(s: PtySession, text: string): string | null {
+  const rows = s.screenText();
+  const y = rows.findIndex((row) => row.includes(text));
+  if (y < 0) return null;
+  const c = s.cell(s.term.buffer.active.baseY + y, rows[y]!.indexOf(text));
+  return c ? `${c.getFgColorMode()}:${c.getFgColor()}` : null;
+}
+
 describe.skipIf(process.platform === "win32")("Move this session to Paseo", () => {
   test("Moved: the confirmation card, the direct process ended, _paseo/import with the provider, the ID and the directory, the imported history loaded through the bridge, and the move recorded", async () => {
     const w = listWorld();
@@ -150,6 +175,59 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     // The resume line names the Paseo session.
     expect(screen(s)).toContain("paseo-imported-1");
   }, 90000);
+
+  test("Moved notice is not an error: on a light background the confirmation is not drawn in the warning colour (bright red there) a refusal keeps", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    // Narrow enough that the confirmation does not fit the border and is also added to the
+    // conversation, which must draw it muted too.
+    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 70, rows: 32, colours: LIGHT }));
+    await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
+    await s.waitFor(READY, 10000);
+    s.sendKeys({ text: "/move-to-paseo" }, "Enter");
+    await s.waitFor((p) => flat(p).includes("and on your phone"), 10000);
+    await afterGuard();
+    s.sendKeys({ text: "1" });
+    await Bun.sleep(300);
+    s.sendKeys("Enter");
+    const moved = "moved to Paseo: this session also shows";
+    await s.waitFor((p) => screen(p).includes(moved), 20000);
+    await s.waitFor((p) => p.screenText().filter((row) => row.includes(moved)).length >= 2, 10000);
+    const colours = noticeColours(s, moved);
+    expect(colours.length).toBeGreaterThanOrEqual(2);
+    for (const fg of colours) expect(WARNING_COLOURS).not.toContain(fg);
+    // A refusal stays in the warning colour: the session is in Paseo now, so a second move is refused.
+    s.sendKeys({ text: "/move-to-paseo" }, "Enter");
+    await s.waitFor((p) => screen(p).includes("this session is already in Paseo"), 10000);
+    expect(WARNING_COLOURS).toContain(noticeColour(s, "this session is already in Paseo")!);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+  }, 90000);
+
+  test("Long notice wraps: at a narrow width the refusal of an entry with paseo_start never, cut in the top border, is in the conversation whole", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    const config = join(w.base, "config", "acp-tui", "config.jsonc");
+    const written = JSON.parse(readFileSync(config, "utf8"));
+    written.agent_servers.fake.paseo_start = "never";
+    // The default density, `focus`, which folds what lies between messages: the notice line stays.
+    delete written.density;
+    writeFileSync(config, JSON.stringify(written));
+    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 60, rows: 30 }));
+    await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
+    await s.waitFor(READY, 10000);
+    s.sendKeys({ text: "/move-to-paseo" }, "Enter");
+    const never = 'this harness has "paseo_start": "never"; set it to "on_move" to move its sessions to Paseo';
+    await s.waitFor((p) => flat(p).includes(never), 10000);
+    // Wrapped over several rows: no row holds the whole text.
+    expect(s.screenText().some((row) => row.includes(never))).toBe(false);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+  }, 60000);
 
   test("Entry without a provider: the notice explains paseo_provider, and the harness is still running", async () => {
     const w = listWorld();

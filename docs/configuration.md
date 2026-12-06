@@ -25,7 +25,7 @@ Every JSONC example in this guide is run through `acp-tui config --check` by a t
 
 ## Quick start
 
-`bun run install-cli` ([Installing the `acp-tui` command](#installing-the-acp-tui-command)) creates `~/.config/acp-tui/config.jsonc` with the harnesses you name with `--harness` in effect (none without it) and every setting at its default, so there is a file to edit straight away:
+`bun run install-cli` ([Installing the `acp-tui` command](#installing-the-acp-tui-command)) creates `~/.config/acp-tui/config.jsonc` with the harnesses you name with `--harness` in effect (none without it) and every setting at its default, so there is a file to edit straight away. Installed from the package (`bun add -g acp-tui`), the first plain `acp-tui` or `acp-tui setup` creates the same file:
 
 ```sh
 $EDITOR ~/.config/acp-tui/config.jsonc      # change what you want, delete the rest if you like
@@ -176,13 +176,13 @@ acp-tui calls the program it launches and talks to over ACP a **harness**: Claud
 
 Each `agent_servers` entry takes `command` (the program: a name is looked up on the `PATH` only, the entry's own `PATH` when its `env` sets one, and never in the session directory, so a repository cannot slip in a program of the same name; a path, with a slash or on Windows a backslash or a drive letter, is used as written), `args` (an array of strings) and `env` (strings added to acp-tui's own environment for the harness); `startup_timeout_seconds` (a whole number from 5 to 600: how long this harness may stay silent while it starts, see below); `additional_directory_args` (the template acp-tui uses to pass each additional directory to a harness that does not take them through ACP) and `additional_directories` (directories for every session of this harness), see [Additional directories](#additional-directories); a `"type": "custom"` key, which Zed writes, is accepted and ignored. The harness runs in the session directory, so use absolute paths in `args`. An entry's name is yours to choose: `"my-auggie": { "command": "auggie", "args": ["--acp"] }` works as `acp-tui my-auggie`.
 
-**When the default harness is not configured.** If `default_agent_server` (or the older `default_agent`) names a harness with no entry, plain `acp-tui` stops before starting anything: `default harness 'claude' is not configured; add its entry to ~/.config/acp-tui/config.jsonc (see config.dist.jsonc or acp-tui config --print-default)`. `acp-tui config --check` reports it as an error at the value when your file sets it. acp-tui never starts another harness in its place and never changes your file: copy the entry you want from `config.dist.jsonc` (written by every `install-cli`) or `acp-tui config --print-default`.
+**When the default harness is not configured.** If `default_agent_server` (or the older `default_agent`) names a harness with no entry, plain `acp-tui` stops before starting anything: `default harness 'claude' is not configured; add its entry to ~/.config/acp-tui/config.jsonc (see config.dist.jsonc or acp-tui config --print-default)`. `acp-tui config --check` reports it as an error at the value when your file sets it. acp-tui never starts another harness in its place and never changes your file: copy the entry you want from `config.dist.jsonc` (written by every `install-cli`) or `acp-tui config --print-default`. A package install has no `config.dist.jsonc`, so there the message names only `acp-tui config --print-default`.
 
-**When no harness is enabled.** With no configuration file, or a file without an `agent_servers` entry, plain `acp-tui` (and `acp-tui -r` or `-c`) in a terminal asks which harnesses to enable before it starts anything: the same checklist and default question as [`acp-tui setup`](#acp-tui-setup), printed below the command line, before the full screen. Press Enter to take the harnesses it found on the `PATH`, ticked; it writes your file as `acp-tui setup` does (a new file exactly as `bun run install-cli --harness` writes it), prints what it changed, and carries on with the harness you chose. The question and the report stay in the scrollback after acp-tui exits. It does not ask when you name a harness (`acp-tui opencode`) or a command after `--`, when stdin or stdout is not a terminal (`acp-tui | cat`), or when acp-tui refuses your file or the file has a problem.
+**When no harness is enabled.** With no configuration file, or a file without an `agent_servers` entry, plain `acp-tui` (and `acp-tui -r` or `-c`) in a terminal asks which harnesses to enable before it starts anything: the same checklist and default question as [`acp-tui setup`](#acp-tui-setup), before the full screen, in the [keyboard list](#the-keyboard-list-and-the-line-prompt) (line by line with `ACP_TUI_PROMPT=lines`). Press Enter to take the harnesses it found on the `PATH`, ticked; it writes your file as `acp-tui setup` does (a new file as `bun run install-cli --harness` writes it, its header saying acp-tui wrote it on its first launch), prints what it changed, and carries on with the harness you chose. The question and the report stay in the scrollback after acp-tui exits. It does not ask when you name a harness (`acp-tui opencode`) or a command after `--`, when stdin or stdout is not a terminal (`acp-tui | cat`), or when acp-tui refuses your file or the file has a problem.
 
-Where it does not ask, or when you tick nothing or answer `q`, acp-tui stops before starting anything and says that no harness is enabled yet, how to enable one (with no file: `bun run install-cli --harness <name>` in the checkout, which writes a new file; with a file: `acp-tui setup`, or uncomment the harness's entry in it, `acp-tui config --path` printing where it is), the names of the example harnesses, and that `acp-tui -- my-agent --acp` (the command that starts the agent in ACP mode, after `--`) runs any ACP agent without an entry. `acp-tui config --check` reports the same state as a notice. Without `default_agent_server`, one entry is the default by itself; with several, acp-tui takes the `auggie` entry if there is one, as earlier versions did, and otherwise asks in a terminal only which to start by default, writes your answer as `default_agent_server` and starts it; elsewhere it stops and asks you to run `acp-tui setup`, set `default_agent_server` to one of them, or name one (`config --check` warns about it).
+Where it does not ask, or when you tick nothing or cancel, acp-tui stops before starting anything and says that no harness is enabled yet, how to enable one (with no file: `bun run install-cli --harness <name>` in the checkout, which writes a new file, or `acp-tui setup` for a package install; with a file: `acp-tui setup`, or uncomment the harness's entry in it, `acp-tui config --path` printing where it is), the names of the example harnesses, and that `acp-tui -- my-agent --acp` (the command that starts the agent in ACP mode, after `--`; `acp-tui . -- my-agent --acp` for a package install) runs any ACP agent without an entry. `acp-tui config --check` reports the same state as a notice. Without `default_agent_server`, one entry is the default by itself; with several, acp-tui takes the `auggie` entry if there is one, as earlier versions did, and otherwise asks in a terminal only which to start by default, writes your answer as `default_agent_server` and starts it; elsewhere it stops and asks you to run `acp-tui setup`, set `default_agent_server` to one of them, or name one (`config --check` warns about it).
 
-**Telling a harness from a directory and a command.** The first argument is the harness when it names an `agent_servers` entry, even when a directory of that name exists: write `./name` for the directory. Then at most one argument, the directory, which must exist. A command runs only after `--` (an "ad hoc" harness: `acp-tui -- opencode acp`), and wins over a harness name. Any other word is an error before anything starts, and acp-tui never looks a word up on your `PATH`: a bare program name could start that program's own terminal interface. The error lists your harnesses and, for the name of an example, says which entry to uncomment; `acp-tui opencode acp` with an `opencode` entry says that `opencode` already runs `opencode acp`. The installed `acp-tui` command passes your `--` through; if you run the checkout directly with `bun packages/acp-tui/src/cli.ts`, write `-- --` before a command, because Bun drops a `--` that directly follows the script. The subcommands `config` and `glyphs` come first: a harness named like one is reached with `--harness config`, and `acp-tui config --check` warns about such a name, and about one that starts with `-`. `-r` is `--resume` and `-c` is `--continue`, as in Claude Code; they are not combined (`-rc` is an unknown option).
+**Telling a harness from a directory and a command.** The first argument is the harness when it names an `agent_servers` entry, even when a directory of that name exists: write `./name` for the directory. Then at most one argument, the directory, which must exist. A command runs only after `--` (an "ad hoc" harness: `acp-tui -- opencode acp`), and wins over a harness name. Any other word is an error before anything starts, and acp-tui never looks a word up on your `PATH`: a bare program name could start that program's own terminal interface. The error lists your harnesses and, for the name of an example, says which entry to uncomment; `acp-tui opencode acp` with an `opencode` entry says that `opencode` already runs `opencode acp`. The command `install-cli` installs passes your `--` through; if you run the checkout directly with `bun packages/acp-tui/src/cli.ts`, write `-- --` before a command, because Bun drops a `--` that directly follows the script. The command a package install gives you (`bun add -g acp-tui`, `npm install -g acp-tui`) is such a script too, so there put the directory first, `acp-tui . -- opencode acp`, which keeps the `--`; a lone word that reaches acp-tui this way is refused with `to run a command, write acp-tui . -- <command>`. The subcommands `config` and `glyphs` come first: a harness named like one is reached with `--harness config`, and `acp-tui config --check` warns about such a name, and about one that starts with `-`. `-r` is `--resume` and `-c` is `--continue`, as in Claude Code; they are not combined (`-rc` is an unknown option).
 
 ```jsonc config
 {
@@ -212,7 +212,7 @@ Ctrl+D while the harness is still starting exits at once and ends it; so does Ct
 
 `auggie` runs `auggie --acp` from your `PATH`, so install it first (`npm install -g @augmentcode/auggie`, which needs Node 20.6 or later, then run `auggie auth login` once; for Auggie 0.x install `@augmentcode/auggie@v0-release` and run `auggie login`). `opencode` runs `opencode acp`: install OpenCode with `npm install -g @opencode/cli` (or follow opencode.ai/docs) and log in once with `opencode auth login`. `claude` runs `@agentclientprotocol/claude-agent-acp@0.94.0` through `bunx` (which comes with Bun) and uses your Claude Code login. If a program acp-tui knows is not installed, starting it says so and gives the install command (for the Claude adapter, that `bunx` comes with Bun; for Antigravity CLI, its install script and `agy acp --login`); if you are not logged in, acp-tui says the harness needs you to log in (run `auggie auth login` for Auggie 1.x, `auggie login` for 0.x or `opencode auth login` in a terminal, then start acp-tui again). These hints follow the program an entry runs, whatever you call the entry. A notice appears when the Auggie that runs is newer than acp-tui has been checked with (1.2.x and 0.37.x). The session list offers exactly your entries under "New session with". The commented default carries one example per harness below, each with the source its command was checked against on 13 October 2026; install the harness before you uncomment it. To start Claude, uncomment its entry (with other harnesses enabled too, also set `"default_agent_server": "claude"`); for a new file, `bun run install-cli --harness claude` does both.
 
-The names in the table are examples until you uncomment them: `acp-tui agy` (or `--harness agy`) does not run `agy` as a command, since that would start the program's own terminal interface. It stops and says the harness is not configured, naming your configuration file and, for an example that is only a command and its arguments, the command that does run it (`acp-tui -- agy acp`). To use one, uncomment its entry in `agent_servers` (or copy its line from the table), then name it. A directory of that name still wins (`acp-tui goose` in a directory holding `goose/` starts there).
+The names in the table are examples until you uncomment them: `acp-tui agy` (or `--harness agy`) does not run `agy` as a command, since that would start the program's own terminal interface. It stops and says the harness is not configured, naming your configuration file and, for an example that is only a command and its arguments, the command that does run it (`acp-tui -- agy acp`, or `acp-tui . -- agy acp` for a package install). To use one, uncomment its entry in `agent_servers` (or copy its line from the table), then name it. A directory of that name still wins (`acp-tui goose` in a directory holding `goose/` starts there).
 
 | Name in the example | Harness | Command | Source |
 | --- | --- | --- | --- |
@@ -328,12 +328,13 @@ It is refused, with a notice and nothing sent, while a turn runs or a permission
 
 Paseo is a daemon that runs coding agents and shares them between clients: Paseo Desktop, the phone app, its command line and now acp-tui. A harness can run **through Paseo**, so the session is one Paseo can see, and you can pick it up from a different client and the other way round. This is opt-in per harness and changes nothing for a harness without it.
 
-Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH` (install it from [FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself.
+Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo-acp-bridge` program on your `PATH` (install it from [FasterPHP/paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge)). The bridge is an ACP agent that exposes Paseo's agents as ACP sessions; acp-tui starts it in place of the harness's own command, and does not start Paseo itself. An entry with `"paseo_start": "on_move"` starts its sessions without the bridge, and needs it only to move a session to Paseo and to reopen one recorded there; one with `"paseo_start": "never"` behaves as if it had no `paseo_provider`.
 
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `agent_servers.<name>.paseo_provider` | string | unset | Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, such as `claude`), never inferred from the entry's name. acp-tui then starts `paseo.command` with `paseo.args` and `--provider <this>`, with the entry's `env` and start-up timeout, in place of the entry's `command` and `args` (which are kept for the fallback). The entry's name, and so the harness name in the session list and the index, stays yours. Read only from your own file. |
-| `agent_servers.<name>.fallback` | `"direct"` | unset | Only with `paseo_provider`. Run the entry's own `command` and `args` directly when the bridge is not installed, or when you choose `run <name> directly` on the "Paseo is not running" card. Without it acp-tui never runs a Paseo entry directly. |
+| `agent_servers.<name>.paseo_provider` | string | unset | Run this harness through Paseo: the name of a Paseo provider (Paseo's own ID, such as `claude`), never inferred from the entry's name. acp-tui then starts `paseo.command` with `paseo.args` and `--provider <this>`, with the entry's `env` and start-up timeout, in place of the entry's `command` and `args` (which are kept for the fallback and for `"paseo_start"` `"on_move"` and `"never"`). The entry's name, and so the harness name in the session list and the index, stays yours. Read only from your own file. |
+| `agent_servers.<name>.paseo_fallback` | `"direct"` | unset | Only with `paseo_provider`, and only for a session that starts through Paseo: run the entry's own `command` and `args` directly instead when the bridge is not installed, or when you choose `run <name> directly` on the "Paseo is not running" card. Without it such a session never runs directly. In acp-tui 0.6.0 and 0.7.0 this was `fallback`, which is still accepted. |
+| `agent_servers.<name>.paseo_start` | `"always"`, `"on_move"`, `"never"` | `"always"` | Only with `paseo_provider`. Whether the harness's new sessions start in Paseo: `"always"` - through Paseo, by the bridge; `"on_move"` - by the entry's own `command` and `args`, with no bridge, so the session is in Paseo only once you move it there ("Starting sessions directly" below); `"never"` - by the entry's own `command` and `args`, exactly as if the entry had no `paseo_provider`: no "Paseo is not running" card, no fallback and no move to Paseo ("Keeping a harness out of Paseo" below). `acp-tui setup paseo` writes it with every choice it makes. A session reopens the way it was recorded, whichever this says. Read only from your own file. |
 | `paseo.command` | array of strings | `["paseo-acp-bridge"]` | The bridge program and its leading arguments. The first is looked up on the `PATH` only, as any harness program is. Read only from your own file, never from a project file, because it names a program to run. |
 | `paseo.args` | array of strings | `[]` | Arguments added after `command` for every harness run through Paseo, for example the bridge's `--host` to reach another machine's Paseo. |
 
@@ -344,7 +345,7 @@ Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo
       "command": "bunx",
       "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"],
       "paseo_provider": "claude",
-      "fallback": "direct",
+      "paseo_fallback": "direct",
       "startup_timeout_seconds": 120,
     },
   },
@@ -352,11 +353,38 @@ Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo
 }
 ```
 
-With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `fallback` without `paseo_provider` is an error in `acp-tui config --check`.
+With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `paseo_fallback` or `paseo_start` without `paseo_provider` is an error in `acp-tui config --check` (`needs paseo_provider`), and so is a `paseo_start` other than `"always"`, `"on_move"` or `"never"`. Without `paseo_start` the entry starts in Paseo, as with `"always"`.
 
-**When the bridge is not installed.** An entry without `fallback` stops before the alternate screen with `harness 'claude' runs through Paseo (paseo_provider 'claude'), but paseo-acp-bridge was not found on the PATH`, exit status 1, and starts nothing. With `"fallback": "direct"` the entry's own command runs instead and the prompt box's border shows `running claude directly: this session is not in Paseo`.
+`paseo_fallback` was called `fallback` in acp-tui 0.6.0 and 0.7.0. The old name still works: acp-tui reads it as `paseo_fallback`, and `acp-tui config --check` prints a notice at the key suggesting the new name (a notice, not counted among the warnings). When an entry has both, `paseo_fallback` wins and a warning says `fallback` is ignored. [`acp-tui setup paseo`](#acp-tui-setup-paseo) renames it for you.
 
-**Sessions keep their transport.** The session index records whether each session went through Paseo or ran directly, and a session reopens the way it was made, whatever the entry says now. A session recorded through Paseo is never opened by the direct fallback, because the direct harness does not know Paseo's session ID; if its entry has lost `paseo_provider`, acp-tui says so and asks you to set it again. A session made directly before you added `paseo_provider` opens directly and shows `this session runs directly; use move to Paseo to share it with Paseo`. For an entry with `paseo_provider`, `-r` and `-c` list the sessions of that provider in the launch directory.
+**When the bridge is not installed.** An entry without `paseo_fallback` stops before the alternate screen with `harness 'claude' runs through Paseo (paseo_provider 'claude'), but paseo-acp-bridge was not found on the PATH`, exit status 1, and starts nothing. With `"paseo_fallback": "direct"` the entry's own command runs instead and the prompt box's border shows `running claude directly: this session is not in Paseo`.
+
+**Sessions keep their transport.** The session index records whether each session went through Paseo or ran directly, and a session reopens the way it was made, whatever the entry says now. A session recorded through Paseo is never opened by the direct fallback, because the direct harness does not know Paseo's session ID; if its entry has lost `paseo_provider`, acp-tui says so and asks you to set it again. A session made directly before you added `paseo_provider` opens directly and shows `this session runs directly; use move to Paseo to share it with Paseo` (for an entry that starts in Paseo; with `"paseo_start": "on_move"` or `"never"` a direct session is what you asked for, so there is no notice). For an entry that starts in Paseo, `-r` and `-c` list the sessions of that provider in the launch directory.
+
+**Starting sessions directly.** With `"paseo_start": "on_move"` the harness keeps its Paseo provider but starts its new sessions by its own command, as if it had no `paseo_provider`, and you move a session to Paseo when you want it there:
+
+```jsonc config
+{
+  "agent_servers": {
+    "claude": {
+      "command": "bunx",
+      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"],
+      "paseo_provider": "claude",
+      "paseo_start": "on_move",
+      "startup_timeout_seconds": 120,
+    },
+  },
+}
+```
+
+- **A new session** (plain `acp-tui claude`, `New session with claude` in the session list, `/new`) runs the entry's own command and is recorded as direct. The bridge is not looked up or started, so the bridge need not be installed, and there is no "Paseo is not running" card, provider picker or workspace picker.
+- **`--resume <id>`** opens a session the way it was recorded: one that went through Paseo, or was moved there, opens through the bridge (with the card when Paseo is not running, which then never offers `run claude directly`). An ID acp-tui has no record of is opened directly.
+- **`-r` and the session list** show the harness's own sessions together with those acp-tui recorded through Paseo (started before you set `paseo_start`, or moved), each opened the way it was recorded. Sessions that only Paseo knows, started on the phone or in Paseo Desktop and never opened in acp-tui, are not listed; open them with an entry that starts in Paseo.
+- **`-c`** continues the latest of those, through Paseo when that is how it was recorded.
+- **`paseo_fallback`** matters only for sessions that start through Paseo, so here it changes nothing; it is accepted without a notice, so you can switch `paseo_start` back and forth without touching it.
+- **Move this session to Paseo** works for these sessions as below. acp-tui looks for the bridge only then, and when it is not on the `PATH` the move is refused (`harness 'claude' runs through Paseo (paseo_provider 'claude'), but paseo-acp-bridge was not found on the PATH; the session was not moved`) and the session carries on directly.
+
+**Keeping a harness out of Paseo.** With `"paseo_start": "never"` the entry keeps its `paseo_provider` line, so turning Paseo back on is one value, but runs exactly as if it had none: new sessions start by its own command, the bridge is never looked up, there is no "Paseo is not running" card, `paseo_fallback` changes nothing, and `Move this session to Paseo` is refused with `this harness has "paseo_start": "never"; set it to "on_move" to move its sessions to Paseo`. A session acp-tui recorded through Paseo before still reopens through the bridge, as every session reopens the way it was recorded. This is what `acp-tui setup paseo` writes for `direct only` on an entry that has a `paseo_provider`.
 
 **When Paseo is not running.** If the bridge reports that Paseo's daemon cannot be reached, acp-tui shows its own card before any session starts (drawn like the indexing card, so agent text cannot imitate it):
 
@@ -368,7 +396,7 @@ Start it with: systemctl --user start paseo.service, or open Paseo Desktop
 > 1 try again   2 run claude directly   3 cancel
 ```
 
-`try again` asks the bridge again, and the card returns with `Paseo is still not running` while it fails. `run <name> directly` appears only with `"fallback": "direct"`, for a new session, and applies to that harness for the rest of the run. `cancel` (or Esc) leaves with status 1 and the bridge's message, or, over the session list, returns to the list with the message in its footer. `c` and Ctrl+C copy the start command, so you can paste it into a terminal. The `, or open Paseo Desktop` ending appears when the bridge reports that Paseo Desktop is installed and the target is the default local home; `c` still copies only the command. acp-tui never starts Paseo itself. For a Paseo on another machine the card names the target and has no command to copy. Ctrl+D leaves at once.
+`try again` asks the bridge again, and the card returns with `Paseo is still not running` while it fails. `run <name> directly` appears only with `"paseo_fallback": "direct"`, for a new session, and applies to that harness for the rest of the run. `cancel` (or Esc) leaves with status 1 and the bridge's message, or, over the session list, returns to the list with the message in its footer. `c` and Ctrl+C copy the start command, so you can paste it into a terminal. The `, or open Paseo Desktop` ending appears when the bridge reports that Paseo Desktop is installed and the target is the default local home; `c` still copies only the command. acp-tui never starts Paseo itself. For a Paseo on another machine the card names the target and has no command to copy. Ctrl+D leaves at once.
 
 **What the splash and the status row show.** The first identity row reads `Harness: Claude via Paseo`, then the model, taken from Paseo's own account of the agent, and the `agent` module shows the same label. A Paseo session follows the provider's behaviour rather than a harness profile, so no version notice, indexing card or login hint applies to it.
 
@@ -384,7 +412,7 @@ Start it with: systemctl --user start paseo.service, or open Paseo Desktop
 
 **A workspace for a remote Paseo.** For Paseo on this machine nothing changes: a new session uses the directory you started acp-tui in. For a Paseo on another machine (the bridge's `--host`) that directory means nothing there, so a new session opens a picker in two steps. The first, `Choose a project on Paseo (<host>, <name>)`, lists the projects on that Paseo (those you used most recently first, with each root beside its name), filtered as you type. Enter on a project opens `Choose a workspace in <project>`: `New workspace in <project>` first, then the project's workspaces, most recently active first, each with its status, its last activity (`5 minutes ago`) and its kind when it is not a plain directory (`worktree`). Enter on `New workspace in <project>` makes a new workspace in the project's root; Enter on a workspace joins it. A project with no workspaces skips the second step and makes a new one. Esc in the second step goes back to the projects; Esc in the first leaves with `no workspace chosen for <target>`. When the bridge starts with no provider (no `--provider`), a new session then opens the `Provider` picker before the first prompt; Esc there leaves with `no provider chosen for <name>`. A remote session shows its workspace in place of the launch directory: the splash's second identity row reads `app · /srv/app`, and so does the status row's `cwd` module. In the session list a remote Paseo's sessions ignore the "this directory" scope, the harness column reads `Paseo (<host>, <name>)` (`local` for a Paseo on this machine) and the directory column `app (remote)`.
 
-**Move this session to Paseo.** A direct session of a harness that has `paseo_provider` can be moved: choose `Move this session to Paseo` from the `?` palette or type `/move-to-paseo`. A card asks first (`Move this session to Paseo?` and `It carries on here, and also shows in Paseo Desktop and on your phone.`, with `move` and `cancel`, `cancel` selected), then acp-tui stops the harness, the bridge imports the session into Paseo and acp-tui reopens it there, with its draft. The old session ID then leads to the new one (`acp-tui --resume <old>` opens the Paseo session, with a notice), and the old session is no longer listed. It is refused, with the reason, while a turn, card or permission is open, before the session has had a prompt, for a session already in Paseo, and for a harness without `paseo_provider`; the bridge may also refuse (a session still open in another program, or a provider that cannot import). When something fails the session runs directly again.
+**Move this session to Paseo.** A direct session of a harness that has `paseo_provider` can be moved: choose `Move this session to Paseo` from the `?` palette or type `/move-to-paseo`. A card asks first (`Move this session to Paseo?` and `It carries on here, and also shows in Paseo Desktop and on your phone.`, with `move` and `cancel`, `cancel` selected), then acp-tui stops the harness, the bridge imports the session into Paseo and acp-tui reopens it there, with its draft. The old session ID then leads to the new one (`acp-tui --resume <old>` opens the Paseo session, with a notice), and the old session is no longer listed. It is refused, with the reason, while a turn, card or permission is open, before the session has had a prompt, for a session already in Paseo, for a harness without `paseo_provider`, and when the bridge is not on the `PATH`; the bridge may also refuse (a session still open in another program, or a provider that cannot import). When something fails the session runs directly again.
 
 ### Screen and terminals
 
@@ -1019,29 +1047,31 @@ When the first argument is `config`, `glyphs` or `setup`, acp-tui runs that subc
 
 | Command | Does |
 | --- | --- |
-| `acp-tui config --check` | Checks your file, the project file for the current directory, the themes they name (including the legibility warnings), the key bindings (including the kept-key warnings for all three IDE terminals) and the glyph overrides. One `file:line:column: severity: message` line per problem. Exits 1 if any is an error, 0 with warnings only. A deprecated name that still works (`default_agent`) is a `notice`, which is not counted among the warnings. |
+| `acp-tui config --check` | Checks your file, the project file for the current directory, the themes they name (including the legibility warnings), the key bindings (including the kept-key warnings for all three IDE terminals) and the glyph overrides. One `file:line:column: severity: message` line per problem. Exits 1 if any is an error, 0 with warnings only. A deprecated name that still works (`default_agent`, an entry's `fallback`) is a `notice`, which is not counted among the warnings. |
 | `acp-tui config --print-default` | Prints a complete file with every setting at its default, after a short guide in sections; each setting has a comment saying what it does and what values it takes, and `agent_servers` has commented examples, each marked `Example, not active`, for `auggie`, `claude`, `codex-acp`, `opencode acp` and the other agents listed under [Harnesses](#harnesses), none of them in effect, and `default_agent_server` is a commented example. It loads without problems (`config --check` gives only the notice that no harness is enabled) and gives exactly what acp-tui uses with no file. |
 | `acp-tui config --print-schema` | Prints the configuration's JSON Schema. |
 | `acp-tui config --path` | Prints your file, the themes directory and the project file that applies for the current directory, each present or absent. |
 | `acp-tui config --diff-default` | Prints a unified diff (three lines of context, no colour) from your `config.jsonc` to the current default, so the `+` lines are settings you lack or whose default or description changed, and the `-` lines are what you have that the default does not. Your file is read as text, so a file with a mistake in it still diffs. It exits 0 whether or not they differ (use `--check` in a script); identical files print `config.jsonc is the same as the default.`, and with no file it says so, names `--print-default` and exits 1. Useful after a `git pull` to see what is new; the diff also shows your own changes, which is the point of a comparison. |
 | `acp-tui glyphs --test [set]` | Prints each glyph set (or one) by name, a row per group, so you can see which glyphs your terminal's font draws. |
-| `acp-tui setup [--harness <names>] [--default <name>] [--yes]` | Enables harnesses in your file, asking which ([below](#acp-tui-setup)). |
+| `acp-tui setup [--harness <names>] [--default <name>] [--yes] [--plain]` | Enables harnesses in your file, asking which ([below](#acp-tui-setup)). |
+| `acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--default <name>] [--yes] [--plain]` | Checks Paseo and sets how each harness runs through it ([below](#acp-tui-setup-paseo)). |
 
 Run `--check` from the directory you start acp-tui in, since it finds the project file the way acp-tui does.
 
 ### `acp-tui setup`
 
-`acp-tui setup` enables harnesses in your configuration file without opening it. In a terminal it lists every example harness, numbered, with where it found those on the `PATH` (it only looks the programs up; it runs nothing). Unlike `install-cli` and the first launch, setup ticks only the entries your file already has, so a number you type always adds that harness. Type numbers or names to tick or untick, Enter to accept, `q` to cancel; Ctrl+C stops it with nothing written. Entries your file already has are shown as enabled and stay so. With more than one harness enabled and no default among them, it asks which acp-tui starts by default, offering the one plain `acp-tui` started before. Then it lists the changes with their line numbers and asks `Write these changes to <path>? [Y/n]`.
+`acp-tui setup` enables harnesses in your configuration file without opening it. In a terminal it lists every example harness, numbered, with where it found those on the `PATH` (it only looks the programs up; it runs nothing). Unlike `install-cli` and the first launch, setup ticks only the entries your file already has. Entries your file already has are shown as enabled and stay so. With more than one harness enabled and no default among them, it asks which acp-tui starts by default, offering the one plain `acp-tui` started before. Then it lists the changes with their line numbers and asks `Write these changes to <path>? [Y/n]`. The questions are asked in the [keyboard list](#the-keyboard-list-and-the-line-prompt), or line by line with `--plain`.
 
 ```sh
 acp-tui setup                                   # ask, in a terminal
+acp-tui setup --plain                           # ask line by line: type numbers or names
 acp-tui setup --harness codex                   # enable codex without the checklist
 acp-tui setup --harness claude,codex --default codex --yes   # for scripts: never asks
 ```
 
-`--harness <name>[,<name>...]` (repeatable) and `--default <name>` replace the questions, with the names `install-cli --harness` takes; `--default` may also name an entry your file already has. Without `--default`, the harness plain `acp-tui` started before stays the default and is written as `default_agent_server`, so adding a harness never changes what `acp-tui` starts; with nothing before, the first name given is the default. The confirmation is asked only in a terminal, and never with `--yes`. Without a terminal and without `--harness`, setup prints what it found and how to name harnesses with `--harness`, and exits 1 with nothing written. An unknown name exits 2.
+`--harness <name>[,<name>...]` (repeatable) and `--default <name>` replace the questions, with the names `install-cli --harness` takes; `--default` may also name an entry your file already has. Without `--default`, the harness plain `acp-tui` started before stays the default and is written as `default_agent_server`, so adding a harness never changes what `acp-tui` starts; with nothing before, the first name given is the default. `--plain` asks with the line prompt instead of the keyboard list. The confirmation is asked only in a terminal, and never with `--yes`. Without a terminal and without `--harness`, setup prints what it found and how to name harnesses with `--harness`, and exits 1 with nothing written. An unknown name exits 2.
 
-With no configuration file, setup creates it exactly as `bun run install-cli --harness <names> --default <name>` would. In an existing file it changes only what it must:
+With no configuration file, setup creates it as `bun run install-cli --harness <names> --default <name>` would, except that its header names `acp-tui setup` as what wrote it. In an existing file it changes only what it must:
 
 - A harness's example line under `agent_servers`, when it is exactly as `acp-tui config --print-default` writes it, loses its `//`, and the first line of its comment reads `Enabled with acp-tui setup:` in place of `Example, not active:`; a comma is added after the entry before it when that has none. Otherwise the example's entry is inserted as one line at the start of `agent_servers` (created when there is none). An example line you changed (another adapter version, an `env` key) stays commented: it is your note.
 - The default: the value of `default_agent_server` (or of `default_agent`, its old name, when only that is in the file), else the commented `default_agent_server` example line, uncommented with the new value, else a new first line of the file's object.
@@ -1049,15 +1079,123 @@ With no configuration file, setup creates it exactly as `bun run install-cli --h
 
 Before it writes, setup checks the result: it must parse, hold exactly the old entries plus the new ones, read the same in every other setting, and give no configuration problem the file did not have. If any of that fails, nothing is written and setup prints the lines to add by hand. It refuses, writing nothing and exiting 1, a file that does not parse (naming the line and column), a file whose harnesses acp-tui refuses (writable by other users, for example) and a path that is not a file. Before changing an existing file it copies it, byte for byte and with its permissions, to `config.jsonc.<YYYYMMDD-HHMMSS>.bak` beside it; the report names the backup and the command that puts it back (`mv`, or `Move-Item -Force` in PowerShell). acp-tui never deletes a backup.
 
-The report lists each change with its line number in the new file (`enabled claude: uncommented its example (line 120)`, `default_agent_server set to claude (line 175)`), the install line of a harness you chose that is not on the `PATH`, the path, the backup, and then any problem `config --check` reports for your file. A running acp-tui reloads the file; a new harness applies from the next session.
+The report is printed in short blocks, each a heading with its values indented below it, paths shortened with `~`:
+
+```text
+changed
+  enabled opencode: uncommented its example (line 130)
+
+wrote your configuration
+  ~/.config/acp-tui/config.jsonc
+
+kept a backup of the previous file
+  ~/.config/acp-tui/config.jsonc.20261203-152828.bak
+    to undo: mv /home/you/.config/acp-tui/config.jsonc.20261203-152828.bak /home/you/.config/acp-tui/config.jsonc
+```
+
+`changed` lists each change with its line number in the new file (as above, with `--harness` or `--yes`, or for a new file); after you have answered `Write these changes to <path>? [Y/n]` it is left out, since the preview just listed the changes, and the report starts with `wrote your configuration`. `created your configuration` takes the place of `wrote your configuration` for a new file, and a new file has no backup; the `to undo:` line gives full paths, so it can be copied as it is. A `not installed yet` block follows with the install line of each harness you chose that is not on the `PATH`, and a `the configuration check reports` block with any problem `config --check` reports for your file. A running acp-tui reloads the file; a new harness applies from the next session.
+
+### `acp-tui setup paseo`
+
+`acp-tui setup paseo` sets up your harnesses to run through [Paseo](#paseo) without opening the file. It needs at least one harness in your file (otherwise it says to run `acp-tui setup` first and exits 1).
+
+```sh
+acp-tui setup paseo                                       # check, then ask, in a terminal
+acp-tui setup paseo --check                               # only the checks
+acp-tui setup paseo --harness claude=on_move,codex=always --yes   # for scripts: never asks
+```
+
+**The checks.** First it checks three things and prints them as a block, followed by the providers the daemon offers:
+
+```text
+Paseo components detected:
+  paseo     /usr/bin/paseo
+  bridge    ~/.bun/bin/paseo-acp-bridge
+  daemon    running at 127.0.0.1:6767
+
+Available providers:
+  claude
+  codex
+  opencode
+```
+
+The providers block lists only the providers the daemon reports as available (one it lists as unavailable, or in error, is left out), or `none`; when the daemon did not answer it is not shown. In a terminal with the keyboard list, the `Checking Paseo, the bridge and the daemon...` line shown while it checks is erased once the block is drawn; line by line it stays.
+
+- **Paseo**: the `paseo` command on the `PATH` (looked up, never run), or Paseo Desktop. When neither is found it gives the install lines: `npm install -g @getpaseo/cli`, or Paseo Desktop from https://paseo.sh/download.
+- **The bridge**: the first word of `paseo.command` (`paseo-acp-bridge` by default) on the `PATH`. Without it nothing is asked: setup paseo prints `paseo-acp-bridge is not installed; install it as below before setup can continue`, the install lines `bun add -g paseo-acp-bridge` and `npm install -g paseo-acp-bridge`, and `then run acp-tui setup paseo again`, and exits 1.
+- **The daemon**: setup paseo starts the bridge for a moment to ask Paseo's daemon whether it runs and which providers it has, and ends it again; after 10 seconds without an answer it stops waiting (`not checked: the bridge did not answer in 10 s`). When the daemon is not running the block says so with the command that starts it (`start it with: ...`, or `open Paseo Desktop`). Setup paseo carries on either way.
+
+It never installs or starts anything itself. `--check` prints the blocks and the harnesses as the question would list them (under `Harnesses enabled for acp-tui:`, without asking; an entry with `paseo_provider` but no `paseo_start` says `no paseo_start yet`, which setup would add, and an entry still using the old key `fallback` says `fallback is now paseo_fallback`, which setup would rename) and exits: 0 when Paseo, the bridge and the daemon are all there, else 1. Without a terminal and without `--harness`, setup paseo does the same, after saying how to name harnesses in a script.
+
+**The choice per harness.** Then, under `How should each harness enabled for acp-tui run?`, it asks how each harness with a Paseo provider available runs ([harnesses.md](harnesses.md#paseo-providers) lists them; an entry's own `paseo_provider` always counts). Otherwise, when the daemon answers, the entry gets the first of these that the daemon lists as available: a commented-out `// "paseo_provider": "<id>"` line inside the entry, the built-in provider ([harnesses.md](harnesses.md#paseo-providers)), a provider with the entry's own name, and the one available provider whose ID starts with the entry's name and a hyphen (`auggie-acp` for `auggie`; two such providers give none). One the daemon lists as unavailable never stands in the way of a later one that is available: with `claude` unavailable and `claude-acp` available, the `claude` entry gets `claude-acp`. Without the daemon's list, the commented line counts, else the built-in provider. Choosing a Paseo value for a provider from a commented line uncomments that line in place, as it does a commented `paseo_fallback` or `paseo_start` line, instead of adding a second one (a commented line with the old name `fallback` becomes `paseo_fallback` as it is uncommented). Each row shows `Provider: <id> (<label>)`, followed by `no fallback` for an entry that starts in Paseo without `paseo_fallback`. The other harnesses (no provider the daemon lists as available) follow, dim, with `x` in place of their number and `(no provider available)`; they cannot be focused or changed. An entry that already has its own `paseo_provider` stays a row to choose even when the daemon lists that provider as unavailable, or not at all, marked `unavailable in Paseo`, so you can set it back to `direct only`:
+
+```text
+How should each harness enabled for acp-tui run?
+> 1 claude        [Paseo: start in Paseo]                  Provider: claude-acp (Claude)
+  x auggie        (no provider available)
+  x opencode      (no provider available)
+↑↓ move · space change · enter accept · esc cancel
+```
+
+Each row starts at what the entry does now:
+
+| Value | In the list | `--harness` | The entry after writing |
+| --- | --- | --- | --- |
+| never through Paseo | `direct only` | `never` | `"paseo_start": "never"`, `paseo_provider` and `paseo_fallback` as they were; an entry with no `paseo_provider` is left as it is |
+| new sessions in Paseo, run directly when the bridge is not installed | `Paseo: start in Paseo` | `always` | `paseo_provider`, `"paseo_fallback": "direct"` and `"paseo_start": "always"` |
+| new sessions directly, `Move this session to Paseo` moves one | `Paseo: start direct, move when wanted` | `on_move` | `paseo_provider` and `"paseo_start": "on_move"`, `paseo_fallback` as it was |
+
+A row starts at the entry's current value: no `paseo_provider`, or `"paseo_start": "never"`, is `direct only`; `"on_move"` is `Paseo: start direct, move when wanted`; `"always"`, or a `paseo_provider` with no `paseo_start`, is `Paseo: start in Paseo`.
+
+In the keyboard list, Space and Right step the focused row to the next value and Left to the one before; in the line prompt type a row number and a letter, `n` for `direct only`, `p` for `Paseo: start in Paseo` and `d` for `Paseo: start direct, move when wanted` (`2p` sets row 2). With more than one harness in your file it then asks which acp-tui starts by default, the current default focused; choosing it changes nothing.
+
+`--harness <name>=<value>[,...]` (repeatable) and `--default <name>` answer the questions instead; the values are `paseo_start`'s own, `always`, `on_move` and `never`. A name that is not an entry of your file, or a bad value, exits 2; so does a harness with no Paseo provider (give its entry a `paseo_provider` by hand). `--check` takes neither.
+
+**What it writes.** The rows you changed are touched, and in them only `paseo_provider`, `paseo_fallback` and `paseo_start`, plus `default_agent_server` as [`acp-tui setup`](#acp-tui-setup) sets it. Setup also brings entries written by hand in line: an entry with `paseo_provider` but no `paseo_start` gains `"paseo_start": "always"` (what it does already) even when you left its row as it was; `paseo_fallback` is not added to it, since leaving it out is a choice of its own (the row says `no fallback`). And in every entry, an active `fallback`, the old name of `paseo_fallback`, is renamed in place to `paseo_fallback` with its value kept (`codex: renamed "fallback" to "paseo_fallback" (line 4)` in the preview and the report); this alone is a change worth writing, as the added `paseo_start` is. An entry that has both keys is left as it is, with `config --check`'s warning. An entry without `paseo_provider` left at `direct only` gets nothing. An entry written on one line stays on one line; in an entry over several lines each new key gets a line of its own at the entry's indentation. Apart from that rename, setup removes no key: `direct only` keeps the provider and sets `"paseo_start": "never"`, and an existing `paseo_start` value is replaced in place. With nothing to change it says `Nothing needs changing` and writes nothing.
+
+Before writing it shows the changes (`Setup will change <path>:`, then `claude: Paseo: start direct, move when wanted (set "paseo_provider": "claude" and "paseo_start": "on_move"; line 120)` for each row) and asks `Write these changes to <path>? [Y/n]` (in a terminal, not with `--yes`). The result is checked, the file is backed up and written as `acp-tui setup` does, and the report has the blocks `wrote your configuration`, `kept a backup of the previous file` (with `to undo:`) and `the configuration check reports`, after a `changed` block listing the changes only when no preview showed them (`--yes`, or `--harness` without a terminal).
+
+Exit status: 0 when it wrote, when nothing needed changing, or for a check with everything present; 1 when something is missing, it was cancelled or it refused; 2 for a bad argument.
+
+### The keyboard list and the line prompt
+
+`install-cli`, the first launch, `acp-tui setup` and `acp-tui setup paseo` ask their questions (which harnesses, how each runs, which is the default) without acp-tui's full screen, and your answers stay in the scrollback.
+
+In a terminal they are asked in a keyboard list: each harness on a row, the focused row marked with `>` and drawn in reverse video (`>` alone under `NO_COLOR`), and a hint row naming the keys. The keyboard lists are drawn on the terminal's alternate screen, as a full-screen picker is: the first list of a command switches to it and shows what the command printed before it (the Paseo checks and providers, for instance) above the question; the next lists of the same command (the default question after the checklist) stay there, below the answered ones. When the questions are over, or you cancel or press Ctrl+C, the terminal switches back to the main screen, where your shell line and those blocks are just as they were, and acp-tui prints the final drawing of each list there (the values chosen, `✓` beside a chosen default) as the record of your answers, followed by the confirmation or the report.
+
+| Key | In the checklist | In the default question |
+| --- | --- | --- |
+| Up, Down (`k`, `j`) | move the focus | move the focus |
+| Home, End | the first or last row | the first or last row |
+| `1` to `9` | move the focus to that row | move the focus to that row |
+| Space, Right | tick or untick the focused row | |
+| Left | change the focused row's value back | |
+| `r` | look for the harnesses on the `PATH` again (harness checklist only) | |
+| Enter | accept | choose the focused row |
+| Esc, `q`, Ctrl+D | cancel | cancel |
+| Ctrl+C | stop, with nothing written (exit status 130) | the same |
+
+A harness your file already enables is drawn muted, and Space leaves it as it is. A harness that was not found on the `PATH` is drawn muted too (under `NO_COLOR` only its `not found` says so), but Space still ticks it: you may install acp-tui before the harness. After installing one in another terminal, `r` looks again (the same `PATH` lookup, nothing run) and redraws the rows, keeping the focus and every tick you changed. In the default question a harness that is not installed is labelled `(not installed)` and is never the suggested answer while an installed one was chosen; if it is chosen anyway, the report warns that acp-tui will not start it until it is installed, with its install line. A row too long for the terminal is cut with `…` (the path or install line goes first), so no row wraps. After a resize (once it settles, so a drag draws once) the alternate screen is cleared and everything on it drawn again for the new size, wrapped to the new width, so resizing never leaves copies of the list or the blocks above it behind, on either screen; your scrollback is never touched. What the command printed above the question counts towards the height: when it, the question and three rows do not all fit, its oldest lines are left out first, keeping those nearest the question. In a terminal shorter than the list, the list shows a window of rows that follows the focus, with `↑ n more` and `↓ n more` counting the rows out of sight. When you accept, the list is drawn once more in full, without the marker, and the terminal is always put back as it was, back on the main screen, also after Ctrl+C, an error or the process being stopped. The line prompt (below) never uses the alternate screen.
+
+The line prompt asks the same questions as numbered lines: type numbers or names (separated by spaces or commas) to tick or untick, Enter to accept, `q` to cancel; for the default, a number or a name. In `acp-tui setup`, where only the file's own entries start ticked, a number you type adds that harness. It is used:
+
+- with `--plain`, which `install-cli`, `acp-tui setup` and `acp-tui setup paseo` take;
+- when the environment variable `ACP_TUI_PROMPT` is `lines` (the first launch has no option of its own, so this is its switch: `ACP_TUI_PROMPT=lines acp-tui`);
+- when `TERM` is `dumb`, or the terminal refuses raw input;
+- when the terminal is too short for the list's heading, three rows and the hint; then for that question and the ones after it.
+
+Without a terminal (stdin or stdout redirected) nothing is asked at all: each command does what it does in a script (above, and under [Installing the `acp-tui` command](#installing-the-acp-tui-command)).
 
 ## Installing the `acp-tui` command
+
+From the package, `bun add -g acp-tui` (or `npm install -g acp-tui`, with Bun on the `PATH`) installs the command and writes no configuration: the first plain `acp-tui` in a terminal, or `acp-tui setup`, creates your file, and there is no `config.dist.jsonc` (`acp-tui config --print-default` and `--diff-default` serve instead). `acp-tui --version` prints `(package)` after the version there, and the commit from a checkout; with both installed, the one first on your `PATH` runs. The rest of this section is about a checkout.
 
 From the repository checkout, once:
 
 ```sh
 bun run install-cli --harness claude # ~/.local/bin/acp-tui, and a new configuration with claude
 bun run install-cli                  # asks which harnesses to enable on a terminal; with no terminal, none is enabled
+bun run install-cli --plain          # asks line by line instead of with the keyboard list
 bun run install-cli --dir ~/bin      # or another directory
 bun run install-cli --force          # replace a file that is not its own
 bun run install-cli --harness claude,codex --default claude   # a new configuration with these harnesses
@@ -1068,11 +1206,29 @@ It writes a small regular file, a short `sh` stub that holds the checkout's abso
 
 `install-cli` overwrites a file only if it carries its own marker or is the phase-1a launcher (recognised by its header); any other file is kept unless you pass `--force`. `--uninstall` removes only a stub with its marker. It warns when the directory is not on your `PATH`. A copy of the old launcher that is still on your `PATH` keeps working: its `--spike` argument is ignored with a notice, which `install-cli` stops by replacing it.
 
-It also creates your configuration file when there is none: the commented default (what `acp-tui config --print-default` prints) at `$XDG_CONFIG_HOME/acp-tui/config.jsonc`, or `~/.config/acp-tui/config.jsonc` when `XDG_CONFIG_HOME` is unset or not absolute (`%APPDATA%\acp-tui\config.jsonc` on Windows; a directory it has to make is readable only by you), and prints the path. A configuration that already exists is never replaced, not even with `--force` (which is about the command only): `install-cli` says it kept it. `--uninstall` leaves the configuration alone.
+It also creates your configuration file when there is none: the commented default (what `acp-tui config --print-default` prints) at `$XDG_CONFIG_HOME/acp-tui/config.jsonc`, or `~/.config/acp-tui/config.jsonc` when `XDG_CONFIG_HOME` is unset or not absolute (`%APPDATA%\acp-tui\config.jsonc` on Windows; a directory it has to make is readable only by you). A configuration that already exists is never replaced, not even with `--force` (which is about the command only): `install-cli` says it kept it. `--uninstall` leaves the configuration alone.
 
-`--harness <name>[,<name>...]` chooses the harnesses in effect in the configuration it creates: the same commented default with those examples uncommented under `agent_servers`, and `default_agent_server` set to `--default <name>`, else the first one named. Without `--harness`, when stdin and stdout are terminals and there is no configuration file, `install-cli` first asks which harnesses to enable (a checklist with the harnesses it finds on your `PATH` ticked, then which one starts by default) and writes the file `--harness` would have written for that answer; `q` or the end of input cancels, writing neither the command nor the file and exiting with status 1, and Ctrl+C exits with status 130 with nothing written. It asks before it writes anything, never with `--harness` or `--uninstall`, never when the file exists, and never when either stream is not a terminal. With nothing ticked, or with no terminal, the new file enables no harness, and `install-cli` adds a note saying so: run `acp-tui setup`, uncomment an entry in the file, or remove the file and run `install-cli --harness <name>` again. It takes the names of the examples under [Harnesses](#harnesses) except `deepseek`, whose entry needs a path of yours; `--harness` may be repeated. An unknown name, a `--default` that is not among them or given without `--harness`, and either of them with `--uninstall` exit with status 2 before anything is written. When the configuration already exists, it is kept as always and the command is still installed; a warning says to run `acp-tui setup --harness <names>` to apply the choice, or which entries to add by hand and what to set `default_agent_server` to. `config.dist.jsonc` stays the plain default either way.
+`--harness <name>[,<name>...]` chooses the harnesses in effect in the configuration it creates: the same commented default with those examples uncommented under `agent_servers`, and `default_agent_server` set to `--default <name>`, else the first one named. Without `--harness`, when stdin and stdout are terminals and there is no configuration file, `install-cli` first asks which harnesses to enable (a checklist with the harnesses it finds on your `PATH` ticked, then which one starts by default, in the [keyboard list](#the-keyboard-list-and-the-line-prompt), or line by line with `--plain`) and writes the file `--harness` would have written for that answer; Esc or `q` (or the end of input to the line prompt) cancels, writing neither the command nor the file and exiting with status 1, and Ctrl+C exits with status 130 with nothing written. It asks before it writes anything, never with `--harness` or `--uninstall`, never when the file exists, and never when either stream is not a terminal. With nothing ticked, or with no terminal, the new file enables no harness, and `install-cli` adds a note saying so: run `acp-tui setup`, uncomment an entry in the file, or remove the file and run `install-cli --harness <name>` again. It takes the names of the examples under [Harnesses](#harnesses) except `deepseek`, whose entry needs a path of yours; `--harness` may be repeated. An unknown name, a `--default` that is not among them or given without `--harness`, and either of them with `--uninstall` exit with status 2 before anything is written. When the configuration already exists, it is kept as always and the command is still installed; a warning says to run `acp-tui setup --harness <names>` to apply the choice, or which entries to add by hand and what to set `default_agent_server` to. `config.dist.jsonc` stays the plain default either way.
 
-Every `install-cli` run (not `--uninstall`) also writes `config.dist.jsonc` beside your configuration: the default configuration of the installed version, three `//` comment lines naming the version and saying what the file is, then exactly what `acp-tui config --print-default` prints. It replaces the previous copy each time (through a temporary file in the same directory, readable only by you), so after a `git pull` and another `bun run install-cli` it holds the new defaults while your `config.jsonc` is untouched. acp-tui never reads or watches it: an error in it is not reported and saving it reloads nothing, so it is safe to open, and edits to it are lost at the next install. To see what is new or changed, compare the two files in your editor or diff tool, or run `acp-tui config --diff-default`, which prints the difference from your file to the defaults in the terminal (it works without the dist file, for a copy of acp-tui that was never installed this way). The installer says `wrote <path>, the default configuration of this version`; if the file cannot be written (the path is a directory or a link, or the disk refuses) it prints a warning and the install still succeeds. `--uninstall` removes `config.dist.jsonc` only if its first line is the one the installer writes, so a file of your own with that name stays.
+`install-cli` reports what it did in short blocks, each a heading with its values indented below it, paths shortened with `~`:
+
+```text
+install-cli: installed the acp-tui command
+  ~/.local/bin/acp-tui
+  runs ~/src/acp-tui/packages/acp-tui/bin/acp-tui
+
+install-cli: created your configuration
+  ~/.config/acp-tui/config.jsonc
+  harnesses  claude, codex
+  default    claude
+
+install-cli: wrote the default configuration of this version, for comparison
+  ~/.config/acp-tui/config.dist.jsonc
+```
+
+For a file that was already there the second block reads `install-cli: kept your existing configuration`. A warning has a block of its own on stderr, `install-cli: warning: <what>` with the reason indented below it (for example that `~/.local/bin` is not on your `PATH`).
+
+Every `install-cli` run (not `--uninstall`) also writes `config.dist.jsonc` beside your configuration: the default configuration of the installed version, three `//` comment lines naming the version and saying what the file is, then exactly what `acp-tui config --print-default` prints. It replaces the previous copy each time (through a temporary file in the same directory, readable only by you), so after a `git pull` and another `bun run install-cli` it holds the new defaults while your `config.jsonc` is untouched. acp-tui never reads or watches it: an error in it is not reported and saving it reloads nothing, so it is safe to open, and edits to it are lost at the next install. To see what is new or changed, compare the two files in your editor or diff tool, or run `acp-tui config --diff-default`, which prints the difference from your file to the defaults in the terminal (it works without the dist file, for a copy of acp-tui that was never installed this way). The installer reports it in its own block, `install-cli: wrote the default configuration of this version, for comparison`, with the path below; if the file cannot be written (the path is a directory or a link, or the disk refuses) it prints a warning and the install still succeeds. `--uninstall` removes `config.dist.jsonc` only if its first line is the one the installer writes, so a file of your own with that name stays.
 
 On Windows the command is `acp-tui.cmd` in `%USERPROFILE%\.bun\bin` (Bun's own directory, already on the `PATH`), a batch file that runs `packages\acp-tui\src\cli.ts` with the Bun that ran `install-cli`; `--uninstall` there removes only an `acp-tui.cmd` that `install-cli` wrote. See [Installing acp-tui on Windows](install-windows.md).
 
@@ -1089,10 +1245,10 @@ No IDE terminal tells applications that its theme changed (neither PhpStorm nor 
 ```sh
 #!/bin/bash
 # make running acp-tui sessions re-read the terminal's colours
-pkill -USR2 -f 'bun .*/packages/acp-tui/src/cli\.ts' || true
+pkill -USR2 -f 'bun (.*/packages/acp-tui/src/cli\.ts|[^ ]*/bin/acp-tui( |$))' || true
 ```
 
-acp-tui runs as `bun <checkout>/packages/acp-tui/src/cli.ts`, so its process is named `bun` and the pattern above matches its command line; it does not match the agent process or `bun test`. The hook only asks for a re-query: nothing changes on screen unless the terminal's answer did. (An `acp-tui config --check` that happens to be running at that instant has no handler for the signal and ends; nothing is lost.)
+acp-tui runs as `bun <checkout>/packages/acp-tui/src/cli.ts` from a checkout, and as `bun <bin directory>/acp-tui` from a package, so its process is named `bun` and the pattern above matches its command line either way; it does not match the agent process or `bun test`. The hook only asks for a re-query: nothing changes on screen unless the terminal's answer did. (An `acp-tui config --check` that happens to be running at that instant has no handler for the signal and ends; nothing is lost.)
 
 ## Diagnostic environment variables
 
@@ -1104,6 +1260,7 @@ These are not settings and are not in `--help` or the schema.
 | `ACP_TUI_CAPABILITIES` | Overrides the terminal's capability row for a run, on top of `terminals`: a comma list of names, each alone (on) or `name=true\|false`, such as `osc8` or `osc8=false,sgr9`; it also reaches `emoji` and `detectsUrls`, which `terminals` does not. For tests and IDE checks. |
 | `ACP_TUI_OPENER` | The program that opens links instead of `xdg-open`, `open` or, on Windows, the system's URL handler (`rundll32.exe url.dll,FileProtocolHandler`). |
 | `ACP_TUI_ROOT` | The checkout the installed stub runs. |
+| `ACP_TUI_PROMPT=lines` | `install-cli`, the first launch and `acp-tui setup` ask line by line instead of with the keyboard list ([The keyboard list and the line prompt](#the-keyboard-list-and-the-line-prompt)), as `--plain` does. |
 | `ACP_TUI_TEST_HOOKS=crash` | Test only: F12 throws an uncaught error, to exercise the crash exit path. Unreachable from the command line, the configuration or the palette. |
 
 To try a configuration without touching your own, point `XDG_CONFIG_HOME` at a temporary directory: `acp-tui config --check` and acp-tui itself read `$XDG_CONFIG_HOME/acp-tui/`.

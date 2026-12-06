@@ -1,5 +1,6 @@
 import { addDefaultParsers, type FiletypeParserOptions } from "@opentui/core";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
+import { PACKAGE_DIR } from "../package-dir.ts";
 
 /**
  * The tree-sitter grammars acp-tui bundles for code-block highlighting (mvp-rendering design
@@ -18,7 +19,7 @@ import { fileURLToPath } from "node:url";
  */
 
 /** The `assets/grammars` directory, resolved from this module so it works from source and from the launcher. */
-export const GRAMMAR_DIR = fileURLToPath(new URL("../../assets/grammars/", import.meta.url));
+export const GRAMMAR_DIR = `${join(PACKAGE_DIR, "assets", "grammars")}/`;
 
 interface BundledGrammar {
   /** OpenTUI's filetype and the directory name under `assets/grammars/`. */

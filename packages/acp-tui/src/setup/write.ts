@@ -17,7 +17,7 @@
 // Nothing here loads OpenTUI or Solid.
 import { chmodSync, closeSync, lstatSync, mkdirSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { commentedDefault } from "../config/default-file.ts";
+import { commentedDefault, type FileCreator } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
 import { userConfigFile } from "../config/sources.ts";
 import { writersProblem, type WriterCheckOptions } from "../config/writers.ts";
@@ -42,7 +42,7 @@ function lstatOrNull(path: string): ReturnType<typeof lstatSync> | null {
  * key, and acp-tui refuses the file's agents when it or its directory is writable by group or
  * others.
  */
-export function createConfiguration(env: Env, choice?: HarnessChoice, platform: Platform = process.platform): ConfigOutcome {
+export function createConfiguration(env: Env, choice?: HarnessChoice, platform: Platform = process.platform, creator: FileCreator = "setup"): ConfigOutcome {
   const file = userConfigFile(env, platform);
   if (lstatOrNull(file)) return { created: false, file };
   const dir = dirname(file);
@@ -53,7 +53,7 @@ export function createConfiguration(env: Env, choice?: HarnessChoice, platform: 
   try {
     // "wx": create only, failing on anything already there (a file, a directory, or a symlink,
     // dangling or not), so a configuration that appears in the meantime is not replaced either.
-    writeFileSync(file, commentedDefault(platform, choice), { flag: "wx", mode: 0o600 });
+    writeFileSync(file, commentedDefault(platform, choice, creator), { flag: "wx", mode: 0o600 });
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return { created: false, file };
     throw error;

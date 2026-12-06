@@ -1,7 +1,7 @@
 // The "Paseo is not running" card under a PTY (spec tui-paseo "Paseo not running card", "The start
 // command can be copied" and "Answers to the Paseo not running card"): the real CLI against
 // fake-agent `paseo --paseo-daemon down`, either as a plain entry (a harness that is the bridge) or
-// behind a stub paseo-acp-bridge for an entry with `paseo_provider` and `"fallback": "direct"`, each
+// behind a stub paseo-acp-bridge for an entry with `paseo_provider` and `"paseo_fallback": "direct"`, each
 // run with its own configuration, session index and a `PATH` this test controls. No real bridge and
 // no daemon.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -67,7 +67,7 @@ function withFallback(w: ListWorld, extra: readonly string[] = []): void {
   const fake = w.fake("bridge", ["--scenario", "paseo", "--paseo-daemon", "down", ...extra]).map((word) => `'${word.replaceAll("'", "'\\''")}'`).join(" ");
   writeFileSync(join(bin, "paseo-acp-bridge"), `#!/bin/sh\nexec ${fake}\n`);
   chmodSync(join(bin, "paseo-acp-bridge"), 0o755);
-  configure(w, { claude: { args: ["--scenario", "basic"], extra: { paseo_provider: "claude", fallback: "direct" } } });
+  configure(w, { claude: { args: ["--scenario", "basic"], extra: { paseo_provider: "claude", paseo_fallback: "direct" } } });
 }
 
 function start(w: ListWorld, args: readonly string[], size = WIDE, colours = false): PtySession {

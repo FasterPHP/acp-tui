@@ -49,7 +49,7 @@ import type { ElicitationHandler } from "../agent/client-handler.ts";
 import type { HarnessActivity } from "../agent/harness-activity.ts";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, launchArgv, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
-import { entryRun, listMetaFor, type Transport } from "../agent/transport.ts";
+import { entryRun, listMetaFor, transportNoticeToken, type Transport } from "../agent/transport.ts";
 import type { IndexingSink } from "../agent/indexing.ts";
 import { DirectFallbackChosen, isDaemonUnreachable, notRunningMessage, type PaseoCardAsk } from "../agent/paseo-daemon.ts";
 import { shortenHome } from "../layout/segments.ts";
@@ -101,12 +101,15 @@ export class SessionOpenFailure extends Error {
   }
 }
 
+/** A notice's colour: the warning colour, or `muted` for an outcome that only informs. */
+export type NoticeToken = "muted" | "warning";
+
 export interface StartLaunchOptions {
   readonly launch: LaunchDescription;
   readonly logger?: DebugLogger;
   readonly index: SessionIndex;
-  /** Shows a notice (the prompt box's top border in the app). */
-  notify?(text: string): void;
+  /** Shows a notice (the prompt box's top border in the app), in `token` (default the warning colour). */
+  notify?(text: string, token?: NoticeToken): void;
   /** Called as soon as the agent is initialised, before any session request, so the caller can
    *  detach it on exit; `recorder` records the session in the index. */
   onConnected?(controller: ConnectedController, recorder: SessionRecorder): void;
@@ -568,7 +571,7 @@ export function ignoresDirectoriesNotice(launch: Pick<LaunchDescription, "agentN
 export async function startOn(controller: ConnectedController, options: StartLaunchOptions): Promise<StartedSession | null> {
   const { launch, index } = options;
   const cancelled = (): boolean => options.cancelled?.() ?? false;
-  const notify = (text: string): void => options.notify?.(sanitise(text, "approval"));
+  const notify = (text: string, token?: NoticeToken): void => options.notify?.(sanitise(text, "approval"), token);
   const command = launchArgv(launch);
   const recorded = recordedHarness(controller.agentInfo);
   const recorder = createSessionRecorder(
@@ -603,7 +606,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
     notify(ignoresDirectoriesNotice(launch));
   }
   for (const text of launch.directoryNotices ?? []) notify(text);
-  for (const text of launch.transportNotices ?? []) notify(text);
+  for (const text of launch.transportNotices ?? []) notify(text, transportNoticeToken(text));
   const directories = { additionalDirectories: byArguments || byAcp ? wanted : [], send: byAcp };
 
   const target: SessionTarget | null = options.target ?? null;

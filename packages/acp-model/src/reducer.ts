@@ -982,6 +982,7 @@ export function reduce(
         kind: "marker",
         markerKind: "notice",
         text: sanitise(event.text),
+        ...(event.muted === true ? { muted: true } : {}),
       };
       return { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
     }

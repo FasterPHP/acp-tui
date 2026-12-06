@@ -37,3 +37,18 @@ Checked with Antigravity CLI 1.5, on a free personal Google account (its weekly 
 ## Cursor CLI
 
 Checked with Cursor CLI 2026.12.02, on the free Hobby plan. The `cursor` entry runs `cursor-agent acp`. Install Cursor's CLI as its documentation says and log in once with `cursor-agent login`; acp-tui names that command when Cursor needs you to log in. Cursor keeps its login in the system keyring, so run acp-tui where that keyring is reachable (a container or a sandbox that cannot reach it makes Cursor report that you are not logged in).
+
+## Paseo providers
+
+A harness can run through [Paseo](configuration.md#paseo) when Paseo has a provider for it. `acp-tui setup paseo` offers these harnesses, with Paseo's own provider names:
+
+| Harness | Paseo provider |
+| --- | --- |
+| `claude` | `claude` |
+| `codex` | `codex` |
+| `opencode` | `opencode` |
+| `copilot` | `copilot` |
+| `pi` | `pi` |
+| `agy` | `antigravity` |
+
+Auggie, Cursor CLI, Goose and Qwen Code have no built-in Paseo provider. When Paseo's daemon answers, its own list of providers wins: an entry is offered the first of these that the daemon lists as available, a commented-out `// "paseo_provider": "<id>"` line in the entry, the built-in provider above, a provider with the entry's name, and the one available provider whose ID starts with the entry's name and a hyphen (`auggie-acp` for `auggie`). A provider the daemon lists as unavailable does not stand in the way of a later one that is available (`claude-acp` for `claude` when Paseo's own `claude` is unavailable). Without the daemon's list, the commented line counts, else the built-in provider. An entry's own `paseo_provider` always wins, listed or not, so a provider you configured in Paseo yourself works too.

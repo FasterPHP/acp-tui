@@ -89,13 +89,18 @@ describe("commentedDefault with a harness choice", () => {
     expect(lines.slice(auggie - 20, auggie).join(" ")).toContain(`${EXAMPLE} Auggie, installed with`);
     expect(lines[auggie + 1 + lines.slice(auggie + 1).findIndex((l) => l.startsWith('    // "auggie": {'))]).toContain("/path/to/projects");
     expect(flatOf(text)).toContain("the same with a directory; to use it, remove the // in front of this line rather than the one above.");
-    expect(flatOf(text)).toContain("where the default configuration has none.");
+    expect(flatOf(text)).not.toContain("where the default configuration has none");
+    expect(flatOf(text)).toContain("except agent_servers and default_agent_server. Edit a value");
     expect(text).not.toContain("The default harness, Auggie");
     expect(text).toContain("// The default harness, Claude Code through the claude-agent-acp adapter");
     const flat = lines.map((l) => l.replace(/^\s*\/\/ ?/, "")).join(" ");
-    expect(flat).toContain("install-cli wrote this file with claude and codex in effect under agent_servers and default_agent_server set to claude");
+    expect(flat).toContain("install-cli wrote this file with claude and codex in effect under agent_servers and default_agent_server set to claude.");
     expect(flat).toContain("This file was written with the harnesses you chose in effect, claude and codex;");
     expect(flat).not.toContain("so this file as printed changes nothing");
+    // Its own paragraph, in the first section, before "Making changes".
+    const wrote = text.indexOf("install-cli wrote this file");
+    expect(wrote).toBeGreaterThan(-1);
+    expect(wrote).toBeLessThan(text.indexOf("Making changes"));
   });
 
   test("a second entry in effect starts its comment with a capital and is not called the default", () => {
