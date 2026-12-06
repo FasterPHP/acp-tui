@@ -196,7 +196,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       decided.add(n.id);
       return;
     }
-    if (actions.spillNotice?.(n.text)) decided.add(n.id);
+    if (actions.spillNotice?.(n.text, n.token === "muted")) decided.add(n.id);
   });
   // A click on the `↓ N new` indicator resumes following (it does not move focus).
   const topClick = (event: MouseEvent, column: number) => {

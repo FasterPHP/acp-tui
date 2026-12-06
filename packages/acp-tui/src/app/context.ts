@@ -49,7 +49,7 @@ export interface AppActions {
   /** Adds a notice too long for the prompt box's top border to the conversation whole, as
    *  acp-tui's own notice line (drawn and wrapped like the conversation's text; nothing is sent to
    *  the harness). Only while a session is open and idle; false when nothing was added. */
-  spillNotice?(text: string): boolean;
+  spillNotice?(text: string, muted?: boolean): boolean;
 }
 
 export interface AppContextValue {

@@ -155,6 +155,8 @@ export type MarkerItem =
       readonly kind: "marker";
       readonly markerKind: "error" | "notice";
       readonly text: string;
+      /** An informational notice (a success, not a warning): drawn muted. */
+      readonly muted?: boolean;
     };
 
 export type Item =
@@ -400,7 +402,7 @@ export type ModelEvent =
   /** A notice from the client itself, not the agent (mvp-sessions: the session directory marker,
    *  sent after a load or resume): appended at the end as a final `notice` marker with origin
    *  `replay`, so it never reads as activity from a different client; the state is unchanged. */
-  | { readonly type: "client_notice"; readonly text: string; readonly at: number }
+  | { readonly type: "client_notice"; readonly text: string; readonly at: number; readonly muted?: boolean }
   /** An error from the client itself (a failed `/add-dir`): appended like `client_notice`, as a
    *  final `error` marker with origin `replay`; the state is unchanged. */
   | { readonly type: "client_error"; readonly text: string; readonly at: number }

@@ -445,11 +445,12 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       }
       await switcher.moveToPaseo(paseoCard.confirmMove);
     },
-    spillNotice: (text) => {
+    spillNotice: (text, muted) => {
       const using = controller();
       const session = using?.getSession();
       if (!using || !session?.id || session.opening !== null || session.state !== "idle") return false;
-      using.notice(text);
+      // A notice raised in the muted colour (a success) stays muted in the conversation.
+      using.notice(text, muted === true ? { muted: true } : undefined);
       return true;
     },
   };

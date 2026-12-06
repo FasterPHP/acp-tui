@@ -112,6 +112,16 @@ const LIGHT = { foreground: "#000000", background: "#ffffff" };
 const WARNING_COLOURS = [`${0x2000000}:9`, `${0x2000000}:1`, `${0x2000000}:3`];
 
 /** The foreground of the first cell of `text` on the screen, as `mode:colour`, or null. */
+/** The colour of every row that starts `text` (the border's copy and the conversation's). */
+function noticeColours(s: PtySession, text: string): string[] {
+  const rows = s.screenText();
+  return rows.flatMap((row, y) => {
+    const x = row.indexOf(text);
+    const c = x < 0 ? undefined : s.cell(s.term.buffer.active.baseY + y, x);
+    return c ? [`${c.getFgColorMode()}:${c.getFgColor()}`] : [];
+  });
+}
+
 function noticeColour(s: PtySession, text: string): string | null {
   const rows = s.screenText();
   const y = rows.findIndex((row) => row.includes(text));
@@ -171,7 +181,9 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     const repo = w.dir("repo");
     stubBridge(w);
     directSession(w, repo);
-    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 120, rows: 32, colours: LIGHT }));
+    // Narrow enough that the confirmation does not fit the border and is also added to the
+    // conversation, which must draw it muted too.
+    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 70, rows: 32, colours: LIGHT }));
     await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
     await s.waitFor(READY, 10000);
     s.sendKeys({ text: "/move-to-paseo" }, "Enter");
@@ -182,9 +194,10 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     s.sendKeys("Enter");
     const moved = "moved to Paseo: this session also shows";
     await s.waitFor((p) => screen(p).includes(moved), 20000);
-    const fg = noticeColour(s, moved);
-    expect(fg).not.toBeNull();
-    expect(WARNING_COLOURS).not.toContain(fg!);
+    await s.waitFor((p) => p.screenText().filter((row) => row.includes(moved)).length >= 2, 10000);
+    const colours = noticeColours(s, moved);
+    expect(colours.length).toBeGreaterThanOrEqual(2);
+    for (const fg of colours) expect(WARNING_COLOURS).not.toContain(fg);
     // A refusal stays in the warning colour: the session is in Paseo now, so a second move is refused.
     s.sendKeys({ text: "/move-to-paseo" }, "Enter");
     await s.waitFor((p) => screen(p).includes("this session is already in Paseo"), 10000);

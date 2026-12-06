@@ -101,7 +101,7 @@ export interface SessionController {
   resumeWithDirectories(directories: SessionDirectories): Promise<void>;
   /** Appends acp-tui's own notice to the conversation as a marker item (`client_notice`; the
    *  session directory marker, mvp-sessions task 12.3). Nothing is sent to the agent. */
-  notice(text: string): void;
+  notice(text: string, options?: { readonly muted?: boolean }): void;
   /** Appends acp-tui's own error to the conversation as an error marker (`client_error`; a failed
    *  `/add-dir`), drawn whole and copied like any item. Nothing is sent to the agent. */
   error(text: string): void;
@@ -571,8 +571,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         dispatch({ type: "additional_directories_replaced", additionalDirectories: directories.additionalDirectories ?? [], at: now() });
       },
 
-      notice(text: string): void {
-        dispatch({ type: "client_notice", text, at: now() });
+      notice(text: string, noticeOptions?: { readonly muted?: boolean }): void {
+        dispatch({ type: "client_notice", text, at: now(), ...(noticeOptions?.muted === true ? { muted: true } : {}) });
       },
 
       error(text: string): void {
