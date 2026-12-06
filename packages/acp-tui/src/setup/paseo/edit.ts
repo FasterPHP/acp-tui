@@ -21,8 +21,13 @@
 // (jsonc-parser's `modify` was tried and rejected: it reformats the property before an insertion,
 // `["acp"]` becoming three lines, and moves a removed property's comment onto another line):
 //
-// - A one-line entry stays on one line: a key is inserted as `, "key": value` after the entry's last
-//   property, and a value is replaced in place.
+// - A one-line entry that is alone on its line and holds no comment is rewritten one key per line
+//   (config-file-tidy; this reverses 0.8.0, which kept it on one line): its own keys first, their
+//   text kept and the values setup sets replaced, then the new keys, at the entry's indentation
+//   plus the file's step; a comment after the entry stays after its `},`.
+// - Any other one-line entry (a comment inside it, or something before it on its line) stays on one
+//   line: a key is inserted as `, "key": value` after the entry's last property, and a value is
+//   replaced in place.
 // - A multi-line entry gets each new key on a line of its own after its last property, at that
 //   property's indentation, with the entry's own comma style.
 //
@@ -215,6 +220,7 @@ const OPEN_BRACKET = 3;
 const CLOSE_BRACKET = 4;
 const COMMA = 5;
 const LINE_COMMENT = 12;
+const BLOCK_COMMENT = 13;
 const EOF = 17;
 
 /** Whether a comma follows `offset`, past white space, line breaks and comments. */
@@ -368,6 +374,18 @@ function renameOldFallback(body: string): { readonly body: string; readonly rena
   return { body: applyEdits(body, edits), renamed };
 }
 
+/** Whether a comment lies inside `object`'s text. */
+function hasComment(body: string, object: Node): boolean {
+  const scanner = createScanner(body, false);
+  scanner.setPosition(object.offset);
+  const end = object.offset + object.length;
+  for (;;) {
+    const kind = scanner.scan();
+    if (kind === EOF || scanner.getTokenOffset() >= end) return false;
+    if (kind === LINE_COMMENT || kind === BLOCK_COMMENT) return true;
+  }
+}
+
 /** `edits` applied in order of offset (an insertion before a removal at the same place). */
 function applyEdits(body: string, edits: readonly Edit[]): string {
   const ordered = edits.map((e, i) => ({ e, i })).sort((a, b) => a.e.offset - b.e.offset || a.e.length - b.e.length || a.i - b.i);
@@ -428,6 +446,8 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
   /** Whether only white space precedes `offset` on its line. */
   const startsLine = (offset: number) => body.slice(lineStart(lineOf(offset)), offset).trim() === "";
 
+  const serversProperty = bodyRoot?.type === "object" ? bodyRoot.children?.find((p) => p.children?.[0]?.value === "agent_servers") : undefined;
+  const serversKeyIndent = serversProperty?.children?.[0] !== undefined ? indentAt(lineOf(serversProperty.children[0].offset)) : "";
   const edits: Edit[] = [];
   const refusals: string[] = [];
   for (const row of editRows) {
@@ -442,6 +462,22 @@ export function planPaseoSetup(text: string, choice: { readonly rows: readonly P
     const keyOf = (p: Node) => p.children![0]!.value as string;
     const end = (p: Node) => p.offset + p.length;
     const oneLine = lineOf(object.offset) === lineOf(end(object) - 1);
+
+    // A one-line entry alone on its line, with no comment inside: one key per line.
+    if (oneLine && props.length > 0 && startsLine(property!.offset) && /^\s*,?\s*(\/\/.*|\/\*.*\*\/\s*)?$/.test(body.slice(end(object), lineEnd(lineOf(object.offset)))) && !hasComment(body, object)) {
+      const line = lineOf(property!.offset);
+      const indent = indentAt(line);
+      const step = indent.length > serversKeyIndent.length && indent.startsWith(serversKeyIndent) ? indent.slice(serversKeyIndent.length) : "  ";
+      const eol = body.slice(lineEnd(line), lineAfterBreak(line)) || (body.includes("\r\n") ? "\r\n" : "\n");
+      const own = props.map((p) => {
+        const op = row.ops.find((o) => o.key === keyOf(p));
+        return op === undefined ? body.slice(p.offset, end(p)) : pair(op.key, op.value);
+      });
+      const added = row.ops.filter((o) => !props.some((p) => keyOf(p) === o.key)).map((o) => pair(o.key, o.value));
+      const entries = [...own, ...added];
+      edits.push({ offset: object.offset, length: object.length, text: `{${eol}${entries.map((e) => `${indent}${step}${e}`).join(`,${eol}`)}${eol}${indent}}` });
+      continue;
+    }
 
     // Values replaced in place.
     for (const op of row.ops) {

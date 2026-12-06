@@ -5,16 +5,18 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { AGENT_EXAMPLES, selectableExampleNames } from "../../src/agent/examples.ts";
-import { agentLine } from "../../src/config/default-file.ts";
+import { agentBlock, agentLine, commentedDefault } from "../../src/config/default-file.ts";
 import { harnessChoice, type HarnessChoice } from "../../src/config/harness-choice.ts";
 import { parseConfigText } from "../../src/config/load.ts";
 import { checkSetup, describeChange, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
-const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0"] as const;
+const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0"] as const;
 const fixture = (version: string): string => readFileSync(join(FIXTURES, `print-default-${version}.jsonc`), "utf8");
 
 const line = (name: string): string => agentLine(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry);
+/** The entry as setup writes it, one key per line, at `indent` and a two-space step. */
+const block = (name: string, indent = "    "): string[] => agentBlock(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry, indent, "  ");
 
 function plan(text: string, choice: HarnessChoice): SetupPlan {
   const result = planSetup(text, choice, "linux");
@@ -46,16 +48,23 @@ function lineDiff(a: readonly string[], b: readonly string[]): { removed: string
   return { removed, added };
 }
 
-/** Every line the edit may remove or add (design D5 and D6), for `names` and `defaultName`. */
+/** Every line the edit may remove or add (design D2 to D6), for `names` and `defaultName`: the
+ *  commented example lines and the entries' lines one key per line, the first line of an example's
+ *  comment without `Example, not active: `, blank lines, the commented default and its comment. */
 function allowedChange(text: string, names: readonly string[], defaultName: string): (l: string, side: "removed" | "added") => boolean {
   const entries = names.map(line);
+  const blocks = new Set(names.flatMap((n) => block(n, "").map((l) => l.trim().replace(/,$/, ""))));
   return (l, side) => {
     const t = l.trim();
     if (entries.some((e) => t === e || t === `// ${e}`)) return true;
-    if (side === "removed" ? t.startsWith("// Example, not active: ") : t.startsWith("// Enabled with acp-tui setup: ")) return text.includes(t.replace(/^\/\/ (Example, not active|Enabled with acp-tui setup): /, ""));
+    if (side === "added" && (t === "" || t === "}," || t === "}" || blocks.has(t.replace(/,$/, "")))) return true;
+    if (side === "removed" && t.startsWith("// Example, not active: ")) return true;
+    // The comment's first line without the prefix, its first letter capitalised.
+    if (side === "added" && t.startsWith("// ")) {
+      const rest = t.slice(3);
+      return text.includes(`Example, not active: ${rest}`) || text.includes(`Example, not active: ${rest.charAt(0).toLowerCase()}${rest.slice(1)}`);
+    }
     if (/^(\/\/ )?"default_agent_server": "[^"]*",$/.test(t)) return side === "removed" || t === `"default_agent_server": "${defaultName}",`;
-    if (t === "// Example, not active: claude as the default harness, once its entry above is enabled." && side === "removed") return true;
-    if (t === "// Set with acp-tui setup." && side === "added") return true;
     return false;
   };
 }
@@ -78,36 +87,46 @@ function expectInEffect(text: string, names: readonly string[], defaultName: str
 
 describe("Enabling a harness in an existing file", () => {
   test("Example line uncommented", () => {
-    const before = fixture("0.6.0");
+    const before = commentedDefault("linux");
     const result = plan(before, choose(["codex"]));
-    const a = before.split("\n");
-    const b = result.text.split("\n");
-    expect(b.length).toBe(a.length);
-    const changed = a.flatMap((l, i) => (l === b[i] ? [] : [{ line: i + 1, from: l, to: b[i]! }]));
-    expect(changed.map((c) => c.to.trim())).toEqual([
-      "// Enabled with acp-tui setup: OpenAI Codex through codex-acp, installed with npm install -g",
-      line("codex"),
-      "// Set with acp-tui setup.",
-      '"default_agent_server": "codex",',
+    const { removed, added } = lineDiff(before.split("\n"), result.text.split("\n"));
+    expect(removed.map((l) => l.trim())).toEqual([
+      "// Example, not active: OpenAI Codex through codex-acp, installed with npm install -g",
+      `// ${line("codex")}`,
+      "// Example, not active: claude as the default harness, once its entry above is enabled.",
+      '// "default_agent_server": "claude",',
     ]);
-    expect(changed[1]!.from).toBe(`    // ${line("codex")}`);
-    expect(changed[1]!.to).toBe(`    ${line("codex")}`);
+    expect(added.map((l) => l.trim())).toEqual(["// OpenAI Codex through codex-acp, installed with npm install -g", ...block("codex", "").map((l) => l.trim()), '"default_agent_server": "codex",']);
+    const lines = result.text.split("\n");
+    expect(lines.map((l) => l.trim())).not.toContain("// Set with acp-tui setup.");
     expect(result.changes).toEqual([
-      { kind: "enabled", name: "codex", how: "uncommented", line: changed[1]!.line },
-      { kind: "default", key: "default_agent_server", name: "codex", how: "uncommented", line: changed[3]!.line },
+      { kind: "enabled", name: "codex", how: "uncommented", line: lines.indexOf('    "codex": {') + 1 },
+      { kind: "default", key: "default_agent_server", name: "codex", how: "uncommented", line: lines.indexOf('  "default_agent_server": "codex",') + 1 },
     ]);
     expect(result.changes.map(describeChange)).toEqual(["enabled codex: uncommented its example", "default_agent_server set to codex"]);
+  });
+
+  test("Example from 0.8.0 directly above the next comment: one key per line, then a blank line", () => {
+    const before = fixture("0.8.0");
+    const result = plan(before, choose(["auggie"]));
+    const lines = result.text.split("\n");
+    const at = lines.indexOf('    "auggie": {');
+    expect(lines.slice(at, at + 6)).toEqual(['    "auggie": {', '      "command": "auggie",', '      "args": ["--acp"],', '      "additional_directory_args": ["--add-workspace", "{dir}"]', "    },", ""]);
+    expect(lines[at + 6]).toStartWith("    // Example, not active: the same with a directory");
+    // The comment of the example reads as the file written fresh.
+    expect(result.text).toContain("    // Auggie, installed with npm install -g");
+    expect(result.text).not.toContain("Example, not active: Auggie, installed with");
   });
 
   test("Entry inserted", () => {
     const before = '{\n  // Mouse off in this terminal.\n  "mouse": "off"\n}\n';
     const result = plan(before, choose(["opencode"]));
     expect(result.text).toBe(
-      ['{', '  "agent_servers": {', '    "opencode": { "command": "opencode", "args": ["acp"] },', "  },", '  "default_agent_server": "opencode",', "  // Mouse off in this terminal.", '  "mouse": "off"', "}", ""].join("\n"),
+      ['{', '  "agent_servers": {', ...block("opencode"), "  },", '  "default_agent_server": "opencode",', "  // Mouse off in this terminal.", '  "mouse": "off"', "}", ""].join("\n"),
     );
     expect(result.changes).toEqual([
       { kind: "enabled", name: "opencode", how: "added", line: 3 },
-      { kind: "default", key: "default_agent_server", name: "opencode", how: "added", line: 5 },
+      { kind: "default", key: "default_agent_server", name: "opencode", how: "added", line: 8 },
     ]);
     expectInEffect(result.text, ["opencode"], "opencode");
     const parsed = parseConfigText(result.text, "config.jsonc", { platform: "linux" });
@@ -123,33 +142,54 @@ describe("Enabling a harness in an existing file", () => {
     const emptyServers = plan('{\n  "agent_servers": {},\n  "mouse": "off"\n}\n', choose(["claude"]));
     expectInEffect(emptyServers.text, ["claude"], "claude");
     // The default goes first in the file's object, since it has no default line (design D6).
-    expect(emptyServers.text).toBe(`{\n  "default_agent_server": "claude",\n  "agent_servers": {\n    ${line("claude")}\n  },\n  "mouse": "off"\n}\n`);
+    expect(emptyServers.text).toBe(`{\n  "default_agent_server": "claude",\n  "agent_servers": {\n${block("claude").join("\n")}\n  },\n  "mouse": "off"\n}\n`);
   });
 
-  test("Entry inserted at the start of agent_servers in the file's indentation", () => {
+  test("Entry inserted after the last entry in the file's indentation, with a comma added", () => {
     const before = '{\n\t"agent_servers": {\n\t\t"fake": { "command": "fake", "args": [] }\n\t},\n\t"default_agent_server": "fake"\n}\n';
     const result = plan(before, { enabled: ["goose"], defaultName: "fake" });
-    expect(result.text.split("\n").slice(0, 4)).toEqual(["{", '\t"agent_servers": {', `\t\t${line("goose")}`, '\t\t"fake": { "command": "fake", "args": [] }']);
+    expect(result.text).toBe('{\n\t"agent_servers": {\n\t\t"fake": { "command": "fake", "args": [] },\n\n\t\t"goose": {\n\t\t\t"command": "goose",\n\t\t\t"args": ["acp"]\n\t\t},\n\t},\n\t"default_agent_server": "fake"\n}\n');
+    expect(result.changes).toEqual([{ kind: "enabled", name: "goose", how: "added", line: 5 }]);
+  });
+
+  test("Entry inserted at the start of agent_servers when no entry is in effect, and in alphabetical place otherwise", () => {
+    const none = plan('{\n  "agent_servers": {\n    // "claude": {},\n  }\n}\n', { enabled: ["opencode"], defaultName: null });
+    expect(none.text.split("\n").slice(0, 3)).toEqual(["{", '  "agent_servers": {', '    "opencode": {']);
+    const before = ['{', '  "agent_servers": {', '    "auggie": { "command": "auggie", "args": ["--acp"] },', "", "    // Mine.", '    "codex": { "command": "mine", "args": [] },', "", '    "zed": { "command": "zed", "args": [] },', "  },", "}", ""].join("\n");
+    const result = plan(before, { enabled: ["agy", "claude", "pi"], defaultName: null });
+    const names = (text: string) => text.split("\n").flatMap((l) => (/^ {4}"[a-z]+": \{/.test(l) ? [/"([a-z]+)"/.exec(l)![1]!] : []));
+    // agy before auggie; claude before codex's comment; pi before zed.
+    expect(names(result.text)).toEqual(["agy", "auggie", "claude", "codex", "pi", "zed"]);
+    const lines = result.text.split("\n");
+    expect(lines.indexOf('    "claude": {')).toBeLessThan(lines.indexOf("    // Mine."));
+    expect(lines[lines.indexOf("    // Mine.") - 1]).toBe("");
+    const parsed = parseConfigText(result.text, "config.jsonc", { platform: "linux", knownAgents: [] });
+    expect(Object.keys(parsed.sections.agent_servers as object)).toEqual(["agy", "auggie", "claude", "codex", "pi", "zed"]);
   });
 
   test("Edited example not matched", () => {
-    const before = fixture("0.6.0").replace("claude-agent-acp@0.94.0\"], \"startup", "claude-agent-acp@0.90.0\"], \"startup");
-    expect(before).toContain('// "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.90.0"]');
+    const edited = fixture("0.8.0").replace("claude-agent-acp@0.94.0\"], \"startup", "claude-agent-acp@0.90.0\"], \"startup");
+    expect(edited).toContain('// "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.90.0"]');
+    const before = plan(edited, { enabled: ["auggie", "codex"], defaultName: null }).text;
     const result = plan(before, choose(["claude"]));
     expect(result.text).toContain('    // "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.90.0"]');
     const lines = result.text.split("\n");
-    const at = lines.indexOf('  "agent_servers": {');
-    expect(lines[at + 1]).toBe(`    ${line("claude")}`);
-    expect(result.changes[0]).toEqual({ kind: "enabled", name: "claude", how: "added", line: at + 2 });
-    expectInEffect(result.text, ["claude"], "claude");
-    // The comment of the edited line stays "Example, not active".
-    expect(result.text).not.toContain("Enabled with acp-tui setup");
+    const at = lines.indexOf('    "claude": {');
+    expect(lines.slice(at, at + block("claude").length)).toEqual(block("claude"));
+    // Above the codex entry's comment, with a blank line either side.
+    expect(lines[at - 1]).toBe("");
+    expect(lines[at + block("claude").length]).toBe("");
+    expect(lines[at + block("claude").length + 1]).toStartWith("    // OpenAI Codex");
+    expect(result.changes[0]).toEqual({ kind: "enabled", name: "claude", how: "added", line: at + 1 });
+    expectInEffect(result.text, ["auggie", "claude", "codex"], "claude");
+    // The edited line's own comment is untouched.
+    expect(result.text).toContain("Example, not active: Claude Code through the claude-agent-acp adapter");
   });
 
   test("Missing comma", () => {
     const before = ['{', '  "agent_servers": {', '    "fake": { "command": "fake", "args": [] }', "", "    // Example, not active: OpenCode, with a comma, here.", `    // ${line("opencode")}`, "  },", '  "default_agent_server": "fake"', "}", ""].join("\n");
     const result = plan(before, { enabled: ["opencode"], defaultName: "fake" });
-    expect(result.text).toBe(['{', '  "agent_servers": {', '    "fake": { "command": "fake", "args": [] },', "", "    // Enabled with acp-tui setup: OpenCode, with a comma, here.", `    ${line("opencode")}`, "  },", '  "default_agent_server": "fake"', "}", ""].join("\n"));
+    expect(result.text).toBe(['{', '  "agent_servers": {', '    "fake": { "command": "fake", "args": [] },', "", "    // OpenCode, with a comma, here.", ...block("opencode"), "  },", '  "default_agent_server": "fake"', "}", ""].join("\n"));
     expectInEffect(result.text, ["fake", "opencode"], "fake");
   });
 
@@ -214,8 +254,7 @@ describe("Setup changes only what it must", () => {
     const result = plan(before, choose(["claude"]));
     expect(result.text.startsWith("﻿{") || result.text.startsWith("﻿//")).toBe(true);
     expect(result.text.replace(/\r\n/g, "")).not.toContain("\n");
-    expect(result.text.split("\r\n").length).toBe(before.split("\r\n").length);
-    expect(result.text).toContain(`    ${line("claude")}\r\n`);
+    expect(result.text).toContain(`${block("claude").join("\r\n")}\r\n`);
     // The same edit as the LF file, line for line.
     const lf = plan(fixture("0.6.0"), choose(["claude"]));
     expect(result.text.slice(1).replace(/\r\n/g, "\n")).toBe(lf.text);
@@ -282,7 +321,8 @@ describe("Setup changes only what it must", () => {
       const how = (version: string, name: string) => plan(fixture(version), choose([name])).changes.find((c) => c.kind === "enabled")?.how ?? "already";
       // Cursor's example ran `agent` up to 0.6.0 and runs `cursor-agent` now, so its old commented
       // line is no longer the example: setup leaves it as it is and adds the entry.
-      for (const version of VERSIONS) expect(how(version, "cursor")).toBe("added");
+      for (const version of VERSIONS.slice(0, 5)) expect(how(version, "cursor")).toBe("added");
+      for (const version of ["0.7.0", "0.8.0"]) for (const name of names) expect(how(version, name)).toBe("uncommented");
       for (const name of names.filter((n) => n !== "cursor")) expect(how("0.6.0", name)).toBe("uncommented");
       for (const name of names.filter((n) => n !== "cursor")) expect(how("0.5.0", name)).toBe("uncommented");
       for (const version of ["0.2.0", "0.3.0", "0.4.0"]) {
@@ -294,11 +334,58 @@ describe("Setup changes only what it must", () => {
   });
 });
 
+describe("Setup leaves no stale comment", () => {
+  /** Comment lines joined and unwrapped, so only their words are compared. */
+  const words = (text: string): string[] =>
+    text
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => l !== "" && !l.startsWith("//"))
+      .concat(
+        text
+          .split("\n")
+          .filter((l) => l.trim().startsWith("//") && !/^\s*\/\/ "/.test(l))
+          .join(" ")
+          .replace(/\/\/ ?/g, "")
+          .split(/\s+/)
+          .filter((w) => w !== "")
+          .map((w) => `#${w}`),
+      );
+
+  test("Edited like written: enabling claude and making it the default reads as the file written fresh", () => {
+    const edited = plan(commentedDefault("linux"), choose(["claude"])).text;
+    const fresh = commentedDefault("linux", choose(["claude"]));
+    expect(words(edited)).toEqual(words(fresh));
+    // Exactly the lines of the fresh file but for the wrapping of the one comment.
+    expect(lineDiff(edited.split("\n"), fresh.split("\n")).removed.every((l) => l.trim().startsWith("//"))).toBe(true);
+  });
+
+  test("Default changed later: setup writes no marker and the file names no chosen or default harness in a comment", () => {
+    const first = plan(commentedDefault("linux"), choose(["auggie"])).text;
+    const second = plan(first, choose(["claude"], "claude")).text;
+    for (const text of [first, second]) {
+      expect(text).not.toContain("Enabled with acp-tui setup");
+      expect(text).not.toContain("Set with acp-tui setup");
+      expect(text).not.toContain("The default harness,");
+      expect(text).not.toContain("wrote this file");
+    }
+    expect(second).toContain('"default_agent_server": "claude",');
+  });
+
+  test("Old comment kept: a 0.8.0 file's own comments stay as they are", () => {
+    const before = plan(fixture("0.8.0"), choose(["auggie"])).text;
+    const withOld = before.replace("    // Auggie, installed with", "    // The default harness, Auggie, installed with");
+    const result = plan(withOld, choose(["claude", "auggie"], "claude"));
+    expect(result.text).toContain("// The default harness, Auggie, installed with");
+    expect(lineDiff(withOld.split("\n"), result.text.split("\n")).removed.filter((l) => !l.includes("claude") && !l.includes("default"))).toEqual([]);
+  });
+});
+
 describe("Setup checks its result", () => {
   test("Check fails", () => {
     const before = fixture("0.6.0");
     // The test hook breaks the edit: the uncommented line is put back in its comment.
-    const fault = (text: string) => text.replace(`    ${line("claude")}`, `    // ${line("claude")}`);
+    const fault = (text: string) => text.replace('    "claude": {', '    "claudx": {');
     const result = planSetup(before, choose(["claude"]), "linux", { fault }) as SetupRefusal;
     expect(result.ok).toBe(false);
     if (result.ok || result.reason !== "check") throw new Error("expected a failed check");

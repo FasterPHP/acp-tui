@@ -18,9 +18,8 @@
 // Nothing here loads OpenTUI or Solid (test/setup/import-graph.test.ts).
 import { lstatSync, readFileSync } from "node:fs";
 import { buildAgentCatalogue, defaultAgentName, type AgentCatalogue } from "../agent/catalogue.ts";
-import { AGENT_EXAMPLES, withTilde } from "../agent/examples.ts";
+import { withTilde } from "../agent/examples.ts";
 import { harnessStateProblems } from "../config-command.ts";
-import { agentLine } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
 import { formatProblemWithSeverity } from "../config/problems.ts";
 import { readConfiguration } from "../config/read.ts";
@@ -46,8 +45,6 @@ export interface ApplyOptions {
   readonly writers?: Omit<WriterCheckOptions, "platform" | "env">;
   /** The rename's seams (`renameOver`'s retries on Windows). */
   readonly rename?: Pick<WriteOptions, "rename" | "sleep">;
-  /** What a new file's header says wrote it: `acp-tui setup` by default. */
-  readonly creator?: "setup" | "first-launch";
 }
 
 /** The user's file as setup found it. */
@@ -186,12 +183,11 @@ export function defaultNotInstalledLine(name: string | null, detections: readonl
 /** The changes a new file holds, found in its text: each enabled entry's line and the default's. */
 function createdChanges(text: string, choice: HarnessChoice): SetupChange[] {
   const lines = text.split(/\r?\n/);
-  const lineOf = (wanted: string): number => lines.findIndex((l) => l.trim() === wanted) + 1;
+  const lineOf = (wanted: string): number => lines.findIndex((l) => l.trim().startsWith(wanted)) + 1;
   const changes: SetupChange[] = [];
   for (const name of choice.enabled) {
-    const example = AGENT_EXAMPLES.find((e) => e.name === name);
-    if (example === undefined) continue;
-    changes.push({ kind: "enabled", name, how: "added", line: lineOf(agentLine(name, example.entry)) });
+    // The first line of the entry, `"name": {`.
+    changes.push({ kind: "enabled", name, how: "added", line: lineOf(`${JSON.stringify(name)}: {`) });
   }
   if (choice.defaultName !== null) {
     const line = lines.findIndex((l) => l.trim().startsWith('"default_agent_server":')) + 1;
@@ -245,7 +241,7 @@ export function commitChoice(
   let changes: readonly SetupChange[];
   const where: [string, string[]][] = [];
   if (planned.kind === "create") {
-    const outcome = createConfiguration(env, planned.choice, platform, options.creator ?? "setup");
+    const outcome = createConfiguration(env, planned.choice, platform);
     if (!outcome.created) return { ok: false, lines: [`${shortPath(outcome.file, options)} appeared while setup was running; run setup again`] };
     changes = createdChanges(readFileSync(outcome.file, "utf8"), planned.choice);
     where.push([REPORT_HEADINGS.created, [shortPath(outcome.file, options)]]);

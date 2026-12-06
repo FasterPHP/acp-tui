@@ -51,8 +51,12 @@ function expectWritten(w: ReturnType<typeof world>) {
   if (!expected.ok) throw new Error(expected.message);
   const text = readFileSync(w.file, "utf8");
   expect(text).toBe(expected.text);
-  const changed = TWO.split("\n").flatMap((line, i) => (line !== text.split("\n")[i] ? [i + 1] : []));
-  expect(changed).toEqual([3]);
+  // Only claude's entry, line 3, changed: it was one line and is now one key per line.
+  const before = TWO.split("\n");
+  const after = text.split("\n");
+  expect(after.slice(0, 2)).toEqual(before.slice(0, 2));
+  expect(after.slice(after.length - (before.length - 3))).toEqual(before.slice(3));
+  expect(after[2]).toBe('    "claude": {');
   expect(readdirSync(w.dir).filter((f) => f.endsWith(".bak")).map((f) => readFileSync(`${w.dir}/${f}`, "utf8"))).toEqual([TWO]);
   expect(w.ran()).toBe(false);
   expect(w.bridgeAlive()).toBe(false);

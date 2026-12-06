@@ -26,7 +26,7 @@ describe("harnessChoice", () => {
   });
 
   test("an unknown name is refused, listing the names it takes", () => {
-    expect(() => harnessChoice(["claude", "nope"])).toThrow("unknown harness 'nope'; --harness takes auggie, claude, opencode, codex, pi, agy");
+    expect(() => harnessChoice(["claude", "nope"])).toThrow("unknown harness 'nope'; --harness takes agy, auggie, claude, codex, copilot, cursor, goose, opencode, pi, qwen");
     expect(() => harnessChoice(["x", "y"])).toThrow("unknown harnesses 'x', 'y'");
   });
 
@@ -74,7 +74,7 @@ describe("commentedDefault with a harness choice", () => {
     }
   });
 
-  test("claude and codex with claude the default: both in effect, auggie an example, the header and agent_servers say so", () => {
+  test("claude and codex with claude the default: both in effect one key per line, auggie an example, and no comment records the choice", () => {
     const text = commentedDefault("linux", harnessChoice(["claude", "codex"], "claude"));
     const parsed = parseConfigText(text, "/x/config.jsonc", { knownAgents: [] });
     expect(parsed.problems).toEqual([]);
@@ -82,40 +82,67 @@ describe("commentedDefault with a harness choice", () => {
     expect(parsed.sections.default_agent_server).toBe("claude");
     const lines = text.split("\n");
     expect(lines).toContain('  "default_agent_server": "claude",');
-    expect(lines).toContain('    "codex": { "command": "codex-acp", "args": [] },');
+    expect(lines).toContain('    "codex": {');
+    expect(lines).toContain('      "command": "codex-acp",');
+    expect(lines).toContain('      "args": []');
     // auggie is commented out and introduced as an example, and so is its workspace alternative.
     const auggie = lines.findIndex((l) => l.startsWith('    // "auggie": {'));
     expect(auggie).toBeGreaterThan(-1);
     expect(lines.slice(auggie - 20, auggie).join(" ")).toContain(`${EXAMPLE} Auggie, installed with`);
     expect(lines[auggie + 1 + lines.slice(auggie + 1).findIndex((l) => l.startsWith('    // "auggie": {'))]).toContain("/path/to/projects");
-    expect(flatOf(text)).toContain("the same with a directory; to use it, remove the // in front of this line rather than the one above.");
-    expect(flatOf(text)).not.toContain("where the default configuration has none");
-    expect(flatOf(text)).toContain("except agent_servers and default_agent_server. Edit a value");
-    expect(text).not.toContain("The default harness, Auggie");
-    expect(text).toContain("// The default harness, Claude Code through the claude-agent-acp adapter");
-    const flat = lines.map((l) => l.replace(/^\s*\/\/ ?/, "")).join(" ");
-    expect(flat).toContain("install-cli wrote this file with claude and codex in effect under agent_servers and default_agent_server set to claude.");
-    expect(flat).toContain("This file was written with the harnesses you chose in effect, claude and codex;");
-    expect(flat).not.toContain("so this file as printed changes nothing");
-    // Its own paragraph, in the first section, before "Making changes".
-    const wrote = text.indexOf("install-cli wrote this file");
-    expect(wrote).toBeGreaterThan(-1);
-    expect(wrote).toBeLessThan(text.indexOf("Making changes"));
+    const flat = flatOf(text);
+    expect(flat).toContain("the same with a directory; to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line.");
+    for (const stale of ["The default harness", "wrote this file", "was written with", "where the default configuration has none", "so this file as printed changes nothing"]) expect(flat).not.toContain(stale);
+    expect(flat).toContain("apart from any harness entries under agent_servers and default_agent_server. Edit a value");
+    expect(text).toContain("// Claude Code through the claude-agent-acp adapter");
+  });
+
+  test("Same comments for any choice: the files for auggie and for claude,codex with default codex differ only in entries, examples and the default line", () => {
+    const a = commentedDefault("linux", harnessChoice(["auggie"]));
+    const b = commentedDefault("linux", harnessChoice(["claude", "codex"], "codex"));
+    const strip = (text: string): string => {
+      // The entries (in effect or commented) and the default line go; what is left is the comments.
+      const out: string[] = [];
+      let inEntry = false;
+      for (const l of text.split("\n")) {
+        if (/^ {4}"[a-z]+": \{$/.test(l)) inEntry = true;
+        if (!inEntry && !/^ {4}\/\/ "[a-z-]+": \{.*\},$/.test(l) && !/^\s*"default_agent_server"/.test(l)) out.push(l);
+        if (inEntry && /^ {4}\},$/.test(l)) inEntry = false;
+      }
+      return out.join("\n").replace(/ {4}\/\/ (Example, not active: )?(Auggie|Claude Code|OpenAI Codex)[^\n]*\n(?: {4}\/\/ [^\n]*\n)*/g, "");
+    };
+    expect(strip(a)).toBe(strip(b));
+  });
+
+  test("Alternative wording: the commented auggie alternative reads the same with auggie in effect and without", () => {
+    const sentence = (text: string): string => /the same with a directory; to use it in place of the auggie entry above[^.]*\./.exec(flatOf(text))![0];
+    expect(sentence(commentedDefault("linux", harnessChoice(["auggie"])))).toBe(sentence(commentedDefault("linux")));
   });
 
   test("a second entry in effect starts its comment with a capital and is not called the default", () => {
     const text = commentedDefault("linux", harnessChoice(["claude", "pi"]));
     expect(text).toContain("    // The pi coding agent through pi-acp");
-    expect(text).toContain('    "pi": { "command": "pi-acp", "args": [] },');
+    expect(text).toContain('    "pi": {\n      "command": "pi-acp",\n      "args": []\n    },');
   });
 
-  test("auggie beside another harness keeps its workspace alternative, commented out", () => {
+  test("auggie beside another harness keeps its workspace alternative, commented out, after a blank line", () => {
     const text = commentedDefault("linux", harnessChoice(["claude", "auggie"]));
-    expect(text).toContain('    "auggie": { "command": "auggie", "args": ["--acp"], "additional_directory_args": ["--add-workspace", "{dir}"] },');
+    expect(text).toContain('    "auggie": {\n      "command": "auggie",\n      "args": ["--acp"],\n      "additional_directory_args": ["--add-workspace", "{dir}"]\n    },\n\n    // Example, not active: the same with a directory');
     expect(text).toContain('"additional_directories": ["/path/to/projects"]');
     const parsed = parseConfigText(text, "/x/config.jsonc", { knownAgents: [] });
     expect(parsed.problems).toEqual([]);
     expect(parsed.sections.default_agent_server).toBe("claude");
+  });
+
+  test("an entry with env keeps it inline, and every commented example stays one line", () => {
+    const text = commentedDefault("linux");
+    const lines = text.split("\n");
+    for (const example of AGENT_EXAMPLES) expect(lines.some((l) => l.startsWith(`    // "${example.name}": {`) && l.endsWith("},"))).toBe(true);
+    const start = lines.findIndex((l) => l === '  "agent_servers": {');
+    const names = lines.slice(start, lines.indexOf("  },", start)).flatMap((l) => /^ {4}\/\/ "([a-z-]+)": \{/.exec(l)?.[1] ?? []);
+    expect(names).toEqual(["agy", "auggie", "auggie", "claude", "codex", "copilot", "cursor", "deepseek", "goose", "opencode", "pi", "qwen", "claude-paseo"]);
+    // One blank line between every pair of items.
+    expect(lines.slice(start, lines.indexOf("  },", start)).join("\n")).not.toMatch(/\},\n    \/\/ /);
   });
 
   test("the Windows header still names %APPDATA% with a choice", () => {

@@ -120,7 +120,7 @@ describe.skipIf(WINDOWS)("Setup subcommand under a PTY", () => {
 
     const setup = start([BUN, CLI, "setup", "--harness", "codex", "--yes"], w.home, w.env);
     expect(await setup.wait(15000)).toBe(0);
-    expect(readFileSync(w.file, "utf8")).toContain('"codex": { "command": "codex-acp", "args": [] },');
+    expect(readFileSync(w.file, "utf8")).toContain('"codex": {\n      "command": "codex-acp",\n      "args": []\n    },');
 
     // The positive anchor: the running acp-tui's reload of agent_servers.
     await app.waitFor(() => events().some((e) => e.event === "config_reload" && (e.changed ?? []).includes("agent_servers")), 10000);

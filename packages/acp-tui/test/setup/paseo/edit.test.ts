@@ -1,8 +1,8 @@
 // The entry edits of `acp-tui setup paseo` (setup-paseo-and-npm, tasks 6.1 and 6.2; spec
 // tui-paseo-setup "Choice per harness", "Entries changed by the Paseo setup", "Paseo setup checks,
 // backs up and reports" and "No separate Paseo entries from setup"). Fixtures: the files acp-tui
-// 0.5.0, 0.6.0 and 0.7.0 wrote with entries enabled (install-cli in all three, `acp-tui setup` in
-// 0.7.0; generated from those tags' `commentedDefault` and `planSetup`), plus hand-written entries.
+// 0.5.0, 0.6.0, 0.7.0 and 0.8.0 wrote with entries enabled (install-cli in all, `acp-tui setup` in
+// 0.7.0 and 0.8.0; generated from those tags' `commentedDefault` and `planSetup`), plus hand-written entries.
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -64,19 +64,32 @@ describe("values and keys", () => {
   });
 });
 
+/** The lines of `after` between the first and the last line `before` has in common at its ends: how
+ *  the one-line entry at line `at` of `before` (1-based) was replaced. Every line outside it must be
+ *  as it was. */
+function replaced(before: string, after: string, at: number): { from: string; to: string[] } {
+  const a = before.split("\n");
+  const b = after.split("\n");
+  expect(b.slice(0, at - 1)).toEqual(a.slice(0, at - 1));
+  const tail = a.length - at;
+  expect(b.slice(b.length - tail)).toEqual(a.slice(at));
+  return { from: a[at - 1]!, to: b.slice(at - 1, b.length - tail) };
+}
+
 describe("one-line entries", () => {
-  test("One-line entry to start direct: the line gains paseo_provider and paseo_start, and no other line changed", () => {
+  test("One-line entry to start direct: the entry is rewritten one key per line, its own keys first, and no other line changed", () => {
     const result = ok(plan(ONE_LINE, [{ name: "claude", to: "direct-start", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "on_move" },`);
-    expect(changedLines(ONE_LINE, result.text)).toEqual([3]);
+    expect(replaced(ONE_LINE, result.text, 3)).toEqual({
+      from: `    "claude": { "command": "bunx", "args": ["x"] },`,
+      to: ['    "claude": {', '      "command": "bunx",', '      "args": ["x"],', '      "paseo_provider": "claude",', '      "paseo_start": "on_move"', "    },"],
+    });
     expect(result.changes).toEqual([{ kind: "entry", name: "claude", to: "direct-start", ops: [{ key: "paseo_provider", value: "claude" }, { key: "paseo_start", value: "on_move" }], line: 3 }]);
   });
 
-  test("Setup writes the start value, direct only: the provider and fallback kept, paseo_start never added on the same line; the file parses", () => {
+  test("Setup writes the start value, direct only: the provider and fallback kept, paseo_start never added; the file parses", () => {
     const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct" }`);
     const result = ok(plan(text, [{ name: "claude", to: "direct", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct", "paseo_start": "never" },`);
-    expect(changedLines(text, result.text)).toEqual([3]);
+    expect(replaced(text, result.text, 3).to).toEqual(['    "claude": {', '      "command": "bunx",', '      "args": ["x"],', '      "paseo_provider": "claude",', '      "paseo_fallback": "direct",', '      "paseo_start": "never"', "    },"]);
     expect(servers(result.text).claude).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", paseo_fallback: "direct", paseo_start: "never" });
     expect(checkedProblems(result.text, "linux", ENV)).toEqual(checkedProblems(text, "linux", ENV));
   });
@@ -87,22 +100,55 @@ describe("one-line entries", () => {
     expect(result.changes).toEqual([]);
   });
 
-  test("start direct to start in Paseo: paseo_start replaced in place by always and fallback added on the same line", () => {
+  test("start direct to start in Paseo: paseo_start replaced in its place by always and fallback added after the entry's keys", () => {
     const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_start": "on_move" }`);
     const result = ok(plan(text, [{ name: "claude", to: "paseo", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "always", "paseo_fallback": "direct" },`);
+    expect(replaced(text, result.text, 3).to).toEqual(['    "claude": {', '      "command": "bunx",', '      "args": ["x"],', '      "paseo_provider": "claude",', '      "paseo_start": "always",', '      "paseo_fallback": "direct"', "    },"]);
   });
 
-  test("a value replaced in place: paseo_start always becomes on_move", () => {
+  test("a value replaced in its place: paseo_start always becomes on_move", () => {
     const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude", "paseo_start": "always" }`);
     const result = ok(plan(text, [{ name: "claude", to: "direct-start", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_start": "on_move" },`);
+    expect(replaced(text, result.text, 3).to).toEqual(['    "claude": {', '      "command": "bunx",', '      "args": ["x"],', '      "paseo_provider": "claude",', '      "paseo_start": "on_move"', "    },"]);
   });
 
-  test("a block comment in the entry stays: direct only adds paseo_start never after it", () => {
-    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], /* mine */ "paseo_provider": "claude" }`);
-    const result = ok(plan(text, [{ name: "claude", to: "direct", provider: "claude" }]));
-    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], /* mine */ "paseo_provider": "claude", "paseo_start": "never" },`);
+  test("One-line entry with a comment inside: the entry stays on one line with the keys added after the last", () => {
+    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"] /* pinned */ }`).replace(`"command": "bunx", `, `"command": "bunx", /* mine */ `);
+    const result = ok(plan(text, [{ name: "claude", to: "paseo", provider: "claude" }]));
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", /* mine */ "args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct", "paseo_start": "always" /* pinned */ },`);
+    expect(changedLines(text, result.text)).toEqual([3]);
+    // A comment between the keys that sits after a value, with the keys added after the last one.
+    const blockComment = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], /* mine */ "paseo_provider": "claude" }`);
+    const direct = ok(plan(blockComment, [{ name: "claude", to: "direct", provider: "claude" }]));
+    expect(direct.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], /* mine */ "paseo_provider": "claude", "paseo_start": "never" },`);
+  });
+
+  test("a comment after the entry stays after its closing brace; an entry sharing its line stays on one line", () => {
+    const trailing = ONE_LINE.replace(`"args": ["x"] },`, `"args": ["x"] }, // the one I use`);
+    const result = ok(plan(trailing, [{ name: "claude", to: "paseo", provider: "claude" }]));
+    expect(replaced(trailing, result.text, 3).to.at(-1)).toBe("    }, // the one I use");
+    const shared = `{\n  "agent_servers": { "claude": { "command": "bunx", "args": ["x"] }, "codex": { "command": "c" } }\n}\n`;
+    const same = ok(plan(shared, [{ name: "claude", to: "paseo", provider: "claude" }]));
+    expect(same.text.split("\n")[1]).toBe(`  "agent_servers": { "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct", "paseo_start": "always" }, "codex": { "command": "c" } }`);
+  });
+
+  test("a fill row on a one-line entry is rewritten one key per line too", () => {
+    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "paseo_provider": "claude" }`);
+    const result = ok(plan(text, [{ name: "claude", to: "paseo", provider: "claude", fill: true }]));
+    expect(replaced(text, result.text, 3).to).toEqual(['    "claude": {', '      "command": "bunx",', '      "args": ["x"],', '      "paseo_provider": "claude",', '      "paseo_start": "always"', "    },"]);
+  });
+
+  test("Rename alone: a one-line entry with fallback stays on one line with paseo_fallback in its place", () => {
+    const text = ONE_LINE.replace(`"args": ["x"] }`, `"args": ["x"], "fallback": "direct" }`);
+    const result = ok(plan(text, []));
+    expect(result.text.split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_fallback": "direct" },`);
+    expect(changedLines(text, result.text)).toEqual([3]);
+  });
+
+  test("a tab-indented file keeps its tabs and its step", () => {
+    const text = '{\n\t"agent_servers": {\n\t\t"claude": { "command": "bunx" }\n\t}\n}\n';
+    const result = ok(plan(text, [{ name: "claude", to: "direct-start", provider: "claude" }]));
+    expect(result.text).toBe('{\n\t"agent_servers": {\n\t\t"claude": {\n\t\t\t"command": "bunx",\n\t\t\t"paseo_provider": "claude",\n\t\t\t"paseo_start": "on_move"\n\t\t}\n\t}\n}\n');
   });
 });
 
@@ -155,18 +201,25 @@ describe("multi-line entries", () => {
 });
 
 describe("files written by earlier versions", () => {
-  for (const name of ["install-0.5.0", "install-0.6.0", "install-0.7.0", "setup-0.7.0"]) {
-    test(`${name}: every row changed in turn touches only the entry's line, and so does direct only after it`, () => {
+  for (const name of ["install-0.5.0", "install-0.6.0", "install-0.7.0", "setup-0.7.0", "install-0.8.0", "setup-0.8.0"]) {
+    test(`${name}: every row changed in turn rewrites only the entry, and so does direct only after it`, () => {
       const text = fixture(name);
       const before = servers(text);
       for (const entry of Object.keys(before)) {
         const there = ok(plan(text, [{ name: entry, to: "direct-start", provider: entry }]));
         const line = text.split("\n").findIndex((l) => l.trimStart().startsWith(`"${entry}": {`)) + 1;
-        expect(changedLines(text, there.text)).toEqual([line]);
+        const oneLine = text.split("\n")[line - 1]!.trimEnd().endsWith("},");
+        const wasOne = oneLine && text.split("\n")[line - 1]!.includes('"command"');
+        const swapped = replaced(text, there.text, line);
+        if (wasOne) {
+          expect(swapped.to.length).toBeGreaterThan(3);
+          expect(swapped.to[0]).toBe(`${swapped.from.slice(0, swapped.from.indexOf('"'))}"${entry}": {`);
+        }
         expect(servers(there.text)[entry]).toEqual({ ...before[entry], paseo_provider: entry, paseo_start: "on_move" });
         const back = ok(plan(there.text, [{ name: entry, to: "direct", provider: entry }]));
-        expect(changedLines(text, back.text)).toEqual([line]);
         expect(servers(back.text)[entry]).toEqual({ ...before[entry], paseo_provider: entry, paseo_start: "never" });
+        // Every other entry reads as it did.
+        for (const other of Object.keys(before)) if (other !== entry) expect(servers(back.text)[other]).toEqual(before[other]);
       }
     });
   }
@@ -176,7 +229,8 @@ describe("files written by earlier versions", () => {
     const names = Object.keys(servers(text));
     const result = ok(plan(text, names.map((n) => ({ name: n, to: "paseo" as const, provider: n }))));
     expect(Object.keys(servers(result.text))).toEqual(names);
-    expect(changedLines(text, result.text).length).toBe(names.length);
+    // Each entry on one line became a block of its keys and the new ones.
+    expect(result.text.split("\n").length).toBeGreaterThan(text.split("\n").length);
   });
 
   test("the default as acp-tui setup sets it, beside an entry change", () => {
@@ -184,7 +238,7 @@ describe("files written by earlier versions", () => {
     const result = ok(plan(text, [{ name: "codex", to: "paseo", provider: "codex" }], "codex"));
     expect(result.text).toContain(`  "default_agent_server": "codex",`);
     expect(result.changes.map((c) => c.kind)).toEqual(["entry", "default"]);
-    expect(changedLines(text, result.text).length).toBe(2);
+    expect(result.changes[0]).toMatchObject({ kind: "entry", name: "codex" });
   });
 });
 
@@ -194,7 +248,7 @@ describe("line endings and byte order mark", () => {
     const result = ok(plan(crlf, [{ name: "codex", to: "paseo", provider: "codex" }]));
     expect(result.text.startsWith("﻿")).toBe(true);
     expect(result.text.replaceAll("\r\n", "").includes("\n")).toBe(false);
-    expect(result.text).toContain(`"codex": { "command": "codex-acp", "args": [], "paseo_provider": "codex", "paseo_fallback": "direct", "paseo_start": "always" },\r\n`);
+    expect(result.text).toContain(`    "codex": {\r\n      "command": "codex-acp",\r\n      "args": [],\r\n      "paseo_provider": "codex",\r\n      "paseo_fallback": "direct",\r\n      "paseo_start": "always"\r\n    },\r\n`);
     const multi = `﻿{\r\n  "agent_servers": {\r\n    "o": {\r\n      "command": "o",\r\n    },\r\n  },\r\n}\r\n`;
     const edited = ok(plan(multi, [{ name: "o", to: "paseo", provider: "o" }]));
     expect(edited.text).toBe(`﻿{\r\n  "agent_servers": {\r\n    "o": {\r\n      "command": "o",\r\n      "paseo_provider": "o",\r\n      "paseo_fallback": "direct",\r\n      "paseo_start": "always",\r\n    },\r\n  },\r\n}\r\n`);

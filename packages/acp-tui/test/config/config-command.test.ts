@@ -574,8 +574,11 @@ describe("Harnesses come only from agent_servers (configured-harnesses, tui-conf
     const prose = text.replace(/\n\s*\/\/ /g, " ");
     expect(prose).toContain("additional_directory_args is the template acp-tui");
     expect(prose).toContain("Writing --add-workspace <dir> in args also works, but bypasses acp-tui");
-    expect(prose).toContain("the same with a directory; to use it, remove the // in front of this line rather than the one above.");
-    expect(prose).toContain("The default configuration has none in effect");
+    expect(prose).toContain("the same with a directory; to use it in place of the auggie entry above, comment out or delete that entry and remove the // in front of this line.");
+    expect(prose).toContain("An entry that is not commented out is in effect; every commented one is an example, not active.");
+    // The order of the examples is alphabetical, the Paseo example last, and nothing is in effect.
+    const names = [...text.matchAll(/^ {4}\/\/ "([\w-]+)": \{ "command"/gm)].map((m) => m[1]);
+    expect(names).toEqual(["agy", "auggie", "auggie", "claude", "codex", "copilot", "cursor", "deepseek", "goose", "opencode", "pi", "qwen", "claude-paseo"]);
     expect(text).toMatch(/^ {4}\/\/ "claude": \{ "command": "bunx", .*"startup_timeout_seconds": 120 \},$/m);
     expect(text).toMatch(/^ {2}\/\/ "default_agent_server": "claude",$/m);
     expect(text).not.toMatch(/^ {2}"default_agent_server"/m);

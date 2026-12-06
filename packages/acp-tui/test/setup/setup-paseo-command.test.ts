@@ -202,7 +202,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(true, ["1p", "", "2", "y"]);
     expect(await runSetupCommand(["paseo", "--plain"], io, context(w))).toBe(0);
     const out = io.out();
-    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 6)\n`);
+    expect(out).toContain(`Setup will change ~/config/acp-tui/config.jsonc:\n  claude: Paseo: start in Paseo (set "paseo_provider": "claude", "paseo_fallback": "direct" and "paseo_start": "always"; line 3)\n  default_agent_server set to codex (line 12)\n`);
     // The preview listed the changes; the report says only what it did not.
     expect(out).toContain("Write these changes to ~/config/acp-tui/config.jsonc? [Y/n] \nwrote your configuration\n");
     expect(backups(w)).toEqual(["config.jsonc.20261203-153012.bak"]);
@@ -211,7 +211,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
       `[Y/n] \nwrote your configuration\n  ~/config/acp-tui/config.jsonc\n\nkept a backup of the previous file\n  ~/config/acp-tui/config.jsonc.20261203-153012.bak\n    to undo: mv `,
     );
     expect(entry(readFileSync(w.file, "utf8"), "claude")).toEqual({ command: "bunx", args: ["x"], paseo_provider: "claude", paseo_fallback: "direct", paseo_start: "always" });
-    expect(readFileSync(w.file, "utf8").split("\n")[2]).toBe(`    "claude": { "command": "bunx", "args": ["x"], "paseo_provider": "claude", "paseo_fallback": "direct", "paseo_start": "always" },`);
+    expect(readFileSync(w.file, "utf8").split("\n").slice(2, 9)).toEqual(['    "claude": {', '      "command": "bunx",', '      "args": ["x"],', '      "paseo_provider": "claude",', '      "paseo_fallback": "direct",', '      "paseo_start": "always"', "    },"]);
   });
 
   test("Setup adds paseo_start to hand-written entries: codex with paseo_provider and no paseo_start, its row left as it was, gains only \"paseo_start\": \"always\" (no fallback); --check lists it and writes nothing", async () => {
@@ -265,7 +265,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     const io = streams(false);
     expect(await runSetupCommand(["paseo", "--harness", "claude=on_move", "--yes"], io, context(w))).toBe(0);
     expect(entry(readFileSync(w.file, "utf8"), "codex")).toEqual({ command: "codex-acp", args: [], paseo_provider: "codex", paseo_start: "always" });
-    expect(io.out()).toContain(`  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 4)\n`);
+    expect(io.out()).toContain(`  codex: Paseo: start in Paseo (set "paseo_start": "always"; line 9)\n`);
   });
 
   test("Report does not repeat the preview: after the confirmation the change is listed once, in the preview; with --yes (no preview) the report lists it", async () => {

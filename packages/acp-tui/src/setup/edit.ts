@@ -5,14 +5,21 @@
 // edit is made on the text, guarded by the parse tree:
 //
 // - A chosen harness without an entry: the line of `agent_servers` that is exactly its commented
-//   example, as `acp-tui config --print-default` writes it (`agentLine`), is uncommented; the first
-//   line of its comment, `Example, not active:`, becomes `Enabled with acp-tui setup:`; a comma is
-//   added after the entry before it when that has none. Without such a line (the user changed it,
-//   or the file predates the example), the example is inserted as one line at the start of
-//   `agent_servers`, which is created at the start of the file when there is none.
+//   example, as `acp-tui config --print-default` writes it (`agentLine`), is replaced by the entry
+//   with one key per line (`agentBlock`); `Example, not active: ` is removed from the first line of
+//   its comment; a comma is added after the entry before it when that has none; and a blank line
+//   follows it when a comment or property would otherwise sit directly below. Without such a line
+//   (the user changed it, or the file predates the example), the entry is inserted the same way
+//   before the first entry in effect whose name sorts after it (above that entry's comment), else
+//   after the last entry in effect, else at the start of `agent_servers`, which is created at the
+//   start of the file when there is none.
 // - The default: the value of `default_agent_server` (or of `default_agent`, its old name, when only
 //   that is in the file), else the top-level commented `default_agent_server` example line,
-//   uncommented with the chosen value, else a new first line of the top-level object.
+//   uncommented with the chosen value (and the default file's comment line about the example
+//   removed), else a new first line of the top-level object.
+//
+// What setup writes leaves no marker: the edited file reads as one written fresh for the same
+// choice (config-file-tidy), and no comment it did not write is changed.
 //
 // Nothing else changes: comments, order, blank lines, a byte order mark and the line endings (an
 // inserted line takes the file's own) are kept, and no existing entry is touched. Every edit is
@@ -22,7 +29,7 @@
 // Nothing here loads OpenTUI or Solid: install-cli and the setup subcommand run without the renderer.
 import { createScanner, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser";
 import { AGENT_EXAMPLES, exampleServerEntry } from "../agent/examples.ts";
-import { agentLine, EXAMPLE } from "../config/default-file.ts";
+import { agentBlock, agentLine, EXAMPLE } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
 import { harnessStateProblems } from "../config-command.ts";
 import { sameValue } from "../config/effective.ts";
@@ -69,10 +76,6 @@ export interface PlanOptions {
 
 /** The comment that introduces the default file's commented `default_agent_server` line. */
 export const DEFAULT_EXAMPLE_COMMENT = `// ${EXAMPLE} claude as the default harness, once its entry above is enabled.`;
-/** What it becomes once setup has set the default. */
-export const DEFAULT_SET_COMMENT = "// Set with acp-tui setup.";
-/** What `Example, not active:` becomes above an example setup uncommented. */
-export const ENABLED_PREFIX = "Enabled with acp-tui setup:";
 
 /** A change to the original text: replace `length` characters at `offset` with `text`. */
 interface Edit {
@@ -215,11 +218,15 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     edits.push({ offset: end, length: 0, text: "," });
   };
   const used = new Set<number>();
-  const toInsert: string[] = [];
+  const unfound: string[] = [];
+  const serversKeyIndent = servers !== undefined ? indentOf(lines.get(lines.at(servers.keyNode.offset))) : "";
+  /** The step between a key's indentation and its entries', from the file; else two spaces. */
+  const stepFor = (entryIndent: string): string => (entryIndent.length > serversKeyIndent.length && entryIndent.startsWith(serversKeyIndent) ? entryIndent.slice(serversKeyIndent.length) : "  ");
+  const exampleOf = (name: string) => AGENT_EXAMPLES.find((e) => e.name === name)!;
 
   // Enabling: the example line where it is, else an insertion.
   for (const name of wanted) {
-    const example = AGENT_EXAMPLES.find((e) => e.name === name)!;
+    const example = exampleOf(name);
     const target = agentLine(name, example.entry);
     let found = -1;
     if (serversNode !== undefined) {
@@ -236,14 +243,17 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
       }
     }
     if (found < 0) {
-      toInsert.push(target);
+      unfound.push(name);
       continue;
     }
     used.add(found);
     const line = lines.get(found);
     const indent = indentOf(line);
-    const marker = line.slice(indent.length).startsWith("// ") ? 3 : 2;
-    const edit: Edit = { offset: lines.start(found) + indent.length, length: marker, text: "" };
+    // The entry one key per line; a blank line after it when a comment or property sits directly below.
+    const below = found + 1 < lines.count ? lines.get(found + 1) : "";
+    const crowded = below.trim() !== "" && !/^[ \t]*\}/.test(below);
+    const text = agentBlock(name, example.entry, indent, stepFor(indent)).join(eol).slice(indent.length) + (crowded ? eol : "");
+    const edit: Edit = { offset: lines.start(found) + indent.length, length: line.length - indent.length, text };
     edits.push(edit);
     pending.push({ change: { kind: "enabled", name, how: "uncommented" }, edit, at: 0 });
     // The first line of the comment block above it, stopping at another commented entry.
@@ -256,7 +266,11 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     if (top >= 0) {
       const above = lines.get(top);
       const prefix = /^[ \t]*\/\/ ?/.exec(above)![0];
-      if (above.slice(prefix.length).startsWith(`${EXAMPLE} `)) edits.push({ offset: lines.start(top) + prefix.length, length: EXAMPLE.length, text: ENABLED_PREFIX });
+      const rest = above.slice(prefix.length);
+      // `Example, not active: OpenAI Codex` reads `OpenAI Codex`, the first letter capitalised.
+      if (rest.startsWith(`${EXAMPLE} `) && rest.length > EXAMPLE.length + 1) {
+        edits.push({ offset: lines.start(top) + prefix.length, length: EXAMPLE.length + 2, text: rest.charAt(EXAMPLE.length + 1).toUpperCase() });
+      }
     }
     addComma(serversNode!, lines.start(found));
   }
@@ -290,11 +304,8 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
         const edit: Edit = { offset: lines.start(found) + indent.length, length: line.length - indent.length, text: `"default_agent_server": ${JSON.stringify(defaultName)},` };
         edits.push(edit);
         pending.push({ change: { kind: "default", key: "default_agent_server", name: defaultName, how: "uncommented" }, edit, at: 0 });
-        if (found > 0 && lines.get(found - 1).trim() === DEFAULT_EXAMPLE_COMMENT) {
-          const above = lines.get(found - 1);
-          const aboveIndent = indentOf(above);
-          edits.push({ offset: lines.start(found - 1) + aboveIndent.length, length: above.length - aboveIndent.length, text: DEFAULT_SET_COMMENT });
-        }
+        // The default file's comment about the example line names `claude`: it goes with the example.
+        if (found > 0 && lines.get(found - 1).trim() === DEFAULT_EXAMPLE_COMMENT) edits.push({ offset: lines.start(found - 1), length: lines.start(found) - lines.start(found - 1), text: "" });
         addComma(root, lines.start(found));
       } else defaultInsert = `"default_agent_server": ${JSON.stringify(defaultName)},`;
     }
@@ -329,27 +340,98 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     return { edit: { offset: brace + 1, length: lead, text }, starts };
   };
 
+  /** The lines of the blocks for `names` (blank line between them), and where each block's first
+   *  line is among them. */
+  const blocksFor = (names: readonly string[], indent: string, step: string): { lines: string[]; firsts: number[] } => {
+    const out: string[] = [];
+    const firsts: number[] = [];
+    for (const name of names) {
+      if (out.length > 0) out.push("");
+      firsts.push(out.length);
+      out.push(...agentBlock(name, exampleOf(name).entry, indent, step));
+    }
+    return { lines: out, firsts };
+  };
+
+  // Where each entry to insert goes: before the first entry in effect whose name sorts after it
+  // (above that entry's comment), else after the last entry in effect; with none, or when the entry
+  // shares its line with something else, at the start of agent_servers.
+  const entries = properties(serversNode);
+  const ownLine = (keyOffset: number): boolean => body.slice(lines.start(lines.at(keyOffset)), keyOffset).trim() === "";
+  const before = new Map<string, string[]>();
+  const after: string[] = [];
+  const atBrace: string[] = [];
+  for (const name of [...unfound].sort()) {
+    const later = entries.find((e) => e.key > name);
+    if (later !== undefined && ownLine(later.keyNode.offset)) before.set(later.key, [...(before.get(later.key) ?? []), name]);
+    else if (later === undefined && entries.length > 0 && ownLine(entries.at(-1)!.keyNode.offset)) after.push(name);
+    else atBrace.push(name);
+  }
+  for (const [key, names] of before) {
+    const entry = entries.find((e) => e.key === key)!;
+    const keyLine = lines.at(entry.keyNode.offset);
+    let top = keyLine;
+    while (top > 0 && /^[ \t]*\/\//.test(lines.get(top - 1)) && !COMMENTED_PROPERTY.test(lines.get(top - 1))) top--;
+    const indent = indentOf(lines.get(keyLine));
+    const { lines: block, firsts } = blocksFor(names, indent, stepFor(indent));
+    const above = top > 0 ? lines.get(top - 1) : "";
+    const blankFirst = top > 0 && above.trim() !== "" && top - 1 !== lines.at(serversNode!.offset);
+    const out = [...(blankFirst ? [""] : []), ...block, ""];
+    const starts: number[] = [];
+    let text = "";
+    out.forEach((l, i) => {
+      starts[i] = text.length;
+      text += l + eol;
+    });
+    const edit: Edit = { offset: lines.start(top), length: 0, text };
+    edits.push(edit);
+    names.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[firsts[i]! + (blankFirst ? 1 : 0)]! + indent.length }));
+  }
+  if (after.length > 0) {
+    const last = entries.at(-1)!;
+    const endLine = lines.at(last.value!.offset + last.value!.length - 1);
+    const insertAt = lines.start(endLine) + lines.get(endLine).length;
+    const indent = indentOf(lines.get(lines.at(last.keyNode.offset)));
+    const { lines: block, firsts } = blocksFor(after, indent, stepFor(indent));
+    const below = endLine + 1 < lines.count ? lines.get(endLine + 1) : "";
+    const crowded = below.trim() !== "" && !/^[ \t]*\}/.test(below);
+    const out = ["", ...block, ...(crowded ? [""] : [])];
+    const starts: number[] = [];
+    let text = "";
+    out.forEach((l, i) => {
+      text += eol;
+      starts[i] = text.length;
+      text += l;
+    });
+    const edit: Edit = { offset: insertAt, length: 0, text };
+    addComma(serversNode!, insertAt);
+    edits.push(edit);
+    after.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[firsts[i]! + 1]! + indent.length }));
+  }
+
   const rootInserted: string[] = [];
   const rootReports: { change: Unplaced; index: number }[] = [];
-  if (toInsert.length > 0) {
-    const names = wanted.filter((name) => toInsert.includes(agentLine(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry)));
+  if (atBrace.length > 0) {
     if (serversNode !== undefined) {
       const braceLine = lines.at(serversNode.offset);
       const closeLine = lines.at(serversNode.offset + serversNode.length - 1);
       const keyIndent = indentOf(lines.get(lines.at(servers!.keyNode.offset)));
       let indent: string | null = null;
-      for (let i = braceLine + 1; i < closeLine && indent === null; i++) if (lines.get(i).trim() !== "") indent = indentOf(lines.get(i));
+      for (let i = braceLine + 1; i < closeLine && indent === null; i++) if (lines.get(i).trim() !== "" && !/^[ \t]*\/\//.test(lines.get(i))) indent = indentOf(lines.get(i));
       indent ??= keyIndent + (keyIndent === "" ? "  " : keyIndent);
-      const { edit, starts } = afterBrace(serversNode.offset, toInsert.map((l) => indent + l), keyIndent);
+      const { lines: block, firsts } = blocksFor(atBrace, indent, stepFor(indent));
+      // A blank line below the new entries when something follows on the lines after the brace.
+      const below = braceLine + 1 < lines.count ? lines.get(braceLine + 1) : "";
+      const aloneBrace = body.slice(serversNode.offset + 1, lines.start(braceLine) + lines.get(braceLine).length).trim() === "";
+      const crowded = aloneBrace && braceLine < closeLine && below.trim() !== "" && !/^[ \t]*\}/.test(below);
+      const { edit, starts } = afterBrace(serversNode.offset, [...block, ...(crowded ? [""] : [])], keyIndent);
       edits.push(edit);
-      names.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[i]! + indent.length }));
+      atBrace.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[firsts[i]!]! + indent.length }));
     } else {
       rootInserted.push(`${rootIndent}"agent_servers": {`);
-      names.forEach((name, i) => {
-        rootReports.push({ change: { kind: "enabled", name, how: "added" }, index: rootInserted.length });
-        rootInserted.push(rootIndent + step + toInsert[i]!);
-      });
-      rootInserted.push(`${rootIndent}},`);
+      const { lines: block, firsts } = blocksFor(atBrace, rootIndent + step, step);
+      atBrace.forEach((name, i) => rootReports.push({ change: { kind: "enabled", name, how: "added" }, index: rootInserted.length + firsts[i]! }));
+      rootInserted.push(...block, `${rootIndent}},`);
     }
   }
   if (defaultInsert !== null) {

@@ -152,9 +152,8 @@ describe("Setup subcommand", () => {
     const h = setupHome(null, ["claude", "opencode"]);
     const io = streams(true, ["claude opencode", "", "2"]);
     expect(await runSetupCommand([], io, h.context)).toBe(0);
-    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }, "setup"));
-    expect(h.text().replace(/\n\s*\/\/ ?/g, " ")).toContain("acp-tui setup wrote this file with claude and opencode in effect");
-    expect(h.text()).not.toContain("install-cli wrote this file");
+    expect(h.text()).toBe(commentedDefault(PLATFORM, { enabled: ["claude", "opencode"], defaultName: "opencode" }));
+    expect(h.text().replace(/\n\s*\/\/ ?/g, " ")).not.toContain("wrote this file");
     expect(io.out()).not.toContain("Write these changes");
     expect(io.out()).toContain(`created your configuration\n  ${SHORT}\n`);
     expect(h.backups()).toEqual([]);
@@ -191,7 +190,7 @@ describe("Setup subcommand", () => {
     const h = setupHome(NO_ENTRIES, ["claude"]);
     const io = streams(true, ["claude", "", "n"]);
     expect(await runSetupCommand([], io, h.context)).toBe(1);
-    expect(io.out()).toContain(`Setup will change ${SHORT}:\n  enabled claude: added under agent_servers (line 3)\n  default_agent_server set to claude (line 5)\n`);
+    expect(io.out()).toContain(`Setup will change ${SHORT}:\n  enabled claude: added under agent_servers (line 3)\n  default_agent_server set to claude (line 9)\n`);
     expect(io.out()).toContain("Nothing was written.");
     expect(h.text()).toBe(NO_ENTRIES);
     expect(h.backups()).toEqual([]);
