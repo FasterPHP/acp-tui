@@ -2,12 +2,12 @@
 // fake-agent, run from a temporary directory, with the debug log enabled. The
 // main screen is prefilled, so `mainDiff()` can show that acp-tui left it as
 // it was.
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { compactEnv } from "../pty/config-home.ts";
 import { startPty, type OscColours, type PtySession } from "../pty/harness.ts";
 import { promptText, READY, REQUIRES_ACTION, withoutBar } from "../pty/regions.ts";
+import { scratchDir } from "../scratch.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 export const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -42,7 +42,7 @@ export interface StartOptions {
 }
 
 function tempDir(): string {
-  return mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-conversation-"));
+  return scratchDir("acp-tui-conversation-");
 }
 
 export function readEvents(logPath: string, name?: string): Record<string, unknown>[] {

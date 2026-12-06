@@ -4,8 +4,7 @@
 // configuration home and session directory; nothing reads ~/.config/acp-tui. The PTY tests of the
 // same scenarios through the real CLI are subcommands.pty.test.ts.
 import { beforeAll, describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkProblems, harnessStateProblems, runConfigCommand } from "../../src/config-command.ts";
 import { formatProblemWithSeverity, hasErrors } from "../../src/config/problems.ts";
@@ -21,6 +20,7 @@ import type { z } from "zod";
 import { MODULE_IDS } from "../../src/layout/modules.ts";
 import { HARNESS_NOTICE, withoutHarnessNotice } from "./harness-notice.ts";
 import { WINDOWS } from "../windows.ts";
+import { scratchDir } from "../scratch.ts";
 
 // The glyph checks measure with OpenTUI's width function, which needs @opentui/core evaluated
 // (runConfigCommand loads it; the tests that call readConfiguration directly need it too).
@@ -30,7 +30,7 @@ beforeAll(async () => {
 
 /** A home with a configuration directory (and `themes/`), and a session directory below it. */
 function world(files: { config?: string; themes?: Record<string, string>; project?: string } = {}) {
-  const home = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-config-cmd-")));
+  const home = realpathSync(scratchDir("acp-tui-config-cmd-"));
   const dir = join(home, "acp-tui");
   mkdirSync(join(dir, "themes"), { recursive: true });
   if (files.config !== undefined) writeFileSync(join(dir, "config.jsonc"), files.config);

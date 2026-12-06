@@ -3,9 +3,9 @@
 // with `acp-tui/config.jsonc`, written as an editor saves it (a temporary file
 // renamed over it), so the live reload sees it. Never the user's
 // `~/.config/acp-tui`.
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { scratchDir } from "../scratch.ts";
 
 export interface ConfigHome {
   /** The directory to give as `XDG_CONFIG_HOME`. */
@@ -19,7 +19,7 @@ export interface ConfigHome {
 }
 
 export function configHome(initial?: string | object): ConfigHome {
-  const home = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-cfg-")));
+  const home = realpathSync(scratchDir("acp-tui-cfg-"));
   const dir = join(home, "acp-tui");
   mkdirSync(dir);
   const file = join(dir, "config.jsonc");

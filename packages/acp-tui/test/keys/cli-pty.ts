@@ -2,21 +2,22 @@
 // real CLI, run from a temporary directory, against fake-agent with a log, at
 // 80x24 unless given a size. The screen's regions are read with
 // test/pty/regions.ts.
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { compactEnv } from "../pty/config-home.ts";
 import { startPty, type OscColours, type PtySession, type Vs16Width } from "../pty/harness.ts";
 import { homeEnv, WINDOWS } from "../windows.ts";
+import { scratchBase, scratchDir } from "../scratch.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
 const FAKE_AGENT = join(ROOT, "packages/fake-agent/src/main.ts");
 
-const TEMP_ROOT = process.env.TMPDIR ?? tmpdir();
+const TEMP_ROOT = scratchBase();
 
 export function tempDir(): string {
-  return mkdtempSync(join(TEMP_ROOT, "acp-tui-keys-"));
+  return scratchDir("acp-tui-keys-");
 }
 
 // On Windows the temporary directory is inside the profile, so the session directory reads

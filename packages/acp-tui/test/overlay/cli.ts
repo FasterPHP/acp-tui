@@ -3,11 +3,11 @@
 // since task 7.5) against fake-agent at PhpStorm reworked's pane size, 63x21,
 // from a temporary directory, with acp-tui's debug log and fake-agent's own
 // --log (methods and the answers it received).
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { compactEnv } from "../pty/config-home.ts";
 import { startPty, type OscColours, type PtySession } from "../pty/harness.ts";
+import { scratchDir } from "../scratch.ts";
 
 const ROOT = resolve(import.meta.dir, "../../../..");
 const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -48,7 +48,7 @@ function readLines(path: string): Record<string, unknown>[] {
 }
 
 export function startChrome(opts: ChromeOptions): ChromeRun {
-  const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-chrome-"));
+  const dir = scratchDir("acp-tui-chrome-");
   const agentLog = join(dir, "fake-agent.log");
   const appLog = join(dir, "acp-tui.log");
   const args = opts.args ?? [];

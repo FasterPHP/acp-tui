@@ -1,10 +1,10 @@
 // Shared by theme.pty.test.ts and theme.pty.timing.test.ts (split by the change parallel-tests, tasks 3.x). Not a test file.
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, renameSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { type TerminalColours } from "../../src/theme/index.ts";
 import { startPty, type OscColours, type PtySession } from "../pty/harness.ts";
 import { CARD_HEADER, READY } from "../pty/regions.ts";
+import { scratchDir } from "../scratch.ts";
 
 export const ROOT = resolve(import.meta.dir, "../../../..");
 export const CLI = join(ROOT, "packages/acp-tui/src/cli.ts");
@@ -13,7 +13,7 @@ export const DARK = { foreground: "#bcbec4", background: "#191a1c" } satisfies O
 export const ONE_LIGHT = { foreground: "#2a2c33", background: "#fafafa" } satisfies OscColours & TerminalColours;
 export const TRUECOLOUR_BG = /\x1b\[[0-9;]*\b48;2;/;
 
-export const temp = (prefix: string) => realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix)));
+export const temp = (prefix: string) => realpathSync(scratchDir(prefix));
 
 /** A configuration home; files are saved as an editor does, by renaming a temporary file. */
 export function configHome() {

@@ -10,14 +10,15 @@ import { createSession, reduce, type ModelEvent, type Session } from "acp-model"
 import { App } from "../../src/app/App.tsx";
 import type { AppActions, AppContextValue } from "../../src/app/context.ts";
 import { createConfigStore, type ConfigStore } from "../../src/config/store.ts";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { layoutFromConfig } from "../../src/layout/from-config.ts";
 import { shortenHome } from "../../src/layout/segments.ts";
 import { createPalette } from "../../src/overlay/Overlay.tsx";
 import { createSessionStore, type SessionStore } from "../../src/session/store.ts";
 import { DEFAULT_THEME, resolveTheme } from "../../src/theme/index.ts";
+import { scratchDir } from "../scratch.ts";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 let setup: Setup | undefined;
@@ -35,7 +36,7 @@ const COLS = 80;
 /** A configuration store over a user file in a temporary configuration home (the app places key
  *  problems by reading the files), edited by `set`. */
 function fileConfig(initial: string | null): { config: ConfigStore; path: string; set(text: string | null): void } {
-  const home = realpathSync(mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-cfg-")));
+  const home = realpathSync(scratchDir("acp-tui-cfg-"));
   mkdirSync(join(home, "acp-tui"));
   const path = join(home, "acp-tui", "config.jsonc");
   const set = (text: string | null) => (text === null ? rmSync(path, { force: true }) : writeFileSync(path, text));

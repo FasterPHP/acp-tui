@@ -128,9 +128,15 @@ export function recordingClient(): { readonly client: Client; readonly updates: 
   return { client, updates };
 }
 
-/** A fresh temporary directory (under TMPDIR) for a fixture, a log or a store file. */
+/** A fresh temporary directory (under TMPDIR) for a fixture, a log or a store file. Made while a
+ *  test runs, it is removed when the test ends, through the registry acp-tui's test preload keeps
+ *  on `globalThis` (packages/acp-tui/test/scratch.ts; a global, so this package imports nothing
+ *  from acp-tui). */
 export function makeTempDir(): string {
-  return mkdtempSync(join(tmpdir(), "fake-agent-test-"));
+  const dir = mkdtempSync(join(tmpdir(), "fake-agent-test-"));
+  const registry = (globalThis as Record<symbol, { inTest: boolean; dirs: string[] } | undefined>)[Symbol.for("acp-tui.test.scratch")];
+  if (registry?.inTest) registry.dirs.push(dir);
+  return dir;
 }
 
 /** The `--log` file's entries as `{ method, params }`, in order. */

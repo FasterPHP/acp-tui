@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other changes
+
+- The test suite removes the temporary directories it creates.
+
 ## 0.8.0
 
 acp-tui is now an npm package (`bun add -g acp-tui`, or `npm install -g acp-tui` with Bun on the `PATH`). Its setup questions are keyboard lists, and the new `acp-tui setup paseo` checks Paseo and sets each harness to run directly, start in Paseo, or start directly and move to Paseo when wanted, with the new `paseo_start` setting. `fallback` is now `paseo_fallback`; the old name still works.
