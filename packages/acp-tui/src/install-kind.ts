@@ -1,7 +1,7 @@
 // How acp-tui was installed: from a checkout of its repository (`bun install`, then `bun run
 // install-cli`) or from the npm package (`bun add -g acp-tui`, `npm install -g acp-tui`). The two
 // differ in how they are updated and configured, so the messages that name a command name the one
-// that fits (`bun run install-cli` or `acp-tui setup`, `bun run update` or `bun update -g acp-tui`),
+// that fits (`bun run install-cli` or `acp-tui setup`, `bun run update` or `bun add -g acp-tui@latest`),
 // `--version` prints the commit or `(package)`, and a package install, whose command loses a `--`
 // directly after it, shows the directory form `acp-tui . -- <command>`.
 //
@@ -33,9 +33,10 @@ export function installKind(): InstallKind {
   return detected;
 }
 
-/** The command that updates acp-tui. */
+/** The command that updates acp-tui. For a package, `add`/`install` with `@latest`: `update -g` keeps to
+ *  the installed version's range, which for 0.x is its minor release, so it misses 0.8 to 0.9. */
 export function updateCommand(kind: InstallKind = installKind()): string {
-  return kind === "package" ? "bun update -g acp-tui (or npm update -g acp-tui)" : "bun run update";
+  return kind === "package" ? "bun add -g acp-tui@latest (or npm install -g acp-tui@latest)" : "bun run update";
 }
 
 /** How an ad hoc agent command is written: the package's command loses a `--` directly after it

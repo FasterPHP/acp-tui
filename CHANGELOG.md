@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other changes
+
+- The update command for a package install is now `bun add -g acp-tui@latest` (or `npm install -g acp-tui@latest`), in the README, the Windows guide and acp-tui's messages. `bun update -g` and `npm update -g` keep to the installed minor release while acp-tui is 0.x, so they did not move 0.8.1 to 0.9.0.
+
 ## 0.9.0
 
 acp-tui's own slash commands now win when a harness offers a command with the same name, so `/move-to-paseo` and the rest always mean acp-tui's command in acp-tui.
