@@ -81,7 +81,7 @@ describe("cli parseArgs (task 5.1)", () => {
   test("from a package, the --spike notice and the help name the package's update and the directory form", async () => {
     expect(parseArgs(["--spike"], { installKind: "package" }).notices).toEqual([OBSOLETE_SPIKE_NOTICE_PACKAGE]);
     expect(OBSOLETE_SPIKE_NOTICE_PACKAGE).not.toContain("install-cli");
-    expect(OBSOLETE_SPIKE_NOTICE_PACKAGE).toContain("bun update -g acp-tui");
+    expect(OBSOLETE_SPIKE_NOTICE_PACKAGE).toContain("bun add -g acp-tui@latest");
     expect(helpText("package")).toContain('"acp-tui . -- <command>"');
     expect(helpText("checkout")).toBe(HELP_TEXT);
     expect(HELP_TEXT).not.toContain("acp-tui . --");

@@ -104,8 +104,10 @@ If the harness is not installed, or you have not logged in, acp-tui says so and 
 From the package, with the tool you installed it with:
 
 ```sh
-bun update -g acp-tui      # or: npm update -g acp-tui
+bun add -g acp-tui@latest      # or: npm install -g acp-tui@latest
 ```
+
+`bun update -g` and `npm update -g` keep to the installed version's range, which for a 0.x version means its minor release (0.8.x stays 0.8.x), so they miss a new minor release.
 
 From a checkout:
 

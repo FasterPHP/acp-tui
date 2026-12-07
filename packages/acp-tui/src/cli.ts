@@ -101,7 +101,7 @@ export interface CliOptions {
  *  passes it until the command is reinstalled. */
 export const OBSOLETE_SPIKE_NOTICE = "--spike is obsolete and ignored; reinstall the command with bun run install-cli";
 /** The same notice from the npm package, whose update replaces the command. */
-export const OBSOLETE_SPIKE_NOTICE_PACKAGE = "--spike is obsolete and ignored; update the command with bun update -g acp-tui (or npm update -g acp-tui)";
+export const OBSOLETE_SPIKE_NOTICE_PACKAGE = "--spike is obsolete and ignored; update the command with bun add -g acp-tui@latest (or npm install -g acp-tui@latest)";
 
 /** What a package install's refusal of an unknown word adds: its command loses a `--` directly
  *  after it (Bun drops it), so `acp-tui -- some-agent` arrives as `some-agent`. */

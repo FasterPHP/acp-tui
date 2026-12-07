@@ -33,7 +33,7 @@ bun add -g acp-tui
 
 or, with Bun on your `PATH` (acp-tui runs on Bun either way), `npm.cmd install -g acp-tui`. Open a new PowerShell window and check with `acp-tui --version`, whose first line ends in `(package)`. After an npm install, type `acp-tui.cmd` instead of `acp-tui` unless your execution policy allows scripts: npm also writes an `acp-tui.ps1`, which PowerShell prefers and the default policy refuses (see the note on `npm.cmd` below). A Bun install writes `acp-tui.exe` and is not affected. Installing writes no configuration: the first plain `acp-tui` in a terminal asks which harnesses to enable and creates the file, and `acp-tui setup --harness auggie` does it without questions. There is no `config.dist.jsonc` with a package install; `acp-tui config --print-default` prints the default configuration. To run an agent command without an entry, put the directory first: `acp-tui . -- <command>`.
 
-Update with `bun update -g acp-tui` (or `npm.cmd update -g acp-tui`) and remove it with `bun remove -g acp-tui` (or `npm.cmd uninstall -g acp-tui`). If you also have a checkout's `acp-tui.cmd`, whichever comes first on your `PATH` runs (`acp-tui --version` shows `(package)` or the commit); uninstall the one you do not use. Then continue with section 3.
+Update with `bun add -g acp-tui@latest` (or `npm.cmd install -g acp-tui@latest`; `update -g` keeps to the installed minor release while acp-tui is 0.x) and remove it with `bun remove -g acp-tui` (or `npm.cmd uninstall -g acp-tui`). If you also have a checkout's `acp-tui.cmd`, whichever comes first on your `PATH` runs (`acp-tui --version` shows `(package)` or the commit); uninstall the one you do not use. Then continue with section 3.
 
 ## 1. Check out acp-tui and install its dependencies
 
