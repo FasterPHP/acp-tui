@@ -66,6 +66,8 @@ export interface FakeAgentCliOptions {
   readonly resumeOnly: boolean;
   /** `--additional-directories`: advertise `sessionCapabilities.additionalDirectories`. */
   readonly additionalDirectories: boolean;
+  /** `--commands <name,name>`: an `available_commands_update` with these names once any session opens. */
+  readonly commands: readonly string[];
   /** `--add-workspace <dir>` (repeatable): accepted and logged as `argv/add-workspace`, as Auggie's flag would be. */
   readonly addWorkspace: readonly string[];
   /** `--no-initialize`: never answer `initialize` (the process stays alive and keeps reading). */
@@ -187,6 +189,7 @@ export function parseArgs(
   let offerModels = false;
   let resumeOnly = false;
   let additionalDirectories = false;
+  let commands: string[] = [];
   const addWorkspace: string[] = [];
   let noInitialize = false;
   let printTerminal: PrintTerminalMode | undefined;
@@ -277,6 +280,10 @@ export function parseArgs(
         break;
       case "--additional-directories":
         additionalDirectories = true;
+        break;
+      case "--commands":
+        commands = requireValue(arg, argv, i).split(",").map((name) => name.trim()).filter(Boolean);
+        i += 1;
         break;
       case "--add-workspace":
         addWorkspace.push(requireValue(arg, argv, i));
@@ -490,6 +497,7 @@ export function parseArgs(
     offerModels,
     resumeOnly,
     additionalDirectories,
+    commands,
     addWorkspace,
     noInitialize,
     printTerminal,

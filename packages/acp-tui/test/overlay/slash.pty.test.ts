@@ -16,7 +16,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { configEnv } from "../pty/config-home.ts";
 import { startPty, type PtySession } from "../pty/harness.ts";
-import { promptBox, promptText, READY, statusRow } from "../pty/regions.ts";
+import { promptBox, promptText, READY, RUNNING, statusRow } from "../pty/regions.ts";
 import { tempDir } from "../keys/cli-pty.ts";
 import { boxRows, inner, rowOf, startChrome, type ChromeRun } from "./cli.ts";
 
@@ -30,7 +30,7 @@ afterEach(async () => {
   session = undefined;
 });
 
-function start(scenario = "config-options", opts: { cols?: number; env?: Record<string, string | undefined> } = {}): ChromeRun {
+function start(scenario = "config-options", opts: { cols?: number; env?: Record<string, string | undefined>; agentArgs?: string[] } = {}): ChromeRun {
   const run = startChrome({ scenario, ...opts });
   session = run.s;
   return run;
@@ -716,4 +716,61 @@ describe("Tiers and the description subheading in the slash menu (slash-command-
     run.s.sendKeys("Tab");
     await run.s.waitFor(() => slashMenu(run.s).length === 0 && draft(run.s) === "/openspec-apply-change", 3000);
   }, 30000);
+});
+
+describe("acp-tui's name wins a clash (agent-command-shadowing)", () => {
+  test("Agent command hidden by acp-tui's: with the agent advertising `help`, `move-to-paseo` and `review`, `/` lists `/review` among the agent's and `/help` and `/move-to-paseo` once each, under `acp-tui`", async () => {
+    const run = start("basic", { cols: 90, agentArgs: ["--commands", "help,move-to-paseo,review"] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/review")), 5000);
+    await run.s.flush();
+    const list = listRows(agentList(run.s));
+    expect(list.filter((r) => r.startsWith("/")).map((r) => r.split(/\s/)[0])).toEqual(["/review", "/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/sessions"]);
+    expect(list.indexOf("acp-tui")).toBe(list.findIndex((r) => r.startsWith("/review")) + 2);
+  }, 20000);
+
+  test("Advertised name runs acp-tui's command: with the agent advertising `help`, a typed `/help` opens key help and sends no prompt", async () => {
+    const run = start("basic", { cols: 90, agentArgs: ["--commands", "help,move-to-paseo"] });
+    await run.s.waitFor(READY, 10000);
+    // The commands have arrived: the menu lists the agent's `/help` nowhere, acp-tui's once.
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => !listRows(agentList(run.s)).some((r) => r.startsWith("the harness offers no commands")) && agentOpen(run.s), 5000);
+    run.s.sendKeys("Esc");
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/", 3000);
+    run.s.sendKeys({ text: "help" }, "Enter");
+    await run.s.waitFor(/Keys \d+/, 5000);
+    expect(sentPrompts(run)).toHaveLength(0);
+  }, 20000);
+
+  test("Refusing entry still wins: during a turn, with the agent advertising `move-to-paseo`, `/` lists `/move-to-paseo` once, under `acp-tui`", async () => {
+    const run = start("task-messages", { cols: 90, agentArgs: ["--hold", "--commands", "move-to-paseo"] });
+    await run.s.waitFor(READY, 10000);
+    // `--hold` keeps turn 2 running until it is cancelled.
+    run.s.sendKeys({ text: "one" }, "Enter");
+    await run.s.waitFor(() => sentPrompts(run).length === 1, 10000);
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "two" }, "Enter");
+    await run.s.waitFor(() => sentPrompts(run).length === 2 && RUNNING.test(run.s.screenText().join("\n")), 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).includes("acp-tui"), 5000);
+    await run.s.flush();
+    const list = listRows(agentList(run.s));
+    const moves = list.flatMap((r, i) => (r.startsWith("/move-to-paseo") ? [i] : []));
+    expect(moves).toHaveLength(1);
+    expect(moves[0]!).toBeGreaterThan(list.indexOf("acp-tui"));
+  }, 30000);
+
+  test("Advertised name is sent: with the agent advertising `effort` and offering no thinking level option, a typed `/effort` reaches the agent", async () => {
+    const run = start("basic", { cols: 90, agentArgs: ["--commands", "effort"] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/effort")), 5000);
+    await run.s.flush();
+    expect(listRows(agentList(run.s)).filter((r) => r.startsWith("/effort"))).toHaveLength(1);
+    run.s.sendKeys("Esc");
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/", 3000);
+    run.s.sendKeys({ text: "effort" }, "Enter");
+    await run.s.waitFor(() => sentPrompts(run).length === 1, 5000);
+  }, 20000);
 });

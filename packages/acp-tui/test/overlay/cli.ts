@@ -30,6 +30,8 @@ export interface ChromeOptions {
   rows?: number;
   /** acp-tui options before `--`; default none. */
   args?: string[];
+  /** fake-agent options after the scenario's (`--commands help,move-to-paseo`); default none. */
+  agentArgs?: string[];
   colours?: OscColours;
   env?: Record<string, string | undefined>;
   /** The terminal the harness imitates (test/pty/jediterm.ts); default `xterm`. */
@@ -52,7 +54,7 @@ export function startChrome(opts: ChromeOptions): ChromeRun {
   const agentLog = join(dir, "fake-agent.log");
   const appLog = join(dir, "acp-tui.log");
   const args = opts.args ?? [];
-  const cmd = ["bun", CLI, "--", ...args, "--", "bun", FAKE_AGENT, "--scenario", opts.scenario, "--delay-scale", String(opts.delayScale ?? 0), "--log", agentLog];
+  const cmd = ["bun", CLI, "--", ...args, "--", "bun", FAKE_AGENT, "--scenario", opts.scenario, "--delay-scale", String(opts.delayScale ?? 0), "--log", agentLog, ...(opts.agentArgs ?? [])];
   const s = startPty(cmd, {
     cols: opts.cols ?? SIZE.cols,
     rows: opts.rows ?? SIZE.rows,

@@ -70,6 +70,7 @@ function main(): void {
         configDelayMs: options.configDelayMs,
         configNever: options.configNever,
         additionalDirectories: options.additionalDirectories,
+        commands: options.commands,
         sessionDelayMs: options.sessionDelayMs,
         ...(options.sessionHeartbeatMs === undefined ? {} : { sessionHeartbeatMs: options.sessionHeartbeatMs }),
         sessionPermission: options.sessionPermission,

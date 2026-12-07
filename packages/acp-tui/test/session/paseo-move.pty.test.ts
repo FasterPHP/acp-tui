@@ -45,16 +45,16 @@ function stubBridge(w: ListWorld, extra: readonly string[] = []): string {
 }
 
 /** `config.jsonc` with one entry `fake` (fake-agent `copy-fixtures` over `fixture`), with `paseo_provider` `fake2` unless `provider` is false. */
-function configure(w: ListWorld, fixture: string, provider = true): void {
-  const [command, ...args] = w.fake("fake", ["--scenario", "copy-fixtures", "--load", "--sessions", fixture]);
+function configure(w: ListWorld, fixture: string, provider = true, extra: readonly string[] = []): void {
+  const [command, ...args] = w.fake("fake", ["--scenario", "copy-fixtures", "--load", "--sessions", fixture, ...extra]);
   const entry = { command, args, ...(provider ? { paseo_provider: "fake2" } : {}) };
   writeFileSync(join(w.base, "config", "acp-tui", "config.jsonc"), JSON.stringify({ density: "compact", agent_servers: { fake: entry } }));
 }
 
 /** A direct session `s-42` of `fake` in `repo`, stored by the harness and recorded in the index as direct. */
-function directSession(w: ListWorld, repo: string, provider = true): void {
+function directSession(w: ListWorld, repo: string, provider = true, extra: readonly string[] = []): void {
   const fixture = w.sessions("store", [{ sessionId: "s-42", cwd: repo, title: "Before Paseo", turns: [{ user: "earlier question", agent: "earlier answer" }] }]);
-  configure(w, fixture, provider);
+  configure(w, fixture, provider, extra);
   w.record({ agent: "fake", sessionId: "s-42", directory: repo, title: "Before Paseo", transport: "direct" });
 }
 
@@ -131,6 +131,25 @@ function noticeColour(s: PtySession, text: string): string | null {
 }
 
 describe.skipIf(process.platform === "win32")("Move this session to Paseo", () => {
+  test("Move typed with the skill advertised: the harness advertises a `move-to-paseo` command, and a typed `/move-to-paseo` opens acp-tui's move card and sends no prompt", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo, true, ["--commands", "move-to-paseo"]);
+    const s = (session = w.start(["--resume", "s-42"], { cwd: repo, cols: 120, rows: 32 }));
+    await s.waitFor((p) => screen(p).includes("earlier answer"), 20000);
+    await s.waitFor(READY, 10000);
+    // Wait until the command has arrived: the slash menu no longer says the harness offers none.
+    s.sendKeys({ text: "/" });
+    await s.waitFor((p) => p.screenText().some((r) => r.includes("Slash commands")) && !flat(p).includes("the harness offers no commands"), 10000);
+    s.sendKeys("Esc");
+    await s.waitFor((p) => !p.screenText().some((r) => r.includes("Slash commands")) && promptText(p).join("").trim() === "/", 5000);
+    s.sendKeys({ text: "move-to-paseo" }, "Enter");
+    await s.waitFor((p) => flat(p).includes("and on your phone"), 10000);
+    expect(flat(s)).toContain("Move this session to Paseo?");
+    expect(w.received("fake").filter((r) => r.method === "session/prompt")).toHaveLength(0);
+  }, 60000);
+
   test("Moved: the confirmation card, the direct process ended, _paseo/import with the provider, the ID and the directory, the imported history loaded through the bridge, and the move recorded", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
