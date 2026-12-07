@@ -1,10 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
+
+acp-tui's own slash commands now win when a harness offers a command with the same name, so `/move-to-paseo` and the rest always mean acp-tui's command in acp-tui.
 
 ### Breaking changes
 
 - acp-tui's own slash commands now win a name clash with the harness's. While the slash menu lists one of acp-tui's commands, a harness command of the same name is hidden from the menu, and typing that name alone runs acp-tui's command. Claude Code, for example, advertises `model` and `effort`: `/model` and `/effort` now open acp-tui's pickers, which set the same options and show them in the pills. A name followed by arguments (`/model sonnet`) is still sent to the harness, and where acp-tui does not list its command (`/effort` when the harness offers no thinking level), the harness's command shows and a typed name reaches it as before. This keeps acp-tui's `/move-to-paseo` reachable when a harness advertises an installed skill of that name.
+
+### Other changes
+
+- fake-agent, the test agent, takes `--commands <name,name>` to advertise commands from any scenario.
 
 ## 0.8.1
 
