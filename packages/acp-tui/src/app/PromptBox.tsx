@@ -356,7 +356,11 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     if (read.kind !== "text") return controller.notify(pasteNotice(read), read.kind === "image" ? "muted" : "warning");
     const bytes = new TextEncoder().encode(read.text);
     if (store.ui.focus === "prompt") renderer.keyInput.processPaste(bytes);
-    else undo.atomic(() => input?.insertText(normalisePaste(read.text)));
+    else {
+      // Into the place the wheel scrolled away from, not where it left the hidden cursor.
+      wheel?.restore();
+      undo.atomic(() => input?.insertText(normalisePaste(read.text)));
+    }
   };
 
   const clearSelection = (): void => {
@@ -439,7 +443,9 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       const text = input.plainText;
       if (text === "") return null;
       const intact = mentions.current().filter((m) => text.slice(m.start, m.end) === m.text);
-      return { text, cursor: indexAtColumn(text, input.cursorOffset), mentions: intact };
+      // While the wheel has moved the hidden cursor, the place it goes back to.
+      const cursor = wheel?.pending()?.offset ?? input.cursorOffset;
+      return { text, cursor: indexAtColumn(text, cursor), mentions: intact };
     };
     // A kept draft goes after the text already in the box (typed while the harness started, or
     // carried over from a session that cannot be reopened), a blank line between, and a notice
@@ -472,7 +478,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       empty: () => (input?.plainText ?? "") === "",
       insertCommand: (text, hint) => {
         if (!input) return;
-        wheel?.cancel();
+        wheel?.restore();
         const empty = input.plainText === "";
         const inserted = promptInput(text);
         undo.atomic(() => input?.insertText(inserted));

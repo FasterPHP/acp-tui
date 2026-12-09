@@ -115,7 +115,8 @@ describe("Wheel over the prompt box keeps the cursor", () => {
     // Before `world`, then `world` selected from its start.
     for (let i = 0; i < 6; i++) s.sendKeys({ text: LEFT });
     for (let i = 0; i < 5; i++) s.sendKeys({ text: SHIFT_RIGHT });
-    await Bun.sleep(200);
+    // The selection makes the cursor a bar (DECSCUSR 5).
+    await s.waitFor((p) => [...p.rawOutput().matchAll(/\x1b\[(\d) q/g)].at(-1)?.[1] === "5", 5000);
     await wheelUp(s, 10, (p) => rowOf(p, "hello world!") < 0);
     s.sendKeys({ text: SHIFT_RIGHT });
     await s.waitFor((p) => rowOf(p, "hello world!") >= 0, 5000);
@@ -131,7 +132,6 @@ describe("Wheel over the prompt box keeps the cursor", () => {
     s.sendKeys("Tab");
     await s.waitFor((p) => rowOf(p, "line 30") >= 0, 5000);
     s.sendKeys("Tab");
-    await Bun.sleep(200);
     s.sendKeys({ text: "z" });
     await s.waitFor((p) => rowOf(p, "line 30z") >= 0, 5000);
   }, 30000);
