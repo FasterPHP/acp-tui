@@ -690,9 +690,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       // that process already holds the session (switching back to it): a harness may answer a second
       // `session/load` in one process with no replay (Auggie 1.x), so it opens on a new process, and
       // the old one is closed as on any switch (spec tui-sessions "Reopening a session the harness
-      // has already loaded"). A reload (Paseo's timeline reset) stays on its connection: the bridge
-      // replays every load.
-      const held = entry.kind === "session" && !reloading && previous.controller.holds?.(entry.sessionId) === true;
+      // has already loaded"). A reload (Paseo's timeline reset) stays on its connection, as does
+      // `/add-dir`'s load route (spec: the list carried by `session/load` on the same process).
+      const held = entry.kind === "session" && !reloading && how.sameProcess !== true && previous.controller.holds?.(entry.sessionId) === true;
       if (held) logger?.log({ event: "session_reopen_new_process" });
       const shared = how.controller === undefined && how.relaunch !== true && !held && commandKey(target) === commandKey(previous.launch) && previous.controller.getSession().connection !== "disconnected";
 
@@ -864,7 +864,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
         switching = false;
       }
     }
-    const failure = await open(entry, recorded);
+    const failure = await open(entry, recorded, undefined, false, { sameProcess: true });
     return failure === null ? { ok: true, directory: added, how: "load" } : report(failure);
   }
 
@@ -1084,4 +1084,6 @@ function isFresh(using: CurrentSession | null): boolean {
 interface OpenHow {
   readonly controller?: ConnectedController;
   readonly relaunch?: boolean;
+  /** Load on the process in use even when it already holds the session (`/add-dir`'s load route). */
+  readonly sameProcess?: boolean;
 }

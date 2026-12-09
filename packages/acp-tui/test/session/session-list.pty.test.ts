@@ -540,7 +540,9 @@ describe("Switching away from an open session (IDE check 10.2)", () => {
       await s.waitFor(READY, 5000);
       expect(s.screenText().join("\n")).not.toContain("Added src/Model/Appointment.php");
       expect(w.received("fake").filter((e) => e.method === "session/load").map((e) => e.params?.["sessionId"])).toEqual(["sess-alpha", "sess-beta", "sess-alpha"]);
-      expect(methods(w, "fake").filter((m) => m === "initialize").length).toBe(1);
+      // Switching back to a session this process already held starts a new harness process for it
+      // (spec tui-sessions "Reopening a session the harness has already loaded").
+      expect(methods(w, "fake").filter((m) => m === "initialize").length).toBe(2);
       s.sendKeys("Ctrl+D");
       expect(await s.wait(10000)).toBe(0);
     }, 30000);
