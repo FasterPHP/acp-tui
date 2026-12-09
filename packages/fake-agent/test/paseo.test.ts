@@ -313,6 +313,27 @@ describe("paseo scenario: own-turn words, cut, reset, orphan", () => {
     expect(parsePaseoNotification("_paseo/connection", h.notifications.find((entry) => entry.method === "_paseo/connection")?.params, ["connection"])).toMatchObject({ state: "reconnecting" });
   });
 
+  test("foreign-in-turn-lost: a foreign turn starts in the own turn and its end is never sent", async () => {
+    const h = await run(["--paseo-cut", "50"], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      expect((await prompt(cx, session.sessionId, "foreign-in-turn-lost")).stopReason).toBe("end_turn");
+    });
+    expect(h.events.filter((event) => event.startsWith("turn:"))).toEqual(["turn:started:self", "turn:started:other", "turn:completed:self"]);
+    expect(h.events.filter((event) => event.startsWith("connection:"))).toEqual(["connection:reconnecting", "connection:connected"]);
+  });
+
+  test("foreign-in-turn-other: the foreign turn's end names another turn", async () => {
+    const h = await run(["--paseo-cut", "50"], async (cx, harness) => {
+      await initialize(cx);
+      const session = await newSession(cx);
+      expect((await prompt(cx, session.sessionId, "foreign-in-turn-other")).stopReason).toBe("end_turn");
+    });
+    expect(h.events.filter((event) => event.startsWith("turn:"))).toEqual(["turn:started:self", "turn:started:other", "turn:completed:other", "turn:completed:self"]);
+    const turns = h.notifications.filter((entry) => entry.method === "_paseo/turn").map((entry) => (entry.params as { turnId: string }).turnId);
+    expect(turns[2]).toBe(`${turns[1]}-other`);
+  });
+
   test("reset and reset-unreadable send _paseo/timeline_reset while idle", async () => {
     for (const [word, reason] of [["reset", "stale_cursor"], ["reset-unreadable", "unreadable"]] as const) {
       const h = await run([], async (cx, harness) => {
