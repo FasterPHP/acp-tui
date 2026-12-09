@@ -190,6 +190,12 @@ export interface ConnectedController extends SessionController {
   reuse(): ConnectedController;
   /** Makes this controller the one the agent's messages go to again (a switch that failed). */
   activate(): void;
+  /** Whether this agent process already holds session `sessionId`: created by `session/new` or
+   *  opened by `session/load` or `session/resume` on it. A harness may answer a second load of
+   *  such a session with no replay (Auggie 1.x), so the switcher opens it on a new process
+   *  (spec tui-sessions "Reopening a session the harness has already loaded"). Absent on
+   *  controllers made without a process (tests). */
+  holds?(sessionId: string): boolean;
 }
 
 export interface StartSessionOptions {
@@ -291,6 +297,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
     dispatch(event: ModelEvent): void;
   }
   const retired = new Set<string>();
+  // The sessions this process holds: created, loaded or resumed on it (`holds`).
+  const held = new Set<string>();
   // Set once `initialize` has named the profile; every core's handler asks it.
   let intercept: ((update: Parameters<NonNullable<ClientHandlerOptions["intercept"]>>[0]) => boolean) | null = null;
 
@@ -519,6 +527,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
 
       activate: () => activate(core),
 
+      holds: (sessionId: string) => held.has(sessionId),
+
       async newSession(cwd: string, directories: SessionDirectories = {}): Promise<void> {
         claim();
         let response;
@@ -532,6 +542,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           throw error;
         }
         failIfLoggedOut(response.configOptions, "new");
+        held.add(response.sessionId);
         dispatch({ type: "session_created", response, cwd, additionalDirectories: directories.additionalDirectories ?? [], agentInfo, agentCapabilitiesMeta, at: now() });
       },
 
@@ -547,6 +558,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         if (mode === "resume") {
           const response = await resumeSession(conn, agent, options.command, sessionId, cwd, { logger, ...sent });
           failIfLoggedOut(response.configOptions, "resume");
+          held.add(sessionId);
           dispatch({ type: "session_opened", response, at: now() });
           return mode;
         }
@@ -559,6 +571,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           handler.abortReplay();
           throw error;
         }
+        held.add(sessionId);
         // Behind every queued update, so the replay keeps its order.
         await handler.endReplay({ type: "session_opened", response, at: now() });
         return mode;

@@ -19,6 +19,7 @@ import { openSessionIndex } from "../../src/session/session-index.ts";
 import type { SessionSource } from "../../src/session/store.ts";
 import { createSessionSwitcher, type SessionSwitcher } from "../../src/session/switch.ts";
 import { fakeAgentCommand, rejectionOf } from "../agent/fake-agent-command.ts";
+import { alive, openReplayOnceWorld } from "./replay-once-world.ts";
 
 let switcher: SessionSwitcher | null = null;
 afterEach(async () => {
@@ -358,4 +359,43 @@ describe("harness rows and the install hint (configured-harnesses)", () => {
     const problem = await s.choose({ kind: "session", agent: "fake", current: true, sessionId: "nope", directory: "/", title: null } as never);
     expect(problem).not.toContain("install");
   }, 20000);
+});
+
+describe("reopening a session the harness process already holds (paseo-skill-and-feedback D9)", () => {
+  const replayOnceWorld = () => {
+    const world = openReplayOnceWorld();
+    switcher = world.switcher;
+    return world;
+  };
+
+  test("First open reuses the process: from a new session, opening s-a and then s-b starts no new harness process", async () => {
+    const { switcher, row, launched } = replayOnceWorld();
+    await switcher.start();
+    expect(launched()).toHaveLength(1);
+    expect(await switcher.choose(row("s-a"))).toBeNull();
+    expect(await switcher.choose(row("s-b"))).toBeNull();
+    expect(launched()).toHaveLength(1);
+  }, 20000);
+
+  test("Switching back: s-a, then s-b, then s-a again opens s-a on a new process, which replays all of it; the old process is closed", async () => {
+    const { switcher, row, launched, texts, events } = replayOnceWorld();
+    await switcher.start();
+    expect(await switcher.choose(row("s-a"))).toBeNull();
+    const first = texts();
+    expect(first).toBe(4);
+    expect(await switcher.choose(row("s-b"))).toBeNull();
+    expect(launched()).toHaveLength(1);
+    expect(await switcher.choose(row("s-a"))).toBeNull();
+    expect(launched()).toHaveLength(2);
+    expect(launched()[1]).not.toBe(launched()[0]);
+    expect(events.some((e) => e.event === "session_reopen_new_process")).toBe(true);
+    expect(texts()).toBe(first);
+    // The process that held s-a and s-b is closed as on any switch.
+    const oldPid = launched()[0] as number;
+    for (let i = 0; i < 250 && alive(oldPid); i++) await Bun.sleep(20);
+    expect(alive(oldPid)).toBe(false);
+    // s-b was never opened on the new process: it reuses it.
+    expect(await switcher.choose(row("s-b"))).toBeNull();
+    expect(launched()).toHaveLength(2);
+  }, 30000);
 });

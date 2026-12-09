@@ -132,6 +132,9 @@ export interface Scenario {
   readonly harness?: HarnessBehaviour;
   /** Overrides fields of the default initialize response. */
   initialize?(request: InitializeRequest): Partial<InitializeResponse> | void;
+  /** A `session/load` of a session this process already holds (created, loaded or resumed, and not
+   *  closed) answers with no replay, as Auggie 1.x does (the `replay-once` scenario). */
+  readonly replayOnce?: boolean;
   /** Called once, with the agent's host, when the agent is created. */
   attach?(host: ScenarioHost): void;
   /** Throws to refuse `session/new`, `session/load`, `session/resume` or `session/list` before any work (a daemon that is down). */
