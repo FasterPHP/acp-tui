@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+### Selection
+
+- In the conversation, Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn, Shift+Home and Shift+End extend the selection (or start one at the cursor's item), scrolling as they go, so more than a screen can be selected from the keyboard. Shift+drag is the terminal's own selection and is limited to what is on screen; a plain drag is acp-tui's and scrolls at the edges. The help says so.
+
+### Line breaks
+
+- Agent text and your own sent messages now break lines by one shared rule: no break before closing punctuation (`, . ; : ! ? ) ] }` and closing quotes) or after opening punctuation, so a row no longer starts with a comma. A lone mark after a space stays with the word before it, but a mark that starts a word (`.env`, `:8080`, `:smile:`) does not. A URL that fits on a row is kept whole, so PhpStorm detects it in full, and an over-long word that has to be cut keeps its closing punctuation with it. Runs of Chinese, Japanese and Korean text break between characters.
+- Your sent messages are wrapped the way agent text is, instead of by OpenTUI's word wrap.
+- The prompt box still uses OpenTUI's word wrap, which can break a URL after `/` or `.`, so a link wrapped there may open cut in PhpStorm. That needs a change in OpenTUI.
+
+### Prompt box
+
+- Scrolling the prompt box with the wheel no longer moves its cursor: the cursor is hidden while you scroll, and the next key or click puts it back where it was (a click places it where you clicked). Typing after scrolling lands where you were typing.
+- The cursor is a bar while the prompt box has a selection, under every `prompt.cursor` value, so a block cursor no longer looks like one more selected character.
+
+### Attention
+
+- A new setting, `attention.title_marker_seconds` (default `0`), sets how long a turn must run for its end to mark the terminal title while the pane is unfocused, so the marker now appears for every turn. `attention.long_turn_seconds` (still `30`) now sets only when the signal (the bell by default) is written.
+- A session run through Paseo no longer stays `running` because another client's turn ended without acp-tui seeing it.
+- Each attention decision is written to the debug log.
+
+### Sessions
+
+- Reopening a session that the harness process has already loaded (for example switching away and back within one harness) starts a fresh harness process, so the whole replay arrives. Auggie 1.x replays nothing on a second `session/load` in the same process. (Paseo's reload after a reset and `/add-dir` are unchanged.) Auggie replays only the part of a compacted session that it kept, and gives no sign that it has left the start out.
+
+### Setup
+
+- `acp-tui setup paseo` offers the bridge's `move-to-paseo` skill with paseo-acp-bridge 0.3.0 or later: a `skill` line says whether it is installed, and a last row in the list, `install` or `leave as is` (starting at `leave as is`), hands the terminal to `paseo-acp-bridge install-skill` after setup's own questions and writes. The bridge lists what it will do and asks for itself; acp-tui never installs the skill without that answer. Install it where your harnesses run: for a harness in a container, run `paseo-acp-bridge install-skill` there. `setup paseo` no longer says it never installs anything.
+
 ### Other changes
 
 - The update command for a package install is now `bun add -g acp-tui@latest` (or `npm install -g acp-tui@latest`), in the README, the Windows guide and acp-tui's messages. `bun update -g` and `npm update -g` keep to the installed minor release while acp-tui is 0.x, so they did not move 0.8.1 to 0.9.0.
