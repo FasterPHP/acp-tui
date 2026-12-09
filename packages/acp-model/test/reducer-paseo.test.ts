@@ -226,6 +226,54 @@ describe("turn state follows ACP v2 semantics: foreign turns and closed requests
     expect(markers(session).filter((m) => m.markerKind === "turn_end")).toHaveLength(1);
   });
 
+  // paseo-skill-and-feedback (spec tui-sessions "Own turn's end returns a Paseo session to idle").
+  test("Lost foreign end: a foreign turn started in the own turn, its end lost across a cut, is dropped by the own turn's end", () => {
+    const { session, states } = run(paseoSession(), [
+      { type: "prompt_sent", text: "go", at: 1 },
+      turn("started", 1, { origin: "self", turnId: "own-1" }),
+      turn("started", 2, { turnId: "foreign-1" }),
+      { type: "paseo_notification", method: "_paseo/connection", params: { state: "reconnecting", target: "home" }, at: 3 },
+      { type: "paseo_notification", method: "_paseo/connection", params: { state: "connected", target: "home" }, at: 8 },
+      turn("completed", 9, { origin: "self", turnId: "own-1" }),
+      { type: "prompt_response", stopReason: "end_turn", at: 10 },
+    ]);
+    expect(states.at(-2)).toBe("running");
+    expect(states.at(-1)).toBe("idle");
+    expect(session.foreignTurn).toBeNull();
+    expect(session.turn).toBeNull();
+  });
+
+  test("a foreign turn whose end names another turn is dropped by the own turn's end", () => {
+    const { session, states } = run(paseoSession(), [
+      { type: "prompt_sent", text: "go", at: 1 },
+      turn("started", 1, { origin: "self", turnId: "own-1" }),
+      turn("started", 2, { turnId: "foreign-1" }),
+      turn("completed", 5, { turnId: "foreign-1-other" }),
+      turn("completed", 9, { origin: "self", turnId: "own-1" }),
+      { type: "prompt_response", stopReason: "end_turn", at: 10 },
+    ]);
+    expect(states.at(-1)).toBe("idle");
+    expect(session.foreignTurn).toBeNull();
+  });
+
+  test("a foreign turn that interrupts the own turn (started after the own end, before the answer) keeps the session running", () => {
+    const { session, states } = run(paseoSession(), [
+      { type: "prompt_sent", text: "go", at: 1 },
+      turn("started", 1, { origin: "self", turnId: "own-1" }),
+      turn("cancelled", 4, { origin: "self", turnId: "own-1", reason: "Interrupted" }),
+      turn("started", 5, { turnId: "foreign-1" }),
+      { type: "prompt_response", stopReason: "cancelled", at: 6 },
+    ]);
+    expect(states.at(-1)).toBe("running");
+    expect(session.foreignTurn?.turnId).toBe("foreign-1");
+    expect(reduce(session, turn("completed", 9, { turnId: "foreign-1" })).state).toBe("idle");
+  });
+
+  test("an own turn's end without an open prompt leaves a known foreign turn alone", () => {
+    const running = reduce(paseoSession(), turn("started", 1));
+    expect(reduce(running, turn("completed", 2, { origin: "self", turnId: "own-1" }))).toBe(running);
+  });
+
   test("an interrupted foreign turn carries its state on the marker; a failed one ends with an error marker, as an own failed prompt", () => {
     let session = run(paseoSession(), [turn("started", 1), { type: "interrupt_requested", at: 2 }, turn("cancelled", 3, { reason: "Interrupted" })]).session;
     let end = markers(session).at(-1);
