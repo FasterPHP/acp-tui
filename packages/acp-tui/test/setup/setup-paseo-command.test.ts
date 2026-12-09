@@ -500,3 +500,153 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo", () => {
     expect(bad.err()).toContain("unknown argument --nope");
   });
 });
+
+// The move-to-paseo skill (paseo-skill-and-feedback, design D1; spec tui-paseo-setup "Agent skill
+// offered", "Skill row in the list", "Skill installed only through the bridge"). The bridge stub's
+// `install-skill` asks on its input and writes SKILL.md under the world's home only on `y`; here it
+// is run with its input piped (the terminal hand-over is in setup-paseo.pty.test.ts).
+describe.skipIf(WINDOWS)("acp-tui setup paseo: the move-to-paseo skill", () => {
+  const SKILL_BRIDGE = [...LISTED, "--agent-info", "paseo-acp-bridge@0.3.1"];
+  /** A runner answering the bridge's own question with `answer`; it records what ran and when. */
+  function runner(answer: string, events: string[]): NonNullable<SetupContext["skillRunner"]> {
+    return async (argv, options) => {
+      events.push(`run ${argv.slice(1).join(" ")}`);
+      const proc = Bun.spawn({ cmd: [...argv], env: { ...options.env }, stdin: "pipe", stdout: "pipe", stderr: "pipe" });
+      proc.stdin.write(`${answer}\n`);
+      await proc.stdin.end();
+      return await proc.exited;
+    };
+  }
+
+  test("Row with a new bridge: bridge 0.3.1 and no skill: the block reads skill not installed and the list ends with the row at leave as is", async () => {
+    const w = world(TWO, SKILL_BRIDGE);
+    const io = streams(true, ["q"]);
+    await runSetupCommand(["paseo", "--plain"], io, context(w));
+    expect(io.out()).toContain("  skill     not installed\n");
+    expect(io.out()).not.toContain("run paseo-acp-bridge install-skill to install it");
+    expect(io.out()).toMatch(/3 move-to-paseo skill \(for harnesses run directly\) +\[leave as is\]\n/);
+  });
+
+  test("Older bridge: 0.0.0-fake (and 0.2.1) with no install-skill: no skill line and no row", async () => {
+    for (const args of [LISTED, [...LISTED, "--agent-info", "paseo-acp-bridge@0.2.1"]]) {
+      const w = world(TWO, args);
+      const io = streams(true, ["q"]);
+      await runSetupCommand(["paseo", "--plain"], io, context(w));
+      expect(io.out()).not.toContain("  skill ");
+      expect(io.out()).not.toContain("move-to-paseo");
+    }
+  });
+
+  test("Older bridge by --help: a bridge that fails before answering is asked --help, and a usage without install-skill gives no line", async () => {
+    const w = world(TWO, null);
+    w.bridge(["--paseo-meta", "none"], { help: "plain" });
+    const io = streams(true, ["q"]);
+    await runSetupCommand(["paseo", "--plain"], io, context(w));
+    expect(io.out()).toContain("not checked: the bridge failed");
+    expect(io.out()).not.toContain("  skill ");
+    const v = world(TWO, null);
+    v.bridge(["--paseo-meta", "none"], { help: "skill" });
+    const withSkill = streams(true, ["q"]);
+    await runSetupCommand(["paseo", "--plain"], withSkill, context(v));
+    expect(withSkill.out()).toContain("  skill     not installed\n");
+  });
+
+  test("Installed and current: SKILL.md marked install-skill 0.3.1 and bridge 0.3.1: the row is fixed as installed (0.3.1) and nothing is handed over", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    w.writeSkill("0.3.1");
+    const events: string[] = [];
+    const io = streams(true, ["3l", ""]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("y", events) }))).toBe(0);
+    expect(io.out()).toContain("  skill     installed 0.3.1\n");
+    expect(io.out()).toMatch(/3 move-to-paseo skill \(for harnesses run directly\) +\[installed \(0\.3\.1\)\] +\(fixed\)\n/);
+    expect(events).toEqual([]);
+    expect(io.out()).not.toContain("Handing over");
+  });
+
+  test("Older skill: installed 0.3.0 with bridge 0.3.1 reads installed 0.3.0, the bridge has 0.3.1, and the row can install", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    w.writeSkill("0.3.0");
+    const io = streams(true, ["q"]);
+    await runSetupCommand(["paseo", "--plain"], io, context(w));
+    expect(io.out()).toContain("  skill     installed 0.3.0, the bridge has 0.3.1\n");
+    expect(io.out()).toMatch(/3 move-to-paseo skill \(for harnesses run directly\) +\[leave as is\]\n/);
+  });
+
+  test("Row at leave as is: Enter through the list hands nothing over", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    const events: string[] = [];
+    const io = streams(true, [""]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("y", events) }))).toBe(0);
+    expect(events).toEqual([]);
+    expect(w.skillRuns()).toEqual([]);
+    expect(existsSync(w.skillFile)).toBe(false);
+  });
+
+  test("Hand-over after the writes: claude to start in Paseo and the skill to install: written and reported first, then the hand-over line, install-skill without --yes, and the closing line", async () => {
+    const w = world(TWO, SKILL_BRIDGE);
+    const events: string[] = [];
+    const io = streams(true, ["1p 3i", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("y", events) }))).toBe(0);
+    const out = io.out();
+    expect(entry(readFileSync(w.file, "utf8"), "claude")).toMatchObject({ paseo_start: "always" });
+    expect(out.indexOf("kept a backup of the previous file")).toBeGreaterThan(0);
+    expect(out.indexOf("Handing over to paseo-acp-bridge install-skill, which lists what it will do and asks before changing anything:")).toBeGreaterThan(out.indexOf("kept a backup of the previous file"));
+    expect(w.skillRuns()).toEqual(["install-skill"]);
+    expect(events).toEqual(["run install-skill"]);
+    expect(readFileSync(w.skillFile, "utf8")).toContain("<!-- Written by paseo-acp-bridge install-skill 0.3.1.");
+    expect(out).toEndWith("\nThe move-to-paseo skill is installed (0.3.1).\n");
+  });
+
+  test("Skill only: every harness row as it started and the skill to install: nothing needs changing, nothing written, and still handed over", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    const events: string[] = [];
+    const io = streams(true, ["3i", ""]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("y", events) }))).toBe(0);
+    expect(io.out()).toContain("Nothing needs changing; ~/config/acp-tui/config.jsonc was not written.");
+    expect(backups(w)).toEqual([]);
+    expect(w.skillRuns()).toEqual(["install-skill"]);
+  });
+
+  test("Skill only with a declined preview, and with no harness provider: both still hand over", async () => {
+    const declined = world(TWO, SKILL_BRIDGE);
+    const io = streams(true, ["1p 3i", "", "n"]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(declined, { skillRunner: runner("y", []) }))).toBe(1);
+    expect(io.out()).toContain("Nothing was written.");
+    expect(declined.skillRuns()).toEqual(["install-skill"]);
+    const none = world(`{\n  "agent_servers": {\n    "zed": { "command": "zed-acp" },\n  },\n}\n`, SKILL_BRIDGE);
+    const noneIo = streams(true, ["1i", ""]);
+    expect(await runSetupCommand(["paseo", "--plain"], noneIo, context(none, { skillRunner: runner("y", []) }))).toBe(0);
+    expect(noneIo.out()).toContain("None of your harnesses has a Paseo provider available (zed)");
+    expect(none.skillRuns()).toEqual(["install-skill"]);
+  });
+
+  test("Declined in the bridge: n to the bridge's own question: the closing line says the skill was not installed, nothing was installed", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    const io = streams(true, ["3i", ""]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("n", []) }))).toBe(1);
+    expect(io.out()).toEndWith("\nThe move-to-paseo skill was not installed; nothing was installed.\n");
+    expect(existsSync(w.skillFile)).toBe(false);
+  });
+
+  test("Esc in the list hands nothing over", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    const io = streams(true, ["3i q"]);
+    await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("y", []) }));
+    expect(w.skillRuns()).toEqual([]);
+  });
+
+  test("Without a terminal: --harness claude=always --yes runs no install-skill and the skill line names the command; so do --check and --yes on a terminal", async () => {
+    const w = world(TWO, SKILL_BRIDGE);
+    const io = streams(false);
+    expect(await runSetupCommand(["paseo", "--harness", "claude=always", "--yes"], io, context(w, { skillRunner: runner("y", []) }))).toBe(0);
+    expect(io.out()).toContain("  skill     not installed\n    run paseo-acp-bridge install-skill to install it\n");
+    expect(w.skillRuns()).toEqual([]);
+    const check = streams(true);
+    await runSetupCommand(["paseo", "--check"], check, context(w));
+    expect(check.out()).toContain("    run paseo-acp-bridge install-skill to install it\n");
+    const yes = streams(true, [""]);
+    await runSetupCommand(["paseo", "--plain", "--yes"], yes, context(world(TWO_STARTED, SKILL_BRIDGE)));
+    expect(yes.out()).toContain("    run paseo-acp-bridge install-skill to install it\n");
+    expect(yes.out()).not.toContain("move-to-paseo skill (for");
+  });
+});

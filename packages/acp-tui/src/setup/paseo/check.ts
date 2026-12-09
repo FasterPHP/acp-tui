@@ -27,6 +27,7 @@ import { launchAgent, type LaunchedAgent } from "../../agent/launch.ts";
 import { isPathCommand, resolveProgram, type Env, type WhichFunction } from "../../agent/which.ts";
 import { paseoRunOf } from "../../agent/transport.ts";
 import { oneLine } from "../../session/session-index.ts";
+import { bridgeHasSkill, helpNamesSkill, readSkillInstalled, SKILL_HELP_MS, skillCommandLine, skillStateText, skillWanted, type SkillCheck } from "./skill.ts";
 
 /** How long the daemon check may take, from the bridge's start to its end. */
 export const DAEMON_CHECK_MS = 10_000;
@@ -70,6 +71,8 @@ export interface PaseoCheck {
   /** Where the bridge is, else null. */
   readonly bridge: string | null;
   readonly daemon: DaemonCheck;
+  /** The `move-to-paseo` skill, for a bridge that has `install-skill` (else null). */
+  readonly skill: SkillCheck | null;
 }
 
 /** Starts the bridge; default `launchAgent`. */
@@ -91,6 +94,8 @@ export interface PaseoCheckOptions {
   /** The daemon check's bound; default `DAEMON_CHECK_MS`. */
   readonly timeoutMs?: number;
   readonly launch?: BridgeLauncher;
+  /** The bound of `<bridge> --help` when the bridge's version is not known; default `SKILL_HELP_MS`. */
+  readonly helpTimeoutMs?: number;
 }
 
 /** Whether Paseo Desktop is installed, as the bridge decides it; null on Windows (not checked). */
@@ -175,6 +180,12 @@ async function endBridge(agent: LaunchedAgent, platform: NodeJS.Platform, limitM
  * is gone before the questions are shown).
  */
 export async function checkDaemon(bridge: PaseoBridgeSettings, options: PaseoCheckOptions = {}): Promise<DaemonCheck> {
+  return (await askBridge(bridge, options)).daemon;
+}
+
+/** `checkDaemon`, with the version the bridge reported in `initialize` (`agentInfo.version`, on one
+ *  line), or null when it gave none. */
+async function askBridge(bridge: PaseoBridgeSettings, options: PaseoCheckOptions): Promise<{ readonly daemon: DaemonCheck; readonly version: string | null }> {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
   const timeoutMs = options.timeoutMs ?? DAEMON_CHECK_MS;
@@ -185,8 +196,9 @@ export async function checkDaemon(bridge: PaseoBridgeSettings, options: PaseoChe
   try {
     agent = (options.launch ?? ((argv, o) => launchAgent(argv, { baseEnv: o.env, platform: o.platform, harness: "paseo-acp-bridge" })))(command, { env, platform });
   } catch (error) {
-    return { state: "failed", reason: reasonOf(error) };
+    return { daemon: { state: "failed", reason: reasonOf(error) }, version: null };
   }
+  let version: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<"timeout">((resolve) => {
     timer = setTimeout(() => resolve("timeout"), timeoutMs);
@@ -195,6 +207,8 @@ export async function checkDaemon(bridge: PaseoBridgeSettings, options: PaseoChe
   const ask = async (): Promise<DaemonCheck> => {
     const connection = createConnection(agent, NO_CLIENT);
     const response = await initializeAgent(connection, agent, command);
+    const reported = response.agentInfo?.version;
+    if (typeof reported === "string" && oneLine(reported).trim() !== "") version = oneLine(reported).trim();
     const meta = parsePaseoAgentMeta(response.agentCapabilities?._meta);
     if (meta === null || meta.daemon === null) return { state: "failed", reason: "it answered without Paseo's daemon state" };
     let providers: DaemonProvider[] | null = null;
@@ -219,7 +233,7 @@ export async function checkDaemon(bridge: PaseoBridgeSettings, options: PaseoChe
     clearTimeout(timer);
   }
   await endBridge(agent, platform, Math.max(1000, timeoutMs - (Date.now() - started)));
-  return result;
+  return { daemon: result, version };
 }
 
 /** Runs every check of `setup paseo`: Paseo, the bridge, then (when the bridge is installed) the
@@ -228,10 +242,20 @@ export async function checkPaseo(options: PaseoCheckOptions = {}): Promise<Paseo
   const bridge = options.bridge ?? DEFAULT_PASEO_BRIDGE;
   const bridgeCommand = bridge.command[0]!;
   const bridgePath = findProgram(bridgeCommand, options);
-  const daemon: DaemonCheck = bridgePath === null ? { state: "not-checked" } : await checkDaemon(bridge, options);
+  const asked = bridgePath === null ? null : await askBridge(bridge, options);
+  const daemon: DaemonCheck = asked?.daemon ?? { state: "not-checked" };
   // When the bridge answered, its own view of Paseo Desktop is used (design D5).
   const desktop = "daemon" in daemon && daemon.daemon.desktop ? true : desktopInstalled(options);
-  return { cli: findProgram("paseo", options), desktop, bridgeCommand, bridge: bridgePath, daemon };
+  // The skill (paseo-skill-and-feedback, design D1): by the version the bridge reported, else, when
+  // it gave none and failed early (not a bridge that hangs, already given its full bound), by its
+  // `--help`; read from the skill's own file, never by running anything.
+  const env = options.env ?? process.env;
+  let skill: SkillCheck | null = null;
+  if (asked !== null && (asked.version !== null || daemon.state === "failed")) {
+    const has = asked.version !== null ? bridgeHasSkill(asked.version) : await helpNamesSkill(bridge.command, { env, platform: options.platform ?? process.platform, timeoutMs: options.helpTimeoutMs ?? SKILL_HELP_MS });
+    if (has) skill = { bridgeVersion: asked.version, installed: readSkillInstalled(env) };
+  }
+  return { cli: findProgram("paseo", options), desktop, bridgeCommand, bridge: bridgePath, daemon, skill };
 }
 
 /** Whether the check found everything setup needs: Paseo, the bridge and a daemon that answers. */
@@ -256,6 +280,8 @@ export const PROVIDERS_HEADING = "Available providers:";
 export interface BlockOptions {
   /** Shortens a path for display (the home as `~`). */
   readonly short?: (path: string) => string;
+  /** Whether the list offers the skill; when it does not, the `skill` line names the command to run. */
+  readonly skillOffered?: boolean;
 }
 
 /** The check block: the components heading, then one row each for Paseo, the bridge and the daemon,
@@ -299,6 +325,10 @@ export function checkBlock(check: PaseoCheck, options: BlockOptions = {}): strin
     case "failed":
       row("daemon", `not checked: the bridge failed (${daemon.reason})`);
       break;
+  }
+  if (check.skill !== null) {
+    row("skill", skillStateText(check.skill));
+    if (options.skillOffered !== true && skillWanted(check.skill)) more(skillCommandLine(check.bridgeCommand));
   }
   const block = [CHECK_HEADING, ...rows.map((r) => `  ${r}`)];
   if ((daemon.state === "connected" || daemon.state === "unreachable") && daemon.providers !== null) {

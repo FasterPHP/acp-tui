@@ -14,6 +14,7 @@
 //
 // Exit status: 0 written or nothing to change; 1 refused, cancelled or not on a terminal; 2 a bad
 // argument. Nothing here loads OpenTUI or Solid.
+import type { SkillRunner } from "./paseo/skill.ts";
 import { harnessChoice, splitHarnessNames, type HarnessChoice } from "../config/harness-choice.ts";
 import { addedHarnesses, changeLines, commitChoice, planChoice, readSetupFile, shortPath, type ApplyOptions, type SetupFile } from "./apply.ts";
 import { detectHarnesses, installedHarnesses, type DetectOptions, type HarnessDetection } from "./detect.ts";
@@ -39,6 +40,8 @@ export interface SetupContext extends ApplyOptions {
   /** `setup paseo`'s check seams (the PATH lookup, Paseo Desktop's paths, the bridge's start, the
    *  bound); `env` and `platform` are the context's. */
   readonly paseo?: Omit<PaseoCheckOptions, "bridge" | "env" | "platform">;
+  /** How `setup paseo` runs the bridge's `install-skill`; default with the terminal inherited. */
+  readonly skillRunner?: SkillRunner;
 }
 
 /** The parts `setup` takes as its first word (setup-paseo-and-npm, design D5). */
