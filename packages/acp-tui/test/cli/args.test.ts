@@ -231,11 +231,17 @@ describe("cli --help text (task 5.1)", () => {
 
   test("names plain drag, shift+drag and f2 (lower case, task 12.8), and that native selection copies wrapped text (mvp-conversation task 5.9)", () => {
     const paragraph = HELP_TEXT.slice(HELP_TEXT.indexOf("Mouse and selection:"));
-    expect(paragraph).toMatch(/Plain drag in the conversation is acp-tui's own selection/);
-    expect(paragraph).toMatch(/shift\+drag is the terminal's native selection/);
-    expect(paragraph).toMatch(/f2\s+turns acp-tui's mouse reporting off and on/);
-    expect(paragraph).toMatch(/native selection copies text\s+wrapped as shown on screen/);
+    expect(paragraph).toMatch(/Plain drag in the conversation is acp-tui's selection/);
+    expect(paragraph).toMatch(/shift\+drag\s+is the terminal's native selection \(f2 toggles acp-tui's mouse\)/);
+    expect(paragraph).toMatch(/copies text wrapped as shown there/);
     for (const line of SELECTION_HELP) expect(HELP_TEXT).toContain(`  ${line}\n`);
+  });
+
+  // paseo-skill-and-feedback (spec tui-selection "Help names the screen limit").
+  test("Help names the screen limit: shift+drag reaches only the screen; plain drag or the shift keys select further", () => {
+    const paragraph = HELP_TEXT.slice(HELP_TEXT.indexOf("Mouse and selection:")).replace(/\s+/g, " ");
+    expect(paragraph).toContain("shift+drag is the terminal's native selection (f2 toggles acp-tui's mouse): it reaches only what is on screen");
+    expect(paragraph).toContain("it scrolls at the edges, and shift with up, down, pgup, pgdn, home or end extends it beyond the screen");
   });
 
   test("documents ACP_TUI_LOG and that it never contains prompt or message text", () => {

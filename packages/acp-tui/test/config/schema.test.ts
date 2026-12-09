@@ -58,7 +58,7 @@ describe("defaults (design D2)", () => {
       prompt: { cursor: "block_at_end", keep_drafts: true },
       density: "focus",
       interrupt: "double",
-      attention: { signal: "bell", long_turn_seconds: 30, title_marker: true },
+      attention: { signal: "bell", long_turn_seconds: 30, title_marker: true, title_marker_seconds: 0 },
       busy: { track_percent: 40, style: "gap" },
       activity: { linger_seconds: 1.5 },
       models: { group_by_provider: true, provider_separator: " / " },

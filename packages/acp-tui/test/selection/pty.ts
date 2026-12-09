@@ -25,3 +25,13 @@ export function osc52Payloads(raw: string): string[] {
   for (const m of raw.matchAll(/\x1b\]52;[^;]*;([A-Za-z0-9+/=]*)(?:\x07|\x1b\\)/g)) out.push(Buffer.from(m[1]!, "base64").toString("utf8"));
   return out;
 }
+
+/** The xterm sequences of the Shift keys that extend the conversation's selection (modifier 2). */
+export const SHIFT = {
+  up: "\x1b[1;2A",
+  down: "\x1b[1;2B",
+  pageUp: "\x1b[5;2~",
+  pageDown: "\x1b[6;2~",
+  home: "\x1b[1;2H",
+  end: "\x1b[1;2F",
+} as const;
