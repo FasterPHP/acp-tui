@@ -26,6 +26,7 @@ import { createHighlightedRows } from "./markdown/highlight.ts";
 import type { Row, Span } from "./markdown/types.ts";
 import { cardPadding, terminalFlags } from "./markdown/context.ts";
 import { MessageLayout } from "./markdown/layout.ts";
+import { userCardDrawn, userCardWidth } from "./user-card.ts";
 import { isPrimaryPress } from "../renderer/mouse.ts";
 import type { ConversationViewModel } from "./view-model.ts";
 import { sameTotals, type TurnTotals } from "./turn-totals.ts";
@@ -329,20 +330,21 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
                 {" ".repeat(cardPadding().columns)}
               </text>
             </box>
-            {/* Wrapped within the card less the bar and the padding on both sides (`cards.padding`;
-                window/heights.ts estimates the same), so the text never reaches the card's last
-                column or the conversation's right margin (Segments); the padding rows are the
-                text's margins, with the bar and the fill beside them. */}
+            {/* Wrapped by acp-tui (user-card.ts, the wrap of agent text) within the card less the
+                bar and the padding on both sides (`cards.padding`; window/heights.ts counts the
+                same rows), so the text never reaches the card's last column or the
+                conversation's right margin (Segments); the padding rows are the text's margins,
+                with the bar and the fill beside them. */}
             <text
-              wrapMode="word"
+              wrapMode="none"
               flexGrow={1}
               flexShrink={1}
               marginTop={cardPadding().rows}
               marginBottom={cardPadding().rows}
-              maxWidth={Math.max(1, ctx.width() - 1 - 2 * cardPadding().columns)}
+              maxWidth={userCardWidth(ctx.width(), cardPadding().columns)}
               {...theme.text("text")}
             >
-              {user().text.replace(/\n+$/, "")}
+              {userCardDrawn(user().text, userCardWidth(ctx.width(), cardPadding().columns))}
             </text>
           </box>
         );

@@ -4,8 +4,12 @@
 import { displayWidth } from "../../layout/segments.ts";
 import { elideUrl, isBareUrl, urlElision } from "./elide.ts";
 import type { Row, Span, SpanStyle } from "./types.ts";
+import { breakOpportunities, keepClosing } from "../line-breaks.ts";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** A span wrapped whole stands as this one character where break opportunities are found. */
+const OBJECT = "\ufffc";
 
 /** One line of inline content: the spans between hard breaks. */
 export type Line = readonly Span[];
@@ -148,8 +152,10 @@ export function cut(text: string, width: number, edge = true): [string, string] 
 }
 
 /**
- * Wraps one line of spans at `width` columns, breaking at spaces; a word longer than the width
- * breaks at the width (as M30's long word and URL do), except a bare URL where the terminal
+ * Wraps one line of spans at `width` columns, breaking where line-breaks.ts lets a row end (after
+ * spaces, never before closing or after opening punctuation, never inside a word or a URL); a
+ * word longer than the width breaks at the width (as M30's long word and URL do), its trailing
+ * closing punctuation kept off the start of a row, except a bare URL where the terminal
  * detects URLs itself (`urlElision`, elide.ts), which is shortened onto the row. The spaces a break consumes are dropped
  * from the rows, and each row records them (`joined`), so the projection rejoins the line as it
  * was. Leading spaces of the line are kept; trailing spaces are dropped. An empty line is one
@@ -163,30 +169,38 @@ export function wrapSpans(line: Line, width: number, edge = true): Row[] {
   const total = spansWidth(line);
   const last = line[line.length - 1];
   if (total < w || (last && fits(0, total, last.text))) return [{ spans: oneRow(line) }];
-  // Words (runs of non-space across spans) and the space runs between them.
-  const words: { pieces: Piece[]; width: number; space: boolean }[] = [];
+  // Words and the space runs between them, from the line's break opportunities (line-breaks.ts):
+  // a word runs from one opportunity to the next, less the spaces at its end. A span with a
+  // projection of its own (a tab, a substituted placeholder) is never split: it stands in the
+  // text the opportunities are found in as one object character. Decoration (no projection)
+  // splits like text.
+  const parts: { span: Span; start: number; end: number }[] = [];
+  let text = "";
   for (const s of line) {
-    if (whole(s)) {
-      // A span with a projection of its own (a tab, a substituted placeholder) is never split;
-      // decoration (no projection) splits like text.
-      const last = words[words.length - 1];
-      const piece = { span: s, text: s.text };
-      if (last && !last.space) {
-        last.pieces.push(piece);
-        last.width += displayWidth(s.text);
-      } else words.push({ pieces: [piece], width: displayWidth(s.text), space: false });
-      continue;
+    const t = whole(s) ? OBJECT : s.text;
+    parts.push({ span: s, start: text.length, end: text.length + t.length });
+    text += t;
+  }
+  const words: { pieces: Piece[]; width: number; space: boolean }[] = [];
+  const addWord = (from: number, to: number, space: boolean) => {
+    if (from >= to) return;
+    const pieces: Piece[] = [];
+    let width = 0;
+    for (const part of parts) {
+      if (part.end <= from || part.start >= to) continue;
+      const piece = whole(part.span) ? { span: part.span, text: part.span.text } : { span: part.span, text: part.span.text.slice(Math.max(from, part.start) - part.start, Math.min(to, part.end) - part.start) };
+      pieces.push(piece);
+      width += displayWidth(piece.text);
     }
-    for (const part of s.text.split(/( +)/)) {
-      if (part === "") continue;
-      const space = part[0] === " ";
-      const last = words[words.length - 1];
-      const piece = { span: s, text: part };
-      if (last && last.space === space) {
-        last.pieces.push(piece);
-        last.width += displayWidth(part);
-      } else words.push({ pieces: [piece], width: displayWidth(part), space });
-    }
+    words.push({ pieces, width, space });
+  };
+  let from = 0;
+  for (const to of [...breakOpportunities(text), text.length]) {
+    let end = to;
+    while (end > from && text[end - 1] === " ") end--;
+    addWord(from, end, false);
+    addWord(end, to, true);
+    from = to;
   }
 
   const rows: Row[] = [];
@@ -234,29 +248,60 @@ export function wrapSpans(line: Line, width: number, edge = true): Row[] {
       used += spansWidth(elided);
       continue;
     }
-    // Longer than a row: break it at the width, a grapheme at a time. An emoji's name (`named`)
-    // breaks like text, its first piece projecting the emoji and the others nothing.
-    for (const piece of word.pieces) {
-      let rest = piece.text;
-      let first = true;
-      while (rest !== "") {
-        if (used >= w) newRow("");
-        const [head, after] = cut(rest, w - used, edge);
-        if (used > 0 && !fits(used, displayWidth(head), head)) {
-          newRow("");
-          continue;
-        }
-        if (piece.span.named) {
-          current.push(first ? { ...piece.span, text: head } : { ...piece.span, text: head, projection: "" });
-          first = false;
-          used += displayWidth(head);
-          rest = after;
-          continue;
-        }
-        current.push(whole(piece.span) ? piece.span : { ...piece.span, text: nbsp(head) });
-        used += displayWidth(head);
-        rest = whole(piece.span) ? "" : after;
+    // Longer than a row: break it at the width, a grapheme at a time (a span with a projection
+    // of its own as one unit), keeping the word's trailing closing punctuation off the start of a
+    // row (`keepClosing`). An emoji's name (`named`) breaks like text, its first piece projecting
+    // the emoji and the others nothing.
+    const units: { piece: number; segment: string; index: number; width: number }[] = [];
+    let wordText = "";
+    word.pieces.forEach((p, i) => {
+      if (whole(p.span) && !p.span.named) {
+        units.push({ piece: i, segment: OBJECT, index: wordText.length, width: displayWidth(p.text) });
+        wordText += OBJECT;
+        return;
       }
+      for (const { segment, index } of graphemes.segment(p.text)) units.push({ piece: i, segment, index: wordText.length + index, width: displayWidth(segment) });
+      wordText += p.text;
+    });
+    const started = new Set<number>();
+    let k = 0;
+    while (k < units.length) {
+      if (used >= w) newRow("");
+      let j = k;
+      let taken = used;
+      while (j < units.length) {
+        const u = units[j]!;
+        const fit = edge ? fitsRow(taken, u.width, u.segment, w) : taken + u.width <= w;
+        if (!fit && !(j === k && used === 0)) break;
+        taken += u.width;
+        j++;
+        if (taken >= w) break;
+      }
+      if (j === k) {
+        newRow("");
+        continue;
+      }
+      if (j < units.length) j = keepClosing(wordText, units, k, j);
+      for (let a = k; a < j; ) {
+        let b = a;
+        while (b < j && units[b]!.piece === units[a]!.piece) b++;
+        const piece = word.pieces[units[a]!.piece]!;
+        const atomic = whole(piece.span) && !piece.span.named;
+        const chunk = atomic
+          ? piece.text
+          : units
+              .slice(a, b)
+              .map((u) => u.segment)
+              .join("");
+        if (atomic) current.push(piece.span);
+        else if (piece.span.named) current.push(started.has(units[a]!.piece) ? { ...piece.span, text: chunk, projection: "" } : { ...piece.span, text: chunk });
+        else current.push({ ...piece.span, text: nbsp(chunk) });
+        started.add(units[a]!.piece);
+        used += displayWidth(chunk);
+        a = b;
+      }
+      k = j;
+      if (k < units.length) newRow("");
     }
   }
   rows.push(joined === undefined ? { spans: mergeSpans(current) } : { spans: mergeSpans(current), joined });
