@@ -52,6 +52,7 @@ import { MarkdownRenderable } from "@opentui/core";
 import type { Item, PermissionRecordItem, PlanItem } from "acp-model";
 import { drawnCard, type CardLayout, type CardPart } from "../conversation/card.ts";
 import { VIEWER_TEXT, wrapLine, wrapWordsAt, type WordRow } from "../conversation/content.ts";
+import { userCardLineRows } from "../conversation/user-card.ts";
 import { numberedDiff } from "../conversation/diff.ts";
 import { permissionQuestionRows, planRows } from "../conversation/format.ts";
 import type { ConversationGlyphs } from "../conversation/glyphs.ts";
@@ -214,6 +215,31 @@ function wrappedSpans(out: RowSpan[], item: Renderable, text: TextNode, lines: L
     const end = to.at(-1) ?? lines.end(line);
     out.push(span(text.y - item.y + v, text.x - item.x, from, to, start, end));
   }
+}
+
+/**
+ * Spans of a user card's text, drawn from user-card.ts's rows (no wrap of OpenTUI's) at the text's
+ * width: each line of the message mapped onto its projection line, cell for cell.
+ */
+function userCardSpans(out: RowSpan[], item: Renderable, text: TextNode, message: string, lines: Lines): void {
+  let y = text.y - item.y;
+  userCardLineRows(message, text.width).forEach((rows, line) => {
+    // The wrap draws no-break spaces as spaces and drops the spaces that end a line: neither
+    // moves an offset.
+    const source = lines
+      .text(line)
+      .replace(/\u00a0/g, " ")
+      .replace(/ +$/, "");
+    const cells = line < lines.count ? mapBlockRows(rows, source, lines.start(line)) : null;
+    rows.forEach((_, r) => {
+      const row = cells?.[r];
+      if (row) {
+        if (row.blank && blankLine(lines, line)) out.push(blankSpan(y, text.x - item.x, row.start));
+        else out.push(span(y, text.x - item.x, row.from, row.to, row.start, row.end));
+      }
+      y += 1;
+    });
+  });
 }
 
 /** Whether projection line `line` is blank and has a newline after it (one between others). */
@@ -639,7 +665,7 @@ export function itemRows(item: Item, projection: Projection, node: Renderable, o
   switch (item.kind) {
     case "user_message": {
       const text = texts.find((t) => t.x - node.x >= 2 && t.plainText !== " ");
-      if (text) wrappedSpans(out, node, text, lines, 0);
+      if (text) userCardSpans(out, node, text, item.text, lines);
       break;
     }
     case "agent_message": {

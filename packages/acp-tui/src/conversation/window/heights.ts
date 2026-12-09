@@ -27,6 +27,7 @@ import type { ConversationGlyphs } from "../glyphs.ts";
 import { LIVE_GLYPHS } from "../live-glyphs.ts";
 import { cardPadding, terminalFlags } from "../markdown/context.ts";
 import { MessageLayout } from "../markdown/layout.ts";
+import { userCardRows, userCardWidth } from "../user-card.ts";
 
 /** What a measurement is valid for, besides the key and the width. */
 export interface HeightVersion {
@@ -111,59 +112,6 @@ export function wrappedRows(text: string, width: number): number {
   return rows;
 }
 
-/** The characters OpenTUI 0.5.12's word wrap may break after (besides spaces), found by probing
- *  `<text wrapMode="word">` with every ASCII punctuation character. */
-const BREAK_AFTER = "!(),\\-./:;?[\\\\\\]{}";
-/** Wide East Asian characters, each of which OpenTUI's word wrap may break before and after. */
-const WIDE = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\u3000-\\u303f";
-/** A line's pieces for `wordWrappedRows`: a run of spaces, one wide character, or a run of other
- *  characters up to and including a break character, or a run with none. */
-const PIECES = new RegExp(` +|[${WIDE}]|[^ ${BREAK_AFTER}${WIDE}]*[${BREAK_AFTER}]|[^ ${BREAK_AFTER}${WIDE}]+`, "gu");
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-
-/**
- * Display rows of `text` drawn by OpenTUI's `<text wrapMode="word">` at `width` columns (the user
- * card): greedy, breaking at spaces and after the characters in `BREAK_AFTER`, a piece that does
- * not fit moved to the next row and broken by character only when it is wider than a row, spaces
- * at the end of a row never starting one. A test holds it equal to OpenTUI's layout.
- */
-export function wordWrappedRows(text: string, width: number): number {
-  const w = Math.max(1, width);
-  let rows = 0;
-  for (const line of text.split("\n")) {
-    rows += 1;
-    let used = 0;
-    for (const piece of expandTabs(line).match(PIECES) ?? []) {
-      const pw = displayWidth(piece);
-      if (piece.startsWith(" ")) {
-        used = Math.min(w, used + pw);
-        continue;
-      }
-      if (used + pw <= w) {
-        used += pw;
-        continue;
-      }
-      if (used > 0) {
-        rows += 1;
-        used = 0;
-      }
-      if (pw <= w) {
-        used = pw;
-        continue;
-      }
-      for (const { segment } of graphemes.segment(piece)) {
-        const cw = displayWidth(segment);
-        if (used + cw > w && used > 0) {
-          rows += 1;
-          used = 0;
-        }
-        used += cw;
-      }
-    }
-  }
-  return rows;
-}
-
 /** Display rows of prose wrapped at spaces, as an expanded thought's card wraps it (`wrapWords`). */
 export function wordRows(text: string, width: number): number {
   let rows = 0;
@@ -192,7 +140,8 @@ export interface EstimateOptions {
 /**
  * An estimate of an item's height in rows at `width` terminal columns, collapsed or expanded,
  * without its margin (the blank rows above it). Mirrors items.tsx: one header row for thoughts,
- * tool calls and plans, plus the card when expanded; user messages wrap beside the bar;
+ * tool calls and plans, plus the card when expanded; user messages wrap beside the bar
+ * (user-card.ts, the rows items.tsx draws);
  * agent messages are Markdown behind the gutter.
  */
 export function estimateHeight(item: Item, width: number, expanded: boolean, options: EstimateOptions = {}): number {
@@ -204,7 +153,7 @@ export function estimateHeight(item: Item, width: number, expanded: boolean, opt
   const inner = Math.max(1, width - glyphs.gutterWidth - (options.flat ? displayWidth(glyphs.cardRule) : 0) - 2 * padColumns);
   switch (item.kind) {
     case "user_message":
-      return Math.max(1, wordWrappedRows(item.text.replace(/\n+$/, ""), width - 1 - 2 * padColumns)) + 2 * padRows;
+      return userCardRows(item.text, userCardWidth(width, padColumns)).length + 2 * padRows;
     case "agent_message":
       return markdownRows(item.text, body, glyphs, item.status !== "live");
     case "thought":

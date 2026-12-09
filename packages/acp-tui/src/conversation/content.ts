@@ -9,6 +9,7 @@ import { displayWidth, fitSegments, segmentsWidth, takeWidth, truncateEnd, type 
 import type { TokenName } from "../theme/index.ts";
 import { TERMINAL_UNAVAILABLE_NOTICE } from "./format.ts";
 import { toolTitleText } from "./tool-title.ts";
+import { breakOpportunities, keepClosing } from "./line-breaks.ts";
 import { numberedDiff, unifiedDiff, type DiffLine } from "./diff.ts";
 
 /** Labels and glyphs the viewer draws; one object so Phase 1 glyph sets can replace it. */
@@ -290,8 +291,8 @@ function sliceSegments(line: readonly Segment[], start: number, end: number): Se
 }
 
 /**
- * Splits one logical line of prose into display rows of at most `width` columns at word
- * boundaries (S2, IDE session B2: an expanded thought broke as `runni` / `ng it.`): a word that
+ * Splits one logical line of prose into display rows of at most `width` columns where
+ * line-breaks.ts lets a row end (S2, IDE session B2: an expanded thought broke as `runni` / `ng it.`): a word that
  * does not fit starts the next row, a word wider than a row is broken (graphemes kept whole),
  * and the spaces at a break are dropped unless they still fit the row. Leading spaces stay.
  * Each row carries the display column where it starts, for the selection's row maps.
@@ -310,7 +311,7 @@ export function wrapWordsAt(line: readonly Segment[], width: number): WordRow[] 
     rowEnd = next;
     used = 0;
   };
-  for (const token of text.match(/ +|[^ ]+/g) ?? []) {
+  for (const token of wordTokens(text)) {
     const tw = displayWidth(token);
     if (token.startsWith(" ")) {
       if (used + tw <= w) {
@@ -325,23 +326,50 @@ export function wrapWordsAt(line: readonly Segment[], width: number): WordRow[] 
       rowEnd = pos + token.length;
     } else {
       if (used > 0) breakRow(pos);
-      // A word wider than a row is broken; the last piece stays open for what follows.
-      let rest = token;
-      let p = pos;
-      while (rest !== "") {
-        let piece = takeWidth(rest, w - used);
-        if (piece === "") piece = Array.from(new Intl.Segmenter().segment(rest), (g) => g.segment)[0]!;
-        used += displayWidth(piece);
-        p += piece.length;
+      // A word wider than a row is broken, its trailing closing punctuation kept off the start
+      // of a row (`keepClosing`); the last piece stays open for what follows.
+      const units = Array.from(new Intl.Segmenter().segment(token), ({ segment, index }) => ({ segment, index }));
+      let k = 0;
+      while (k < units.length) {
+        let j = k;
+        while (j < units.length && (j === k || used + displayWidth(units[j]!.segment) <= w)) {
+          used += displayWidth(units[j]!.segment);
+          j++;
+        }
+        if (j < units.length) {
+          const kept = keepClosing(token, units, k, j);
+          for (let b = kept; b < j; b++) used -= displayWidth(units[b]!.segment);
+          j = kept;
+        }
+        const p = pos + (j < units.length ? units[j]!.index : token.length);
         rowEnd = p;
-        rest = rest.slice(piece.length);
-        if (rest !== "") breakRow(p);
+        k = j;
+        if (k < units.length) breakRow(p);
       }
     }
     pos += token.length;
   }
   if (ranges.length === 0 || rowEnd > rowStart) ranges.push([rowStart, rowEnd]);
   return ranges.map(([start, end]) => ({ segments: sliceSegments(line, start, end), col: displayWidth(text.slice(0, start)) }));
+}
+
+/** The words of a line of prose and the space runs between them, split where line-breaks.ts
+ *  lets a row end: a word may hold spaces the rule keeps (before closing punctuation). */
+function wordTokens(text: string): string[] {
+  const out: string[] = [];
+  let from = 0;
+  for (const to of [...breakOpportunities(text), text.length]) {
+    let end = to;
+    while (end > from && text[end - 1] === " ") end--;
+    // Leading spaces of the line, held to the word after them (before closing punctuation).
+    let start = from;
+    while (start < end && text[start] === " ") start++;
+    if (start > from) out.push(text.slice(from, start));
+    if (end > start) out.push(text.slice(start, end));
+    if (to > end) out.push(text.slice(end, to));
+    from = to;
+  }
+  return out;
 }
 
 /** `wrapWordsAt` without the columns: display rows of prose at `width`, broken at spaces. */
