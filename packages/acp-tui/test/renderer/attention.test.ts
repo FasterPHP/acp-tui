@@ -33,8 +33,8 @@ function fixture(settings: AttentionSettings | (() => AttentionSettings) = DEFAU
 }
 
 describe("defaults", () => {
-  test("BEL, 30 seconds", () => {
-    expect(DEFAULT_ATTENTION).toEqual({ signal: "bell", longTurnSeconds: 30 });
+  test("BEL, 30 seconds, the title marker on every turn", () => {
+    expect(DEFAULT_ATTENTION).toEqual({ signal: "bell", longTurnSeconds: 30, titleMarkerSeconds: 0 });
   });
 
   test("the four kinds, with fixed text and no agent bytes", () => {
@@ -255,12 +255,13 @@ describe("pending attention", () => {
     expect(f.attention.pending).toBe(false);
   });
 
-  test("not set by a short turn", () => {
+  test("Short turn pending: a 3-second turn makes attention pending under the defaults, and writes no signal", () => {
     const f = fixture();
     f.step("running");
-    f.advance(5);
+    f.advance(3);
     f.step("idle");
-    expect(f.attention.pending).toBe(false);
+    expect(f.attention.pending).toBe(true);
+    expect(f.written).toEqual([]);
   });
 
   test("set under signal none, though nothing is written", () => {
@@ -367,5 +368,89 @@ describe("pending attention cleared by interaction (installAttention)", () => {
     expect(w.renderer.processSingleMouseEvent).not.toBe(wrapped);
     expect(w.renderer.keyInput.processParsedKey).not.toBe(key);
     expect(w.renderer.listenerCount("focus")).toBe(0);
+  });
+});
+
+// paseo-skill-and-feedback (specs tui-config "Attention title marker threshold", tui-screen
+// "Attention decisions logged"): the pending mark and the signal have their own thresholds.
+describe("title marker threshold", () => {
+  test("Every turn by default: a 2-second turn marks and writes no signal", () => {
+    const f = fixture(attentionFromConfig({ signal: "bell", long_turn_seconds: 30, title_marker_seconds: 0 }));
+    f.step("running");
+    f.advance(2);
+    f.step("idle");
+    expect(f.attention.pending).toBe(true);
+    expect(f.written).toEqual([]);
+  });
+
+  test("Raised threshold: with 20 seconds a 12-second turn does not mark", () => {
+    const f = fixture(attentionFromConfig({ signal: "bell", long_turn_seconds: 30, title_marker_seconds: 20 }));
+    f.step("running");
+    f.advance(12);
+    f.step("idle");
+    expect(f.attention.pending).toBe(false);
+    expect(f.written).toEqual([]);
+  });
+
+  test("the marker threshold does not change the signal, nor the signal threshold the mark", () => {
+    const f = fixture(attentionFromConfig({ signal: "bell", long_turn_seconds: 10, title_marker_seconds: 20 }));
+    f.step("running");
+    f.advance(12);
+    f.step("idle");
+    expect(f.written).toEqual([BEL]);
+    expect(f.attention.pending).toBe(false);
+  });
+
+  test("a permission request marks and signals whatever the thresholds", () => {
+    const f = fixture(attentionFromConfig({ signal: "bell", long_turn_seconds: 30, title_marker_seconds: 60 }));
+    f.step("running");
+    f.step("requires_action");
+    expect(f.attention.pending).toBe(true);
+    expect(f.written).toEqual([BEL]);
+  });
+});
+
+describe("attention decisions logged", () => {
+  function logged(settings: AttentionSettings = DEFAULT_ATTENTION) {
+    let time = 1_000_000;
+    const lines: Record<string, unknown>[] = [];
+    const attention = createAttention({ settings, write: () => undefined, now: () => time, logger: { enabled: true, log: (entry) => void lines.push({ ...entry }) } });
+    let current: Session = createSession();
+    const step = (state: TurnState) => {
+      const previous = current;
+      current = { ...current, state };
+      attention.observe(current, previous);
+    };
+    return { attention, lines, step, advance: (seconds: number) => void (time += seconds * 1000) };
+  }
+
+  test("Short turn logged: its length, pending true and the signal skipped as below the threshold", () => {
+    const f = logged();
+    f.step("running");
+    f.advance(5);
+    f.step("idle");
+    expect(f.lines).toEqual([{ event: "attention", kind: "turn_end", ms: 5000, focused: false, pending: true, signal: "skipped", skipped: "below_threshold" }]);
+  });
+
+  test("a long turn, a permission request, a focused pane and signal none each log their decision", () => {
+    const f = logged();
+    f.step("running");
+    f.advance(45);
+    f.step("idle");
+    f.step("running");
+    f.step("requires_action");
+    f.attention.setFocused(true);
+    f.step("running");
+    f.advance(1);
+    f.step("idle");
+    expect(f.lines).toEqual([
+      { event: "attention", kind: "turn_end", ms: 45000, focused: false, pending: true, signal: "bell" },
+      { event: "attention", kind: "requires_action", ms: null, focused: false, pending: true, signal: "bell" },
+      { event: "attention", kind: "turn_end", ms: 1000, focused: true, pending: false, signal: "skipped", skipped: "focused" },
+    ]);
+    const none = logged({ signal: "none", longTurnSeconds: 1 });
+    none.step("running");
+    none.step("requires_action");
+    expect(none.lines).toEqual([{ event: "attention", kind: "requires_action", ms: null, focused: false, pending: true, signal: "skipped", skipped: "signal_none" }]);
   });
 });
