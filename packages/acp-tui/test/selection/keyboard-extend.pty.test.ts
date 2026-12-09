@@ -141,6 +141,28 @@ describe("Selection extended from the keyboard", () => {
   }, 40000);
 });
 
+describe("The ends of the conversation", () => {
+  test("Shift+PgDn past the end reaches the end of the last item", async () => {
+    const r = await fixtures();
+    for (let i = 0; i < 8; i++) await shift(r, "pageDown");
+    r.session.sendKeys("Ctrl+C");
+    const text = await copied(r.session, 1);
+    expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
+    expect(text.endsWith("● third item")).toBe(true);
+  }, 40000);
+
+  test("Shift+PgUp past the top reaches the start of the first item", async () => {
+    const r = await fixtures();
+    r.session.sendKeys("End");
+    await r.session.waitFor((p) => p.screenText().some((l) => l.startsWith("  ● third item")), 5000);
+    for (let i = 0; i < 8; i++) await shift(r, "pageUp");
+    r.session.sendKeys("Ctrl+C");
+    const text = await copied(r.session, 1);
+    expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
+    expect(text.endsWith("● third item")).toBe(true);
+  }, 40000);
+});
+
 describe("Shift keys by focus", () => {
   test("Shift+Home in the prompt box selects its text; after Tab, Shift+Up starts a selection in the conversation and the draft is unchanged", async () => {
     const r = await fixtures();
