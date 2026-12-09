@@ -1,6 +1,6 @@
 // The wheel override's bookkeeping (../../src/app/prompt-wheel.ts) over a stand-in for OpenTUI's
-// textarea whose `handleScroll` moves the cursor with the view, as 0.6.6's does. The behaviour under
-// the real textarea is in prompt-wheel.pty.test.ts.
+// textarea: a hundred visual rows of ten offsets each, with the editor view's visual cursor moves.
+// The behaviour under the real textarea is in prompt-wheel.pty.test.ts.
 import { describe, expect, test } from "bun:test";
 import { installPromptWheel } from "../../src/app/prompt-wheel.ts";
 
@@ -22,12 +22,14 @@ function fakeTextarea() {
         t.cursorOffset = offset;
         calls.push(`cursor ${offset}`);
       },
+      getTotalVirtualLineCount: () => 100,
+      getVisualCursor: () => ({ visualRow: Math.floor(t.cursorOffset / 10) - view.offsetY }),
+      moveUpVisual: () => void (t.cursorOffset = Math.max(0, t.cursorOffset - 10)),
+      moveDownVisual: () => void (t.cursorOffset += 10),
     },
-    // OpenTUI's: the view moves by the step and the cursor with it (clamped at the top).
-    handleScroll(event: { scroll: { direction: "up" | "down"; delta: number } }) {
-      const y = Math.max(0, view.offsetY + (event.scroll.direction === "up" ? -event.scroll.delta : event.scroll.delta));
-      t.cursorOffset -= (view.offsetY - y) * 10;
-      view.offsetY = y;
+    // OpenTUI's own, which the override replaces for vertical steps.
+    handleScroll(_event: { scroll: { direction: "up" | "down"; delta: number } }) {
+      calls.push("opentui");
     },
   };
   return { t, view, calls };
@@ -46,6 +48,24 @@ describe("installPromptWheel", () => {
     expect(wheel.pending()).toEqual({ offset: 200, viewX: 0, viewY: 20 });
   });
 
+  test("each step moves the hidden cursor to the new view's middle row, then sets the view without moving it", () => {
+    // The cursor on the view's last row, as at the end of a pasted paragraph: OpenTUI's own step
+    // would leave it there, and the view would follow it straight back.
+    const { t, view, calls } = fakeTextarea();
+    t.cursorOffset = 279;
+    installPromptWheel(t, { hide: () => {} });
+    t.handleScroll(up());
+    expect(view.offsetY).toBe(19);
+    expect(Math.floor(t.cursorOffset / 10)).toBe(22);
+    t.handleScroll(up(3));
+    expect(view.offsetY).toBe(16);
+    expect(Math.floor(t.cursorOffset / 10)).toBe(19);
+    t.handleScroll({ scroll: { direction: "down" as const, delta: 1 } } as never);
+    expect(view.offsetY).toBe(17);
+    expect(Math.floor(t.cursorOffset / 10)).toBe(20);
+    expect(calls).toEqual(["viewport 0,19,false", "render", "viewport 0,16,false", "render", "viewport 0,17,false", "render"]);
+  });
+
   test("a step that scrolls nothing remembers nothing", () => {
     const { t, view } = fakeTextarea();
     view.offsetY = 0;
@@ -61,6 +81,7 @@ describe("installPromptWheel", () => {
     const hidden: boolean[] = [];
     const wheel = installPromptWheel(t, { hide: (h) => hidden.push(h) });
     t.handleScroll(up(5));
+    calls.length = 0;
     wheel.restore();
     expect(t.cursorOffset).toBe(200);
     expect(calls).toEqual(["cursor 200", "viewport 0,20,false", "render"]);
@@ -86,7 +107,8 @@ describe("installPromptWheel", () => {
     const wheel = installPromptWheel(t, { hide: (h) => hidden.push(h) });
     t.handleScroll(up(2));
     wheel.cancel();
-    expect(t.cursorOffset).toBe(180);
+    // The middle row of the view the step left: rows 18 to 25, so row 21.
+    expect(t.cursorOffset).toBe(210);
     expect(hidden).toEqual([true, false]);
     expect(wheel.pending()).toBeNull();
   });

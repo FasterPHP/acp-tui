@@ -11,6 +11,13 @@
 // The override is the instance's `handleScroll`, the narrowest hook: `onMouseEvent` calls it only for
 // scroll events, so clicks, drags and selection are untouched. It depends on OpenTUI's internals, and
 // the PTY tests in test/app/prompt-wheel.pty.test.ts fail if an upgrade changes them.
+//
+// Vertical steps are not left to OpenTUI's own `setViewport(..., moveCursor = true)`: it keeps the
+// cursor wherever the first row of the cursor's logical line is in view, so with the cursor on a
+// wrapped line's later row (the end of a pasted paragraph, say) and that row on the view's edge, the
+// view follows the cursor straight back at the next frame and the wheel moves at most one row. So the
+// override moves the hidden cursor by visual rows to the middle row of the new view itself, then sets
+// the view without moving the cursor; the place it goes back to is remembered as before.
 
 /** Where the cursor was before the wheel moved it, and the view's scroll offsets then. */
 export interface WheelRestore {
@@ -28,6 +35,11 @@ export interface WheelTextarea {
     getViewport(): { offsetX: number; offsetY: number; width: number; height: number };
     setViewport(x: number, y: number, width: number, height: number, moveCursor?: boolean): void;
     setCursorByOffset(offset: number): void;
+    getTotalVirtualLineCount(): number;
+    /** The cursor's row is relative to the view's first row. */
+    getVisualCursor(): { visualRow: number };
+    moveUpVisual(): void;
+    moveDownVisual(): void;
   };
 }
 
@@ -55,13 +67,36 @@ export function installPromptWheel(input: WheelTextarea, options: PromptWheelOpt
   const original = target.handleScroll;
   let remembered: WheelRestore | null = null;
 
+  const remember = (was: { offsetX: number; offsetY: number }): void => {
+    if (remembered !== null) return;
+    remembered = { offset: input.cursorOffset, viewX: was.offsetX, viewY: was.offsetY };
+    options.hide(true);
+  };
+
   target.handleScroll = function (this: unknown, event: unknown) {
     if (input.isDestroyed) return original.call(input, event);
-    const was = input.editorView.getViewport();
+    const view = input.editorView;
+    const was = view.getViewport();
+    const scroll = (event as { scroll?: { direction?: string; delta?: number } }).scroll;
+    if (scroll && (scroll.direction === "up" || scroll.direction === "down")) {
+      const delta = scroll.delta ?? 1;
+      const bottom = Math.max(0, view.getTotalVirtualLineCount() - was.height);
+      const y = scroll.direction === "up" ? Math.max(0, was.offsetY - delta) : Math.min(was.offsetY + delta, bottom);
+      // A step that scrolls nothing (already at the top or the bottom) moves no cursor.
+      if (y === was.offsetY) return;
+      remember(was);
+      // The cursor first, to the new view's middle row, so that the view never has to follow it.
+      let rows = y + Math.floor((was.height - 1) / 2) - (was.offsetY + view.getVisualCursor().visualRow);
+      for (; rows < 0; rows++) view.moveUpVisual();
+      for (; rows > 0; rows--) view.moveDownVisual();
+      view.setViewport(was.offsetX, y, was.width, was.height, false);
+      input.requestRender();
+      return;
+    }
+    // Sideways (only without wrapping): OpenTUI's own step, the cursor's place taken before it.
     const before: WheelRestore = remembered ?? { offset: input.cursorOffset, viewX: was.offsetX, viewY: was.offsetY };
     original.call(input, event);
-    const now = input.editorView.getViewport();
-    // A step that scrolls nothing (already at the top or the bottom) moves no cursor.
+    const now = view.getViewport();
     if (remembered !== null || (now.offsetY === was.offsetY && now.offsetX === was.offsetX)) return;
     remembered = before;
     options.hide(true);

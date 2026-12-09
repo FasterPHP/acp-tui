@@ -85,6 +85,28 @@ describe("Wheel over the prompt box keeps the cursor", () => {
     expect(rowOf(s, "line 15")).toBe(-1);
   }, 30000);
 
+  test("Pasted wrapped paragraphs, the cursor at their end: the wheel keeps scrolling", async () => {
+    // OpenTUI's own step keeps a cursor on a wrapped line's last row where it is, on the view's edge,
+    // and the view followed it back: the wheel moved one row and stopped.
+    const s = start();
+    await s.waitFor(READY, 10000);
+    const words = "lorem ipsum dolor sit amet ".repeat(5).trimEnd();
+    s.paste(Array.from({ length: 30 }, (_, i) => `line ${i + 1} ${words}`).join("\n"));
+    await s.waitFor((p) => promptText(p).some((l) => l.startsWith("line 30 ")), 5000);
+    const starts = (p: PtySession, n: number) => promptText(p).some((l) => l.startsWith(`line ${n} `));
+    // One notch at a time, with room for a frame between them as a hand on the wheel gives: a burst
+    // is handled before any frame, so the view never got the chance to follow the cursor back.
+    const top = s.screenText().findIndex((l) => l.startsWith("╭"));
+    for (let i = 0; i < 20; i++) {
+      s.mouseWheel(10, top + 3, WHEEL_UP);
+      await Bun.sleep(50);
+    }
+    await s.waitFor((p) => starts(p, 18) && !starts(p, 30), 5000);
+    s.sendKeys({ text: "!" });
+    await s.waitFor((p) => promptText(p).some((l) => l.endsWith("amet!")), 5000);
+    expect(starts(s, 18)).toBe(false);
+  }, 30000);
+
   test("Restored on a key: End shows the cursor at the end of line 30, in view", async () => {
     const s = start();
     await thirtyLines(s);
