@@ -32,9 +32,11 @@ export function cursorAtEnd(text: string, offset: number): boolean {
 }
 
 /** The shape a setting gives, blinking as OpenTUI's default cursor does (the block acp-tui drew
- *  before `prompt.cursor` existed). */
-export function promptCursorStyle(setting: PromptCursor, atEnd: boolean): PromptCursorStyle {
-  const block = setting === "block" || (setting === "block_at_end" && atEnd);
+ *  before `prompt.cursor` existed). While the prompt box has a selection it is a bar whatever the
+ *  setting (Marcus, 9 December 2026: a block beside a selection looks like one more selected
+ *  character). */
+export function promptCursorStyle(setting: PromptCursor, atEnd: boolean, selecting = false): PromptCursorStyle {
+  const block = !selecting && (setting === "block" || (setting === "block_at_end" && atEnd));
   return { style: block ? "block" : "line", blinking: true };
 }
 

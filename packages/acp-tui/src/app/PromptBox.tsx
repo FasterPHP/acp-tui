@@ -69,6 +69,7 @@ import { indexAtColumn, columnOffset } from "./mentions.ts";
 import { FLAT_SELECTION_MARK, paintFlatSelection } from "./prompt-selection.ts";
 import { createPromptUndo } from "./prompt-undo.ts";
 import { createPromptHold } from "./prompt-hold.ts";
+import { installPromptWheel, type PromptWheel } from "./prompt-wheel.ts";
 
 /** The notice for Enter while a session is being opened (spec tui-sessions "Submit during load"). */
 export const HISTORY_LOADING_NOTICE = "the history is still loading; prompt kept";
@@ -112,6 +113,10 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   const { keymap, keyMap, controller } = useKeys();
   const renderer = useRenderer();
   let input: TextareaRenderable | undefined;
+  // The wheel over the text hides the cursor and remembers its place until the next key or click
+  // (./prompt-wheel.ts; spec tui-layout "Wheel over the prompt box keeps the cursor").
+  let wheel: PromptWheel | undefined;
+  const [wheelHidden, setWheelHidden] = createSignal(false);
 
   const [lines, setLines] = createSignal(1);
   // An agent command from the slash menu and its input hint, shown muted after it as the
@@ -121,22 +126,31 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   // The cursor's shape (spec tui-layout "Prompt box cursor"): `prompt.cursor`, and for
   // `block_at_end` whether the cursor is after the end of the text.
   const [atEnd, setAtEnd] = createSignal(true);
+  // Whether the textarea has a selection, by mouse or keys: the cursor is a bar then (spec tui-layout
+  // "Prompt box cursor"; paseo-skill-and-feedback design D7).
+  const [selecting, setSelecting] = createSignal(false);
   let syncedOffset = -1;
   const syncCursor = () => {
     if (!input || input.isDestroyed) return;
     syncedOffset = input.cursorOffset;
     setAtEnd(cursorAtEnd(input.plainText, syncedOffset));
+    setSelecting(input.hasSelection());
   };
   // OpenTUI reports only the cursor moves it makes through the edit buffer (keys, edits). A mouse
   // click or drag moves it through the editor view's selection, an undo or a programmatic edit
   // after the content event, none of which raise `onCursorChange`: so each frame checks whether
   // the cursor is where the shape was last set for (task 12.1; spec tui-layout "Prompt box cursor").
+  // The selection is checked the same way, since a selection made or cleared by the mouse, by Ctrl+A
+  // or by an edit raises no event either. While the wheel has moved the hidden cursor, the shape stays
+  // what it was: the cursor goes back there on the next key (./prompt-wheel.ts).
   const onCursorFrame = () => {
-    if (input && !input.isDestroyed && input.cursorOffset !== syncedOffset) syncCursor();
+    if (!input || input.isDestroyed || wheel?.pending()) return;
+    if (input.cursorOffset !== syncedOffset) syncCursor();
+    else if (input.hasSelection() !== selecting()) setSelecting(input.hasSelection());
   };
   renderer.on(CliRenderEvents.FRAME, onCursorFrame);
   onCleanup(() => renderer.off(CliRenderEvents.FRAME, onCursorFrame));
-  const cursorStyle = createMemo(() => promptCursorStyle(config().prompt.cursor, atEnd()));
+  const cursorStyle = createMemo(() => promptCursorStyle(config().prompt.cursor, atEnd(), selecting()));
   const measure = () => {
     if (!input) return;
     // `virtualLineCount` counts only the rows in the viewport; the total includes wrapped rows.
@@ -266,6 +280,11 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     renderer.off("focus", onTerminalFocus);
   });
   createEffect(on(focused, () => cursorFocus.promptFocusChanged(), { defer: true }));
+  // Focus leaving puts the cursor back where it was before the wheel, so focus returning finds it
+  // there (spec tui-layout "Cursor restored after wheel scrolling"); OpenTUI draws no cursor without
+  // focus, so showing it again is harmless. The wheel also scrolls the prompt box while the
+  // conversation has focus, so focus arriving puts it back too.
+  createEffect(on(focused, () => wheel?.restore(), { defer: true }));
   // OpenTUI writes the cursor's colour in the first frame that shows the cursor (./cursor-colour.ts).
   cursorColour?.markDirty();
   createEffect(on(focused, () => cursorColour?.markDirty(), { defer: true }));
@@ -353,6 +372,28 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
 
   onMount(() => {
     if (!input) return;
+    const textarea = input;
+    const promptWheel = installPromptWheel(textarea, {
+      hide: (hidden) => {
+        setWheelHidden(hidden);
+        // Set at once as well: the frame that scrolls must already draw no cursor.
+        if (!textarea.isDestroyed) textarea.showCursor = !hidden && (cursorColour ? cursorColour.ready() : true);
+      },
+    });
+    wheel = promptWheel;
+    // The next key or paste that reaches the prompt box first puts the cursor back. Prepended, so it
+    // runs before the key map's layers and the textarea's own handling.
+    const beforeInput = () => {
+      if (store.ui.focus === "prompt") promptWheel.restore();
+    };
+    renderer.keyInput.prependListener("keypress", beforeInput);
+    renderer.keyInput.prependListener("paste", beforeInput);
+    onCleanup(() => {
+      renderer.keyInput.off("keypress", beforeInput);
+      renderer.keyInput.off("paste", beforeInput);
+      promptWheel.dispose();
+      wheel = undefined;
+    });
     const remove = registerContext(
       keymap,
       keyMap,
@@ -409,6 +450,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       const before = existing === "" ? "" : `${existing}\n\n`;
       const shift = before.length;
       const next: Mention[] = [...(shift === 0 ? [] : mentions.current()), ...draft.mentions.map((m) => ({ ...m, start: m.start + shift, end: m.end + shift }))];
+      wheel?.cancel();
       mentions.replaceAll(before + draft.text, draft.cursor + shift, next);
       setCommandHint(null);
       undo.reset();
@@ -417,6 +459,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     };
     const replaceDraft = (draft: Draft | null): void => {
       if (!input || input.isDestroyed) return;
+      wheel?.cancel();
       mentions.replaceAll(draft?.text ?? "", draft?.cursor ?? 0, draft?.mentions ?? []);
       setCommandHint(null);
       undo.reset();
@@ -425,10 +468,11 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     const composer: ComposerHandle = {
       draft: draftNow,
       restore: restoreDraft,
-      clear: () => input?.clear(),
+      clear: () => (wheel?.cancel(), input?.clear()),
       empty: () => (input?.plainText ?? "") === "",
       insertCommand: (text, hint) => {
         if (!input) return;
+        wheel?.cancel();
         const empty = input.plainText === "";
         const inserted = promptInput(text);
         undo.atomic(() => input?.insertText(inserted));
@@ -446,7 +490,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       },
     };
     controller.setComposer(composer);
-    const unbindDrafts = drafts?.bind({ draft: draftNow, restore: restoreDraft, clear: () => input?.clear(), replace: replaceDraft });
+    const unbindDrafts = drafts?.bind({ draft: draftNow, restore: restoreDraft, clear: () => (wheel?.cancel(), input?.clear()), replace: replaceDraft });
     onCleanup(() => unbindDrafts?.());
     // Under the flat theme the selection is a marked colour that becomes inverse video here (see
     // ./prompt-selection.ts); with fills the textarea draws `surface.selection` itself.
@@ -503,6 +547,8 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
           }}
           cursorStyle={cursorStyle()}
           onCursorChange={() => {
+            // The wheel moves the cursor while it is hidden; it is put back on the next key.
+            if (wheel?.pending()) return;
             syncCursor();
             mentions.cursorChanged();
           }}
@@ -511,6 +557,11 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
             undo.keyDown(key);
             mentions.keyDown(key);
           }}
+          // A click in the text after wheel scrolling places the cursor where clicked (OpenTUI's own
+          // click handling) instead of where it was before the wheel.
+          onMouseDown={(event) => {
+            if (isPrimaryPress(event)) wheel?.cancel();
+          }}
           syntaxStyle={mentions.syntaxStyle}
           onSizeChange={measure}
           onPaste={onPaste}
@@ -518,7 +569,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
           textColor={theme.color("text")}
           focusedTextColor={theme.color("text")}
           placeholderColor={theme.color("muted")}
-          showCursor={cursorColour ? cursorColour.ready() : true}
+          showCursor={!wheelHidden() && (cursorColour ? cursorColour.ready() : true)}
           cursorColor={cursorColour?.colour() ?? theme.color("text")}
         />
         {side(` ${PROMPT_FRAME.vertical}`)}
