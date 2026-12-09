@@ -1694,7 +1694,13 @@
                   "previousTool",
                   "nextTool",
                   "openLink",
-                  "expandOutput"
+                  "expandOutput",
+                  "extendUp",
+                  "extendDown",
+                  "extendPageUp",
+                  "extendPageDown",
+                  "extendFirst",
+                  "extendLast"
                 ]
               },
               {
@@ -1702,7 +1708,7 @@
               }
             ]
           },
-          "description": "Keys of the conversation context, each mapped to one of its actions or to null to remove the binding. Its actions: up, down, first, last, toggle, back, copyItem, copyItemMarkdown, export, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, openLink, expandOutput."
+          "description": "Keys of the conversation context, each mapped to one of its actions or to null to remove the binding. Its actions: up, down, first, last, toggle, back, copyItem, copyItemMarkdown, export, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, openLink, expandOutput, extendUp, extendDown, extendPageUp, extendPageDown, extendFirst, extendLast."
         },
         "card": {
           "type": "object",

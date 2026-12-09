@@ -174,6 +174,13 @@ describe("loadKeyMap", () => {
       o: "openLink",
       // mvp-rendering (task 9.3, design open question 6): `a` ("all") shows a tool's whole output.
       a: "expandOutput",
+      // paseo-skill-and-feedback (design D2): the Shift keys extend the selection.
+      "shift+up": "extendUp",
+      "shift+down": "extendDown",
+      "shift+pageup": "extendPageUp",
+      "shift+pagedown": "extendPageDown",
+      "shift+home": "extendFirst",
+      "shift+end": "extendLast",
     });
     // The three single-density actions are gone (day-two-feedback task 13.7): only the cycle remains.
     for (const action of ["densityCompact", "densityVerbose", "densityFocus"]) {

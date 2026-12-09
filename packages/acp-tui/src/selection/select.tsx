@@ -41,6 +41,14 @@
 //   with the conversation focused. All four are palette commands. A notice in
 //   the prompt box's top border names the path or says nothing was copied.
 //   Esc clears the selection (again through the `selection` context).
+// - Keys (paseo-skill-and-feedback design D2; spec tui-selection "Selection extended from the
+//   keyboard"): with the conversation focused, Shift+Up and Shift+Down move the selection's free
+//   end by one screen row, Shift+PgUp and Shift+PgDn by the conversation's height less two rows,
+//   Shift+Home and Shift+End to the start of the first item and the end of the last. The free end
+//   is put on a screen cell (keeping its column from key to key) and hit as a drag's would be, the
+//   conversation scrolling first when that cell is outside the viewport; with no selection, the
+//   first key starts one at the cursor's item (from its start going down, its end going up). The
+//   keys never copy; Ctrl+C does.
 // - The prompt box's selection (day-two-feedback; the textarea owns it, src/app/prompt-selection.ts):
 //   Ctrl+C and Ctrl+Shift+C copy it first while the prompt box has focus, Esc clears it first,
 //   Ctrl+X cuts it (a global layer on the `prompt` context's `cut`, which acts only with the prompt
@@ -59,15 +67,29 @@ import type { MouseIntercept, MouseReport } from "../renderer/mouse.ts";
 import { copyToast, createCopier, type ClipboardModeSource, type Copier, type CopierOptions } from "./clipboard.ts";
 import { itemMarkdown } from "./export.ts";
 import { dragRange, isEmptyRange, lineAround, nextClick, rangeEnds, wordAt, type Click, type SelectionEnd } from "./model.ts";
-import { itemText, ProjectionCache, rangeText, type TextRange } from "./projection.ts";
-import { hitRows } from "./rows.ts";
-import { colourQuad, conversationBoxFinder, coveredAt, inside as insideViewport, itemIdOf, itemNear, RowMaps, visitViewportCells } from "./cells.ts";
+import { itemText, ProjectionCache, rangeText, type TextPosition, type TextRange } from "./projection.ts";
+import { hitRows, type ItemRows } from "./rows.ts";
+import { colourQuad, conversationBoxFinder, coveredAt, inside as insideViewport, isItemNode, itemIdOf, itemNear, RowMaps, visitViewportCells } from "./cells.ts";
 
 /** The `selection` layer outranks the focus-scoped contexts (10) and the global layer (0). */
 export const SELECTION_PRIORITY = 20;
 
 /** Auto-scroll: one step per this many milliseconds while the pointer is at an edge. */
 export const AUTO_SCROLL_MS = 40;
+
+/** Where `offset` is drawn in an item's rows, relative to the item: the cell of the character at
+ *  `offset`, else the cell after the row's last character when the row ends there, else the start
+ *  of the first row after it; null when the item draws no row of text. */
+export function cellOfOffset(rows: ItemRows, offset: number): { x: number; y: number } | null {
+  const spans = rows.spans;
+  for (const s of spans) {
+    for (let k = 0; k < s.from.length; k++) if (s.from[k]! >= 0 && s.from[k]! <= offset && offset < s.to[k]!) return { x: s.x + k, y: s.y };
+  }
+  for (const s of spans) if (s.end === offset) return { x: s.x + s.from.length, y: s.y };
+  for (const s of spans) if (s.start >= offset) return { x: s.x, y: s.y };
+  const last = spans.at(-1);
+  return last ? { x: last.x + last.from.length, y: last.y } : null;
+}
 
 export interface SelectionMount {
   /** The mouse hook for renderer/mouse.ts (`installMouseInput`'s `intercept`). */
@@ -125,6 +147,16 @@ function SelectionLayer(props: {
   let promptDrag: { moved: boolean } | null = null;
   let autoTimer: ReturnType<typeof setInterval> | null = null;
   const conversationBox = conversationBoxFinder(renderer);
+  // Keyboard extension: the screen cell the last key put the free end on, valid while the focus
+  // and the scroll position are what that key left (so a row that ends where the next one starts
+  // is not taken for the next one, and the column is kept over short rows); the rows still to move
+  // once the frame's layout is known; the cell to hit after a scroll; where a fresh selection's
+  // first key starts (the left edge going down, the right edge going up).
+  let caret: { x: number; y: number; focus: TextPosition; scrollTop: number } | null = null;
+  let pendingRows: number | null = null;
+  let pendingHit: { x: number; y: number } | null = null;
+  let freshEdge: "left" | "right" | null = null;
+  let revealing: string | null = null;
 
   // -- The model, read from the reducer's plain snapshot (not the store's proxies) ------------
 
@@ -263,6 +295,150 @@ function SelectionLayer(props: {
     return true;
   }
 
+  // -- Keyboard extension -----------------------------------------------------------------------
+
+  function resetKeyboard(): void {
+    caret = null;
+    pendingRows = null;
+    pendingHit = null;
+    freshEdge = null;
+    revealing = null;
+  }
+
+  function nodeOf(id: string): Renderable | null {
+    const b = conversationBox();
+    if (!b) return null;
+    for (const child of b.content.getChildren() as Renderable[]) if (isItemNode(child) && itemIdOf(child) === id) return child;
+    return null;
+  }
+
+  /** With no selection, one at the cursor's item: from its start (`down`) or its end; false when
+   *  there is no cursor item. */
+  function startAtCursor(down: boolean): boolean {
+    // One selection at a time: the prompt box's (left there when focus moved) gives way.
+    controller.composer()?.clearSelection?.();
+    if (selection) return true;
+    const id = vm.cursor();
+    const item = id ? itemOf(id) : undefined;
+    if (!id || !item) return false;
+    const offset = down ? 0 : projections.get(item).text.length;
+    selection = { anchor: { itemId: id, offset }, focus: { itemId: id, offset } };
+    resetKeyboard();
+    freshEdge = down ? "left" : "right";
+    return true;
+  }
+
+  /** Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn: the free end moves `rows` screen rows (or a
+   *  page, `rows` of 0 with `page` set), resolved in the next frame's post-process pass. */
+  function extendRows(rows: number, page = false): boolean {
+    if (store.ui.focus !== "conversation") return false;
+    if (!startAtCursor(rows > 0)) return true;
+    const b = conversationBox();
+    const step = page ? Math.max(1, (b?.viewport.height ?? 3) - 2) * Math.sign(rows) : rows;
+    pendingRows = (pendingRows ?? 0) + step;
+    renderer.requestRender();
+    return true;
+  }
+
+  /** Shift+Home and Shift+End: the free end to the start of the first item or the end of the
+   *  last, shown. */
+  function extendTo(end: "first" | "last"): boolean {
+    if (store.ui.focus !== "conversation") return false;
+    const order = snapshot().order;
+    const id = end === "first" ? order[0] : order.at(-1);
+    const item = id ? itemOf(id) : undefined;
+    if (!id || !item || !startAtCursor(end === "last")) return true;
+    resetKeyboard();
+    selection = { anchor: selection!.anchor, focus: { itemId: id, offset: end === "first" ? 0 : projections.get(item).text.length } };
+    logger?.log({ event: "selection_extend", itemId: id, offset: selection.focus.offset });
+    const conversation = controller.conversation();
+    if (end === "last") conversation?.toBottom();
+    else if (conversation?.find) conversation.find.show(id, false);
+    else {
+      const b = conversationBox();
+      if (b) b.scrollTop = 0;
+    }
+    renderer.requestRender();
+    return true;
+  }
+
+  /** The free end on the character under (`x`, `y`), as the caret for the next key. */
+  function hitCaret(x: number, y: number): void {
+    const b = conversationBox();
+    const hit = hitAt(x, y);
+    if (!b || !hit || !selection) return;
+    const focus = { itemId: hit.itemId, offset: hit.from };
+    selection = { anchor: selection.anchor, focus };
+    const vp = b.viewport;
+    caret = { x, y: Math.max(vp.y, Math.min(vp.y + vp.height - 1, y)), focus, scrollTop: b.scrollTop };
+    logger?.log({ event: "selection_extend", itemId: focus.itemId, offset: focus.offset });
+  }
+
+  /** Moves the free end by the pending rows, after this frame's layout. */
+  function resolveKeys(): void {
+    const b = conversationBox();
+    if (pendingHit) {
+      const at = pendingHit;
+      pendingHit = null;
+      hitCaret(at.x, at.y);
+    }
+    if (pendingRows === null) return;
+    if (!b || !selection) {
+      resetKeyboard();
+      return;
+    }
+    const vp = b.viewport;
+    const top = vp.y;
+    const bottom = vp.y + vp.height - 1;
+    const focus = selection.focus;
+    let x: number;
+    let y: number;
+    if (caret && caret.focus.itemId === focus.itemId && caret.focus.offset === focus.offset && caret.scrollTop === b.scrollTop) {
+      x = caret.x;
+      y = caret.y;
+    } else {
+      const node = nodeOf(focus.itemId);
+      const item = itemOf(focus.itemId);
+      if (!node || !item) {
+        // Not mounted (scrolled far away): shown first, then moved at the next frame.
+        if (revealing === focus.itemId || !controller.conversation()?.find) {
+          resetKeyboard();
+          return;
+        }
+        revealing = focus.itemId;
+        controller.conversation()?.find?.show(focus.itemId, false);
+        renderer.requestRender();
+        return;
+      }
+      const cell = cellOfOffset(rowMaps.rowsFor(item, node), focus.offset) ?? { x: 0, y: 0 };
+      x = node.x + cell.x;
+      y = node.y + cell.y;
+      if (freshEdge === "left") x = vp.x;
+      else if (freshEdge === "right") x = vp.x + vp.width;
+    }
+    revealing = null;
+    freshEdge = null;
+    let target = y + pendingRows;
+    pendingRows = null;
+    let scroll = 0;
+    if (target < top) {
+      scroll = target - top;
+      target = top;
+    } else if (target > bottom) {
+      scroll = target - bottom;
+      target = bottom;
+    }
+    if (scroll === 0) {
+      hitCaret(x, target);
+      return;
+    }
+    const find = controller.conversation()?.find;
+    if (find) find.scrollBy(scroll);
+    else b.scrollTop += scroll;
+    pendingHit = { x, y: target };
+    renderer.requestRender();
+  }
+
   // -- Mouse ------------------------------------------------------------------------------------
 
   function selectUnit(hit: SelectionEnd, count: number): void {
@@ -297,6 +473,7 @@ function SelectionLayer(props: {
     if (report.type === "down" && report.button === 0) {
       drag = null;
       swallowRelease = false;
+      resetKeyboard();
       if (!inside(x, y)) return dispatch(report);
       click = nextClick(click, x, y, Date.now());
       const hit = hitAt(x, y);
@@ -353,6 +530,7 @@ function SelectionLayer(props: {
       stopAutoScroll();
     }
     updateFocus();
+    resolveKeys();
     const range = selection;
     if (!range || isEmptyRange(range)) return;
     const b = conversationBox();
@@ -416,6 +594,7 @@ function SelectionLayer(props: {
           return true;
         }
         if (!selection) return false;
+        resetKeyboard();
         setSelection(null);
         return true;
       },
@@ -439,6 +618,12 @@ function SelectionLayer(props: {
   const removeItemKeys = registerContext(keymap, keyMap, "conversation", {
     copyItem: () => copyItem(false, "y"),
     copyItemMarkdown: () => copyItem(true, "Y"),
+    extendUp: () => extendRows(-1),
+    extendDown: () => extendRows(1),
+    extendPageUp: () => extendRows(-1, true),
+    extendPageDown: () => extendRows(1, true),
+    extendFirst: () => extendTo("first"),
+    extendLast: () => extendTo("last"),
   });
 
   onCleanup(() => {

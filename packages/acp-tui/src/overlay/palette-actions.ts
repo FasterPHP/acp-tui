@@ -13,7 +13,8 @@ export const KEYSTROKE_ONLY: { readonly [C in KeyContext]?: readonly string[] | 
   global: ["escape", "toggleFocus", "palette"],
   // day-two-feedback: the prompt box's `select*` keys (Select all, Cut, Undo and Redo are entries).
   prompt: ["newline", "lineUp", "lineDown", "palette", "agentCommands", "selectLeft", "selectRight", "selectUp", "selectDown", "selectHome", "selectEnd", "selectWordLeft", "selectWordRight"],
-  conversation: ["back"],
+  // paseo-skill-and-feedback: the Shift keys that extend the conversation's selection.
+  conversation: ["back", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
   card: ["back", "scrollUp", "scrollDown", "pageUp", "pageDown", "top", "bottom"],
   overlay: "all",
   slash: "all",

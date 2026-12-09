@@ -127,6 +127,10 @@ export const KEY_ACTIONS = {
   // 6) opens the link of the item under the cursor, or lists its links (src/links/).
   // mvp-rendering (task 9.3): `expandOutput` (`a`, "all", design open
   // question 6) shows the tool call under the cursor's output in full, or as a snippet again.
+  // paseo-skill-and-feedback (design D2; spec tui-selection "Selection extended from the
+  // keyboard"): the `extend*` actions (Shift with Up, Down, PgUp, PgDn, Home and End) move the
+  // selection's free end by a row, a page, or to the start or end of the conversation, starting a
+  // selection at the cursor's item when there is none (src/selection/select.tsx).
   conversation: [
     "up",
     "down",
@@ -144,6 +148,12 @@ export const KEY_ACTIONS = {
     "nextTool",
     "openLink",
     "expandOutput",
+    "extendUp",
+    "extendDown",
+    "extendPageUp",
+    "extendPageDown",
+    "extendFirst",
+    "extendLast",
   ],
   // The permission card: a digit selects an option, Left and Right move the selection, Enter
   // answers with the selected option (decision 1 by Marcus before apply); Esc returns to the
@@ -289,6 +299,12 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     nextTool: "Next tool call",
     openLink: "Open the item's link, or choose one of its links",
     expandOutput: "Show the tool call's whole output, or its snippet",
+    extendUp: "Extend the selection up a row",
+    extendDown: "Extend the selection down a row",
+    extendPageUp: "Extend the selection up a page",
+    extendPageDown: "Extend the selection down a page",
+    extendFirst: "Extend the selection to the start of the conversation",
+    extendLast: "Extend the selection to the end of the conversation",
   },
   card: {
     choose1: "Select option 1",
@@ -456,6 +472,12 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "]": "nextTool",
     o: "openLink",
     a: "expandOutput",
+    "shift+up": "extendUp",
+    "shift+down": "extendDown",
+    "shift+pageup": "extendPageUp",
+    "shift+pagedown": "extendPageDown",
+    "shift+home": "extendFirst",
+    "shift+end": "extendLast",
   },
   card: {
     "1": "choose1",

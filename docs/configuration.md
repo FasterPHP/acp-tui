@@ -887,6 +887,18 @@ The selection is drawn on the `surface.selection` token, or in inverse video und
 
 Undo works in steps, not characters: a word with the space or newline after it, a run of deletions, a paste, a cut, a deleted selection, an inserted file mention or command, or a recalled prompt; a character typed over a selection starts a run, so the selection's deletion and the typing after it are one step; moving the cursor by key or click, or a pause of over a second, ends a run. The history starts afresh when a prompt is sent and when the session changes, so Ctrl+Z never brings back a sent prompt (Up recalls it).
 
+### Selection keys in the conversation
+
+These are `conversation` context actions; with the prompt box focused the same keys are the prompt box's own selection keys above (spec `tui-selection` "Selection extended from the keyboard"):
+
+| Keys | Action | What it does |
+| --- | --- | --- |
+| `shift+up`, `shift+down` | `extendUp`, `extendDown` | Move the selection's free end one screen row |
+| `shift+pgup`, `shift+pgdn` | `extendPageUp`, `extendPageDown` | Move it by the conversation's height less two rows |
+| `shift+home`, `shift+end` | `extendFirst`, `extendLast` | Move it to the start of the first item or the end of the last |
+
+They extend a selection made by a drag or by these keys, keeping the end where it started, and scroll the conversation so the free end stays in view, so a selection can reach far beyond the screen. With no selection, the first key starts one at the item under the conversation cursor: from its start when moving down, from its end when moving up. The keys never copy: `ctrl+c` copies the selection, and `esc` clears it. Shift+drag is the terminal's own selection, which reaches only what is on screen; plain drag and these keys are acp-tui's.
+
 ### Validation
 
 An override is rejected, with a problem naming the context, the key and the reason, and the bindings it would have changed stay as they were, when it:
