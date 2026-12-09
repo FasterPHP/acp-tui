@@ -3,21 +3,22 @@
 //
 // OpenTUI 0.6.6's textarea scrolls on the wheel by moving its cursor (`handleScroll` calls
 // `editorView.setViewport(..., moveCursor = true)`), and its view always follows the cursor, so the
-// text cannot scroll while the cursor stays where it was. So the wheel is let through as OpenTUI
-// handles it, with the cursor hidden from the first step that scrolls (the user never sees it move)
-// and its place remembered: the next key puts it back, which scrolls the view back to it, and shows
-// it again; a click in the text forgets the place instead and shows the cursor where clicked.
+// text cannot scroll while the cursor stays where it was. So the cursor is moved with the view, hidden
+// from the first step that scrolls (the user never sees it move), and its place remembered: the next
+// key puts it back, which scrolls the view back to it, and shows it again; a click in the text
+// forgets the place instead and shows the cursor where clicked.
+//
+// Vertical steps are made here rather than by OpenTUI's `handleScroll`: its `moveCursor` keeps the
+// cursor wherever the first row of the cursor's logical line is in view, so with the cursor on a
+// wrapped line's later row (the end of a pasted paragraph, say) and that row on the view's edge, the
+// view followed the cursor straight back at the next frame and the wheel moved at most one row. So
+// the hidden cursor is moved by visual rows to the middle row of the new view first, and the view is
+// then set without moving the cursor. Sideways steps (only without wrapping) are still OpenTUI's.
 //
 // The override is the instance's `handleScroll`, the narrowest hook: `onMouseEvent` calls it only for
 // scroll events, so clicks, drags and selection are untouched. It depends on OpenTUI's internals, and
-// the PTY tests in test/app/prompt-wheel.pty.test.ts fail if an upgrade changes them.
-//
-// Vertical steps are not left to OpenTUI's own `setViewport(..., moveCursor = true)`: it keeps the
-// cursor wherever the first row of the cursor's logical line is in view, so with the cursor on a
-// wrapped line's later row (the end of a pasted paragraph, say) and that row on the view's edge, the
-// view follows the cursor straight back at the next frame and the wheel moves at most one row. So the
-// override moves the hidden cursor by visual rows to the middle row of the new view itself, then sets
-// the view without moving the cursor; the place it goes back to is remembered as before.
+// the tests in test/app/prompt-wheel.pty.test.ts and prompt-wheel.textarea.test.tsx fail if an
+// upgrade changes them.
 
 /** Where the cursor was before the wheel moved it, and the view's scroll offsets then. */
 export interface WheelRestore {

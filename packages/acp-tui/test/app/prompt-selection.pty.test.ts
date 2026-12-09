@@ -345,6 +345,25 @@ describe("Selection in the prompt box (tasks 8.1, 8.3 and 8.4)", () => {
   }, 30000);
 
   // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
+  test.skipIf(WINDOWS)("A drag after a selection made with the keys still takes the character under its end: `world`", async () => {
+    const s = start({ colours: COLOURS }).session;
+    await typed(s, "hello world");
+    const { y, x } = where(s, "hello world");
+    const fill = deriveSurfaces(COLOURS)["surface.selection"].toLowerCase();
+    s.sendKeys({ text: SHIFT_LEFT });
+    await s.waitFor(() => cell(s, x + 10, y).bg === fill, 5000);
+    s.mousePress(x + 6, y);
+    for (let i = 7; i <= 10; i++) {
+      s.mouseMove(x + i, y, "left");
+      await Bun.sleep(15);
+    }
+    s.mouseRelease(x + 10, y);
+    await s.waitFor(() => payloads(s).length === 1, 5000);
+    expect(payloads(s)).toEqual(["world"]);
+    expect(Array.from({ length: 11 }, (_, i) => cell(s, x + i, y).bg === fill).map((f, i) => (f ? "hello world"[i] : "")).join("")).toBe("world");
+  }, 30000);
+
+  // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
   test.skipIf(WINDOWS)("A selection made with the keys never copies itself", async () => {
     const s = start({ colours: COLOURS }).session;
     await typed(s, "hello world");
