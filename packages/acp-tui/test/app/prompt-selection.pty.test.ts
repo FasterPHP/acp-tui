@@ -21,6 +21,7 @@ afterEach(async () => {
 });
 
 const SHIFT_LEFT = "\x1b[1;2D";
+const SHIFT_RIGHT = "\x1b[1;2C";
 const SHIFT_HOME = "\x1b[1;2H";
 const SHIFT_END = "\x1b[1;2F";
 const CTRL_SHIFT_LEFT = "\x1b[1;6D";
@@ -117,6 +118,32 @@ describe("Prompt box selection keys (task 8.2)", () => {
     await Bun.sleep(200);
     s.sendKeys("Backspace");
     await s.waitFor((p) => promptText(p).every((r) => r === ""), 5000);
+  }, 30000);
+
+  // OpenTUI's default `cell` occupancy also took the character under the selection's later end, so
+  // from inside the text the first Shift+Left took the character after the cursor too, drawn and copied.
+  test.skipIf(WINDOWS)("From inside the text, Shift+Left and Shift+Right select exactly one character, drawn and copied", async () => {
+    const s = start({ colours: COLOURS }).session;
+    await typed(s, "abcdefghij");
+    const { y, x } = where(s, "abcdefghij");
+    const fill = deriveSurfaces(COLOURS)["surface.selection"].toLowerCase();
+    const filled = () => Array.from({ length: 10 }, (_, i) => cell(s, x + i, y).bg === fill);
+    // Before `h`, then Shift+Left: `g` only.
+    s.sendKeys({ text: "\x1b[D".repeat(3) });
+    s.sendKeys({ text: SHIFT_LEFT });
+    await s.waitFor(() => filled()[6] === true, 5000);
+    expect(filled().map((f, i) => (f ? "abcdefghij"[i] : "")).join("")).toBe("g");
+    s.sendKeys({ text: CTRL_C });
+    await s.waitFor((p) => payloads(p).length === 1, 5000);
+    // Back before `h` with the selection gone, then Shift+Right: `h` only.
+    s.sendKeys({ text: "\x1b[C" });
+    await s.waitFor(() => filled().every((f) => !f), 5000);
+    s.sendKeys({ text: SHIFT_RIGHT });
+    await s.waitFor(() => filled()[7] === true, 5000);
+    expect(filled().map((f, i) => (f ? "abcdefghij"[i] : "")).join("")).toBe("h");
+    s.sendKeys({ text: CTRL_C });
+    await s.waitFor((p) => payloads(p).length === 2, 5000);
+    expect(payloads(s)).toEqual(["g", "h"]);
   }, 30000);
 
   test("Home and End with a selection clear it and move in one press (task 12.2)", async () => {

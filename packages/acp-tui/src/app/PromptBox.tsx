@@ -363,6 +363,19 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     }
   };
 
+  // A selection started by the keys runs between the cursor's place before the first key and its
+  // place now, a half-open range (OpenTUI's `boundary` occupancy). OpenTUI's default, `cell`, also
+  // takes the character under the later end, as a drag over it should: for the keys that meant one
+  // character too many whenever the cursor started inside the text (Shift+Left from before `h` in
+  // `ghi` selected `gh`), drawn and copied. So the occupancy follows how the selection began: a key
+  // with no selection sets `boundary`, a press of the mouse button in the text `cell`; a key that
+  // extends a drag's selection keeps the drag's.
+  const keySelect = (move: (t: TextareaRenderable) => void): void => {
+    if (!input || input.isDestroyed) return;
+    if (!input.hasSelection()) input.selectionOccupancy = "boundary";
+    move(input);
+  };
+
   const clearSelection = (): void => {
     if (input && !input.isDestroyed && input.hasSelection()) input.clearSelection();
   };
@@ -416,14 +429,14 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
         paste: () => void paste(),
         // The prompt box's selection keys (tui-keymap "Prompt box selection keys"): the textarea's
         // own selecting moves, as data. Cut is the selection layer's, which owns the clipboard.
-        selectLeft: () => void input?.moveCursorLeft({ select: true }),
-        selectRight: () => void input?.moveCursorRight({ select: true }),
-        selectUp: () => void input?.moveCursorUp({ select: true }),
-        selectDown: () => void input?.moveCursorDown({ select: true }),
-        selectHome: () => void input?.gotoBufferHome({ select: true }),
-        selectEnd: () => void input?.gotoBufferEnd({ select: true }),
-        selectWordLeft: () => void input?.moveWordBackward({ select: true }),
-        selectWordRight: () => void input?.moveWordForward({ select: true }),
+        selectLeft: () => keySelect((t) => t.moveCursorLeft({ select: true })),
+        selectRight: () => keySelect((t) => t.moveCursorRight({ select: true })),
+        selectUp: () => keySelect((t) => t.moveCursorUp({ select: true })),
+        selectDown: () => keySelect((t) => t.moveCursorDown({ select: true })),
+        selectHome: () => keySelect((t) => t.gotoBufferHome({ select: true })),
+        selectEnd: () => keySelect((t) => t.gotoBufferEnd({ select: true })),
+        selectWordLeft: () => keySelect((t) => t.moveWordBackward({ select: true })),
+        selectWordRight: () => keySelect((t) => t.moveWordForward({ select: true })),
         // Ctrl+A (task 13.3): the whole draft, only while the prompt box has focus; Home is the line start.
         selectAll: () => (store.ui.focus !== "prompt" ? false : (input?.selectAll(), true)),
         // Undo and redo (tui-keymap "Undo and redo in the prompt box"): always consumed, so Ctrl+Z
@@ -566,7 +579,10 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
           // A click in the text after wheel scrolling places the cursor where clicked (OpenTUI's own
           // click handling) instead of where it was before the wheel.
           onMouseDown={(event) => {
-            if (isPrimaryPress(event)) wheel?.cancel();
+            if (!isPrimaryPress(event)) return;
+            wheel?.cancel();
+            // A drag's selection takes the character under its end (see `keySelect`).
+            if (input && !input.isDestroyed) input.selectionOccupancy = "cell";
           }}
           syntaxStyle={mentions.syntaxStyle}
           onSizeChange={measure}
