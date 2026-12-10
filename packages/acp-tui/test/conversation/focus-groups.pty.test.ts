@@ -130,7 +130,9 @@ describe("turn 1 in focus (specs Focus lines, Spacing of focus lines)", () => {
     await s.waitFor((p) => rowsOf(p)[middle] === "  ▸ 3 tool calls (1 failed)", 5000);
   }, 60000);
 
-  test("Copy across a closed line: the three calls' title lines, none of the line's counts", async () => {
+  // Mac feedback round 3 (paseo-skill-and-feedback): a copy holds only what is drawn, and a closed
+  // focus line holds nothing to select.
+  test("Copy across a closed line: the messages either side, none of the calls it hides and none of its counts", async () => {
     const s = await turn1({ env: localEnv() });
     const from = rowOf(s, `  ${T1.started}`);
     const to = rowOf(s, `  ${T1.done}`);
@@ -145,8 +147,8 @@ describe("turn 1 in focus (specs Focus lines, Spacing of focus lines)", () => {
     s.mouseRelease(2 + T1.done.length - 1, to);
     await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 0, 5000);
     const copied = osc52Payloads(s.rawOutput()).at(-1)!;
-    const titles = (["tm-2", "tm-3", "tm-4"] as const).map((id) => TOOLS[id].title);
-    expect(copied).toBe([T1.started, ...titles, T1.done].join("\n\n"));
+    expect(copied).toBe([T1.started, T1.done].join("\n\n"));
+    for (const id of ["tm-2", "tm-3", "tm-4"] as const) expect(copied).not.toContain(TOOLS[id].title);
     expect(copied).not.toMatch(/tool calls?|\(1 failed\)|▸|▾/);
   }, 60000);
 

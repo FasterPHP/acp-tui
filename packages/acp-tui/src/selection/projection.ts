@@ -44,12 +44,14 @@
 // A range across items is the tail of its first item from the start offset,
 // every item between in full, and the head of its last item to the end
 // offset, joined with one blank line (`\n\n`) between items; parts that come
-// out empty are skipped. With `collapsed`, a collapsed item contributes only
-// what its one-liner shows: its text up to `summaryEnd` (a tool call's title,
-// a thought's first line), except a collapsed plan, whose line shows only a
-// count (`summaryEnd` 0): covered whole, it contributes its entries. A closed
-// group line hides collapsed members, so a range across it holds each
-// member's summary text.
+// out empty are skipped. A copy holds only what is drawn (paseo-skill-and-feedback, Mac
+// feedback round 3): with `collapsed`, a collapsed item contributes only what its one-liner
+// shows of its projection, its text up to `summaryEnd` (a tool call's title, a thought's first
+// line; nothing for a plan, whose line shows only a count); with `behind`, an item hidden behind
+// a closed focus line (`gap`) contributes nothing, and the items behind a closed run line
+// (`run`) contribute the line's text once, when the range covers all of them (as its
+// highlight does), else nothing; with `cut`, the ranges of an item's projection a snippet
+// leaves out are left out.
 import type { Item, PermissionRecordItem, ToolCallItem } from "acp-model";
 import { commandResult, resultProjectionLines, toolContent } from "../conversation/command-result.ts";
 import { glyphsVersion } from "../conversation/live-glyphs.ts";
@@ -383,9 +385,34 @@ export function textBetween(projection: Projection, a: number, b: number): strin
 export interface JoinOptions {
   /** Projections to reuse (the find index and the selection share one). */
   readonly cache?: ProjectionCache;
-  /** Items shown collapsed (or hidden behind a closed group line): inside a range they give only
-   *  their summary text, and a plan its entries when covered whole. */
+  /** Items shown collapsed: inside a range they give only their summary text. */
   readonly collapsed?: (itemId: string) => boolean;
+  /** The closed group line an item is hidden behind, if any (see the module header). */
+  readonly behind?: (itemId: string) => BehindLine | null;
+  /** The ranges `[start, end)` of an item's projection that are not drawn (a snippet's hidden
+   *  output lines), in order and apart. */
+  readonly cut?: (itemId: string) => readonly CutRange[];
+}
+
+/** A closed group line hiding items: a focus line (`gap`), which a copy leaves out, or a run's
+ *  line (`run`), which a copy gives as `text` when the range covers every member. */
+export type BehindLine = { readonly mode: "gap" } | { readonly mode: "run"; readonly members: readonly string[]; readonly text: string };
+
+export type CutRange = readonly [number, number];
+
+/** `text` without the `cut` ranges (offsets into `text` shifted by `base`). */
+function withoutCuts(text: string, base: number, cut: readonly CutRange[]): string {
+  if (cut.length === 0) return text;
+  let out = "";
+  let at = 0;
+  for (const [a, b] of cut) {
+    const from = Math.max(0, a - base);
+    const to = Math.min(text.length, b - base);
+    if (to <= at || from >= text.length) continue;
+    out += text.slice(at, Math.max(at, from));
+    at = Math.max(at, to);
+  }
+  return out + text.slice(at);
 }
 
 function projectionOf(item: Item, options: JoinOptions | undefined): Projection {
@@ -403,15 +430,10 @@ export function orderedEnds(order: readonly string[], range: TextRange): { start
     : { start: range.focus, end: range.anchor, startIndex: f, endIndex: a };
 }
 
-/**
- * How far into a collapsed item's projection a range may reach: its summary end, or for a
- * collapsed plan covered whole (from its start to its end) all of it; the whole text when the
- * item is drawn expanded.
- */
-function visibleEnd(item: Item, projection: Projection, from: number, to: number, options: JoinOptions | undefined): number {
-  if (!options?.collapsed?.(item.id)) return projection.text.length;
-  if (item.kind === "plan" && from <= 0 && to >= projection.text.length) return projection.text.length;
-  return projection.summaryEnd;
+/** How far into an item's projection a range may reach: its summary end when it is shown
+ *  collapsed, else its whole text. */
+function visibleEnd(item: Item, projection: Projection, options: JoinOptions | undefined): number {
+  return options?.collapsed?.(item.id) ? projection.summaryEnd : projection.text.length;
 }
 
 /** The text of a range across items (see the module header); empty when an end is unknown. */
@@ -419,14 +441,33 @@ export function rangeText(order: readonly string[], lookup: ItemLookup, range: T
   const ends = orderedEnds(order, range);
   if (!ends) return "";
   const parts: string[] = [];
+  const lengthOf = (id: string): number => {
+    const item = lookup(id);
+    return item ? projectionOf(item, options).text.length : 0;
+  };
   for (let k = ends.startIndex; k <= ends.endIndex; k++) {
     const id = order[k]!;
     const item = lookup(id);
     if (!item) continue;
+    const line = options?.behind?.(id) ?? null;
+    if (line?.mode === "gap") continue;
+    if (line?.mode === "run") {
+      // The line once, at its first member, when the range covers every member.
+      const first = line.members[0];
+      const last = line.members.at(-1);
+      if (id !== first || last === undefined) continue;
+      const lastAt = order.indexOf(last);
+      const fromStart = k > ends.startIndex || ends.start.offset <= 0;
+      const toEnd = lastAt >= 0 && (lastAt < ends.endIndex || (lastAt === ends.endIndex && ends.end.offset >= lengthOf(last)));
+      if (fromStart && toEnd && line.text !== "") parts.push(line.text);
+      continue;
+    }
     const projection = projectionOf(item, options);
     const from = k === ends.startIndex ? ends.start.offset : 0;
     const to = k === ends.endIndex ? ends.end.offset : projection.text.length;
-    const part = textBetween(projection, from, Math.max(from, Math.min(to, visibleEnd(item, projection, from, to, options))));
+    const end = Math.max(from, Math.min(to, visibleEnd(item, projection, options)));
+    const lo = clampOffset(projection, Math.min(from, end));
+    const part = withoutCuts(textBetween(projection, from, end), lo, options?.cut?.(id) ?? []);
     if (part !== "") parts.push(part);
   }
   return parts.join("\n\n");

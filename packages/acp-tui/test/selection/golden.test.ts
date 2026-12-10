@@ -17,8 +17,9 @@ import {
   offsetAt,
   projectItem,
   rangeText,
+  type BehindLine,
 } from "../../src/selection/projection.ts";
-import { buildEntries } from "../../src/conversation/window/entries.ts";
+import { buildEntries, groupLine } from "../../src/conversation/window/entries.ts";
 import { collapsible, expandedByDefault } from "../../src/conversation/view-model.ts";
 import { COPY_FIXTURES, COPY_PROMPT, itemsOf, runScenario } from "./fixtures.ts";
 import { agent, conversation, plan, tool as toolItem } from "./items.ts";
@@ -157,7 +158,7 @@ describe("plain-text projection of copy-fixtures (phase-1a task 14.1)", () => {
 });
 
 describe("ranges across collapsed lines (mvp-conversation tasks 5.1, 5.2)", () => {
-  test("across a collapsed plan: the plan's four entries, one per line, between the two messages", () => {
+  test("across a collapsed plan: nothing of it, since its line shows only a count; the two messages either side", () => {
     const { order, lookup } = conversation(
       agent("a1", "I will fix the **router** in four steps."),
       plan("p", [
@@ -168,14 +169,15 @@ describe("ranges across collapsed lines (mvp-conversation tasks 5.1, 5.2)", () =
       ]),
       agent("a2", "Step one: the router reads routes in file order."),
     );
-    // The plan is drawn collapsed (`plan 3/4`): its default.
+    // The plan is drawn collapsed (`plan 3/4`): its default. A copy holds only what is drawn.
     const collapsed = (id: string) => collapsible(lookup(id)!) && !expandedByDefault(lookup(id)!);
     const text = rangeText(order, lookup, { anchor: { itemId: "a1", offset: 2 }, focus: { itemId: "a2", offset: 8 } }, { collapsed });
-    expect(text.split("\n\n")[1]!.split("\n")).toHaveLength(4);
+    expect(text.split("\n\n")).toHaveLength(2);
+    expect(text).not.toContain("Read the router");
     golden("range-plan.txt", text);
   });
 
-  test("across a closed group line of three reads: each read's title line, blank lines between, no content", () => {
+  test("across a closed group line of three reads: the line's text as drawn, no title or content of a read", () => {
     const read = (id: string, title: string) =>
       toolItem(id, { title, toolKind: "read", content: [{ type: "text", text: `contents of ${title.slice(5)}\n<?php // more` }] });
     const items = [
@@ -190,14 +192,18 @@ describe("ranges across collapsed lines (mvp-conversation tasks 5.1, 5.2)", () =
     const list = buildEntries(order, lookup, { density: "compact", open: () => false });
     const group = list.entries.find((e) => e.kind === "group");
     expect(group).toMatchObject({ kind: "group", open: false, members: ["tool:r1", "tool:r2", "tool:r3"] });
-    // What the conversation reports as collapsed: a member of a closed group line.
-    const collapsed = (id: string) => {
+    // What the conversation reports: the closed run line that hides a member, with its text.
+    const behind = (id: string): BehindLine | null => {
       const at = list.holder.get(id);
       const holder = at === undefined ? undefined : list.entries[at];
-      return holder?.kind === "group" && !holder.open;
+      if (holder?.kind !== "group" || holder.open) return null;
+      return { mode: "run", members: holder.members, text: groupLine(holder, lookup).slice(1).map((s) => s.text).join("") };
     };
-    const text = rangeText(order, lookup, { anchor: { itemId: "a1", offset: 0 }, focus: { itemId: "a2", offset: 10 } }, { collapsed });
-    expect(text).not.toContain("contents of");
+    const text = rangeText(order, lookup, { anchor: { itemId: "a1", offset: 0 }, focus: { itemId: "a2", offset: 10 } }, { behind });
+    expect(text).toBe("Let me read the three files.\n\n3 reads\n\nThe router");
+    // Ending on the line (the start of its first member, where a press going up resolves): not
+    // covered, so not copied.
+    expect(rangeText(order, lookup, { anchor: { itemId: "a1", offset: 0 }, focus: { itemId: "tool:r1", offset: 0 } }, { behind })).toBe("Let me read the three files.");
     golden("range-group.txt", text);
   });
 });

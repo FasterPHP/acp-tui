@@ -233,22 +233,29 @@ describe("Shift keys by selection", () => {
   }, 40000);
 });
 
-// A closed focus line is one unit to the Shift keys: a press from the row above passes the margin
-// and covers every call the line hides, and the next reaches the text below it (Marcus's Mac check
-// of 9 December 2026: several presses were needed to get past one line).
-describe("A collapsed line under Shift+Down", () => {
+// Mac feedback round 3 (paseo-skill-and-feedback): a closed focus line holds nothing to select.
+// The Shift keys and a drag pass over it, it takes no highlight, and a copy leaves out the calls it
+// hides, the text either side joined with a blank line.
+describe("A closed focus line is passed over", () => {
   // The terminal's colours answered, so the selection has its derived fill (ConPTY passes no OSC
   // 10/11 replies on Windows: the fill is checked elsewhere only).
   const colours = { foreground: "#bcbec4", background: "#191a1c" } satisfies OscColours;
 
-  /** task-messages' first turn in `focus` at 90x40, with "Task 1 started." selected by a drag. */
-  async function focusLines(): Promise<CliRun> {
-    const r = startCli({ scenario: "task-messages", cols: 90, rows: 40, colours, env: { ...localEnv(), ...configHome({ density: "focus" }).env } });
+  /** task-messages' first turn at 90x40 in `density`, answered and settled. */
+  async function firstTurn(density: "focus" | "compact"): Promise<CliRun> {
+    const r = startCli({ scenario: "task-messages", cols: 90, rows: 40, colours, env: { ...localEnv(), ...configHome({ density }).env } });
     run = r;
     const s = r.session;
     await sendPrompt(s, "go");
     await s.waitFor((p) => p.screenText().some((l) => /^ {2}end turn · /.test(l)), 15000);
     await settle(s);
+    return r;
+  }
+
+  /** In `focus`, with "Task 1 started" selected by a drag from its start: copy 1. */
+  async function focusLines(): Promise<CliRun> {
+    const r = await firstTurn("focus");
+    const s = r.session;
     const rows = s.screenText();
     const row = rows.findIndex((l) => l.startsWith("  Task 1 started."));
     expect(row).toBeGreaterThan(0);
@@ -261,40 +268,143 @@ describe("A collapsed line under Shift+Down", () => {
     return r;
   }
 
-  test("One Shift+Down covers the closed line and the calls it hides; the next reaches the message below", async () => {
+  const fill = deriveSurfaces(colours)["surface.selection"].toLowerCase();
+  function bg(s: PtySession, row: number, x: number): string | null {
+    const c = s.cell(s.term.buffer.active.viewportY + row, x)!;
+    return c.isBgRGB() ? `#${c.getBgColor().toString(16).padStart(6, "0")}` : null;
+  }
+
+  test("One Shift+Down passes over the line to the message below: no call in the copy, no fill on the line", async () => {
     const r = await focusLines();
     const s = r.session;
     await shift(r, "down");
     s.sendKeys("Ctrl+C");
     const one = await copied(s, 2);
-    expect(one.startsWith("Task 1 started.\n")).toBe(true);
-    expect(one).not.toContain("Task 1 done");
-    // The line's text takes the selection's fill as one unit; its gutter does not.
+    expect(one.startsWith("Task 1 started.\n\nTask 1 d")).toBe(true);
+    expect(one).not.toContain("tm-");
+    expect(one).not.toContain("tool call");
     if (!WINDOWS) {
       const line = s.screenText().findIndex((l) => /^ {2}▸ 3 tool calls/.test(l));
-      const fill = deriveSurfaces(colours)["surface.selection"].toLowerCase();
-      const bg = (x: number) => {
-        const c = s.cell(s.term.buffer.active.viewportY + line, x)!;
-        return c.isBgRGB() ? `#${c.getBgColor().toString(16).padStart(6, "0")}` : null;
-      };
-      await s.waitFor(() => bg(2) === fill && bg(10) === fill, 3000);
-      expect(bg(1)).not.toBe(fill);
+      const done = s.screenText().findIndex((l) => l.startsWith("  Task 1 done."));
+      // The message below has the fill (so the frame is painted); the line has none.
+      await s.waitFor(() => bg(s, done, 2) === fill, 3000);
+      expect(bg(s, line, 2)).not.toBe(fill);
+      expect(bg(s, line, 10)).not.toBe(fill);
     }
-    await shift(r, "down");
-    s.sendKeys("Ctrl+C");
-    const two = await copied(s, 3);
-    expect(two.startsWith(one)).toBe(true);
-    expect(two.endsWith("Task 1 done.")).toBe(true);
   }, 40000);
 
-  test("Shift+Up from the message below passes back over the closed line in one press", async () => {
+  test("Shift+Up from the message below passes back over the line in one press", async () => {
     const r = await focusLines();
     const s = r.session;
     await shift(r, "down");
-    await shift(r, "down");
     await shift(r, "up");
     s.sendKeys("Ctrl+C");
-    // Up onto a closed line is the start of the calls it hides: the line is left out again.
     expect(await copied(s, 2)).toBe("Task 1 started.");
+  }, 40000);
+
+  test("A drag over the line copies the messages either side on release, and Ctrl+C and Ctrl+Shift+C copy the same", async () => {
+    const r = await firstTurn("focus");
+    const s = r.session;
+    const rows = s.screenText();
+    const row = rows.findIndex((l) => l.startsWith("  Task 1 started."));
+    const done = rows.findIndex((l) => l.startsWith("  Task 1 done."));
+    expect(done).toBe(row + 4);
+    s.mousePress(2, row);
+    // Through the line, then on to the end of "Task 1 done."
+    s.mouseMove(10, row + 2, "left");
+    s.mouseMove(2 + "Task 1 done.".length, done, "left");
+    s.mouseRelease(2 + "Task 1 done.".length, done);
+    const released = await copied(s, 1);
+    expect(released).toBe("Task 1 started.\n\nTask 1 done.");
+    s.sendKeys("Ctrl+C");
+    expect(await copied(s, 2)).toBe(released);
+    s.write("\x1b[99;6u");
+    expect(await copied(s, 3)).toBe(released);
+  }, 40000);
+
+  // In `compact`, a closed run's line stays one unit (it shows text of its own): one press covers
+  // it, and the copy holds the line's text, never the titles or output of the calls it hides.
+  test("compact: one Shift+Up covers a run's line, copied as its text", async () => {
+    const r = await firstTurn("compact");
+    const s = r.session;
+    const rows = s.screenText();
+    const row = rows.findIndex((l) => l.startsWith("  Task 1 started."));
+    expect(row).toBeGreaterThan(0);
+    let lineRow = row - 1;
+    while (lineRow > 0 && !/^ {2}▸ /.test(rows[lineRow]!)) lineRow--;
+    expect(lineRow).toBeGreaterThan(0);
+    const lineText = rows[lineRow]!.slice(4).trimEnd();
+    // From the end of "Task 1 started" back to its start: the fixed end is the end.
+    const x = rows[row]!.indexOf("Task");
+    s.mousePress(x + "Task 1 started".length, row);
+    s.mouseMove(x, row, "left");
+    s.mouseRelease(x, row);
+    expect(await copied(s, 1)).toBe("Task 1 started.");
+    await shift(r, "up");
+    s.sendKeys("Ctrl+C");
+    const text = await copied(s, 2);
+    expect(text).toBe(`${lineText}\n\nTask 1 started.`);
+    expect(text).not.toContain("tm-");
+    if (!WINDOWS) await s.waitFor(() => bg(s, lineRow, 6) === fill, 3000);
+  }, 40000);
+});
+
+// Mac feedback round 3: "selecting works okay with up and down arrows, but not with left and right".
+describe("Shift+Left and Shift+Right", () => {
+  test("Shift+Left takes one character off the free end; Shift+Right then crosses into the next item", async () => {
+    const r = await fixtures();
+    const s = r.session;
+    await selectPrompt(r);
+    await shift(r, "left");
+    s.sendKeys("Ctrl+C");
+    expect(await copied(s, 2)).toBe(PROMPT.slice(0, -1));
+    await shift(r, "right");
+    await shift(r, "right");
+    s.sendKeys("Ctrl+C");
+    // The boundary between two items is not a press of its own: the next item's first character.
+    expect(await copied(s, 3)).toBe(`${PROMPT}\n\n<`);
+    expect(promptText(s)[0] ?? "").toBe("");
+  }, 40000);
+
+  test("Shift+Left from the start of an item reaches the end of the one before in one press", async () => {
+    const r = await fixtures();
+    const s = r.session;
+    // `<?php`, the answer's first line, dragged from its end back to its start: the free end is
+    // the answer's start.
+    const row = s.screenText().findIndex((l) => l.includes("<?php"));
+    expect(row).toBeGreaterThan(0);
+    const x = s.screenText()[row]!.indexOf("<?php");
+    s.mousePress(x + 4, row);
+    s.mouseMove(x, row, "left");
+    s.mouseRelease(x, row);
+    expect(await copied(s, 1)).toBe("<?php");
+    await shift(r, "left");
+    s.sendKeys("Ctrl+C");
+    expect(await copied(s, 2)).toBe(`${PROMPT.at(-1)}\n\n<?php`);
+  }, 40000);
+
+  test("A free end scrolled out of view is brought back into view by Shift+Left", async () => {
+    const r = await fixtures();
+    const s = r.session;
+    await selectPrompt(r);
+    // End in the empty prompt box: the last item at the bottom, the prompt scrolled away.
+    s.sendKeys("End");
+    await s.waitFor((p) => !p.screenText().some((l) => l.startsWith(`   ${PROMPT}`)), 5000);
+    await shift(r, "left");
+    await s.waitFor((p) => p.screenText().some((l) => l.startsWith(`   ${PROMPT}`)), 5000);
+    s.sendKeys("Ctrl+C");
+    expect(await copied(s, 2)).toBe(PROMPT.slice(0, -1));
+  }, 40000);
+
+  test("With nothing selected in the conversation, Shift+Left is the prompt box's", async () => {
+    const r = await fixtures();
+    const s = r.session;
+    s.sendKeys({ text: "hello" });
+    await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("hello"), 5000);
+    s.write(SHIFT.left);
+    s.write(SHIFT.left);
+    s.sendKeys("Ctrl+C");
+    expect(await copied(s, 1)).toBe("lo");
+    expect(r.events("selection_extend")).toHaveLength(0);
   }, 40000);
 });

@@ -165,6 +165,8 @@ describe("loadKeyMap", () => {
       "super+c": "copy",
       "ctrl+shift+c": "copyRich",
       escape: "clear",
+      "shift+left": "extendLeft",
+      "shift+right": "extendRight",
       "shift+up": "extendUp",
       "shift+down": "extendDown",
       "shift+pageup": "extendPageUp",

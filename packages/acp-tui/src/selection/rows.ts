@@ -493,6 +493,52 @@ export function cardCells(layout: CardLayout, projection: Projection): Cells[] {
   });
 }
 
+/**
+ * The ranges `[start, end)` of the projection a card's snippets leave out (paseo-skill-and-feedback,
+ * Mac feedback round 3: a copy holds only what is drawn): per cut part, the output lines before
+ * its first drawn row (a tail snippet) or after its last (a head snippet), with the line break
+ * that joins them to the drawn ones. Empty when nothing is cut or the output is shown in full.
+ */
+export function snippetCuts(layout: CardLayout, projection: Projection): [number, number][] {
+  if (layout.marker < 0) return [];
+  const drawn = new Map<number, Set<number>>();
+  for (const source of layout.sources) {
+    if ("marker" in source) continue;
+    let rows = drawn.get(source.part);
+    if (!rows) drawn.set(source.part, (rows = new Set()));
+    rows.add(source.row);
+  }
+  const lines = new Lines(projection);
+  const out: [number, number][] = [];
+  layout.parts.forEach((part, p) => {
+    const shown = drawn.get(p);
+    if (!shown || shown.size === 0 || shown.size === part.rows.length) return;
+    const cells = partCells(part, projection, lines);
+    const first = Math.min(...shown);
+    const last = Math.max(...shown);
+    const starts = (from: number, to: number) => cells.slice(from, to).filter((c): c is RowCells => c !== null);
+    if (first > 0) {
+      const hidden = starts(0, first);
+      const kept = starts(first, last + 1);
+      if (hidden.length > 0 && kept.length > 0) {
+        const a = Math.min(...hidden.map((c) => c.start));
+        const b = kept[0]!.start;
+        if (b > a) out.push([a, b]);
+      }
+    }
+    if (last < part.rows.length - 1) {
+      const hidden = starts(last + 1, part.rows.length);
+      const kept = starts(first, last + 1);
+      if (hidden.length > 0 && kept.length > 0) {
+        const a = Math.max(...kept.map((c) => c.end));
+        const b = Math.max(...hidden.map((c) => c.end));
+        if (b > a) out.push([a, b]);
+      }
+    }
+  });
+  return out.sort((x, y) => x[0] - y[0]);
+}
+
 /** The columns left of a card's content: the flat theme's rule (when the card text starts with
  *  it) and the padding (`cards.padding.columns`). */
 function cardPrefixWidth(card: TextNode, glyphs: ConversationGlyphs): number {

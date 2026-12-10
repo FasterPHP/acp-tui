@@ -70,7 +70,13 @@ export interface ConversationHandle {
   /** The members of the group line `key` (an entry key, `group:run:<id>` or `group:gap:<id>`) in
    *  model order, and whether it is open; null when the list has no such line (the selection treats
    *  a closed line as one unit). */
-  groupMembers?(key: string): { readonly members: readonly string[]; readonly open: boolean } | null;
+  groupMembers?(key: string): { readonly members: readonly string[]; readonly open: boolean; readonly mode?: "run" | "gap" } | null;
+  /** The group line that holds item `id` (its entry key, members, mode and whether it is open),
+   *  or null when the item is drawn as an entry of its own. */
+  holder?(id: string): { readonly key: string; readonly members: readonly string[]; readonly open: boolean; readonly mode: "run" | "gap" } | null;
+  /** A group line's text without its glyph (the selection copies a closed run's line in place of
+   *  the items it hides); null when the list has no such line. */
+  groupText?(key: string): string | null;
 }
 
 /** The reading position and item display find drives (src/find/). */

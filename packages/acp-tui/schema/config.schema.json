@@ -1811,6 +1811,8 @@
                   "copy",
                   "copyRich",
                   "clear",
+                  "extendLeft",
+                  "extendRight",
                   "extendUp",
                   "extendDown",
                   "extendPageUp",
@@ -1824,7 +1826,7 @@
               }
             ]
           },
-          "description": "Keys of the selection context, each mapped to one of its actions or to null to remove the binding. Its actions: copy, copyRich, clear, extendUp, extendDown, extendPageUp, extendPageDown, extendFirst, extendLast."
+          "description": "Keys of the selection context, each mapped to one of its actions or to null to remove the binding. Its actions: copy, copyRich, clear, extendLeft, extendRight, extendUp, extendDown, extendPageUp, extendPageDown, extendFirst, extendLast."
         },
         "find": {
           "type": "object",

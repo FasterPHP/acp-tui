@@ -194,8 +194,9 @@ export const KEY_ACTIONS = {
   // goes on to its usual action. paseo-skill-and-feedback (design D10; spec tui-keymap "Keys follow
   // a conversation selection"): the `extend*` actions (Shift with Up, Down, PgUp, PgDn, Home and End)
   // move the conversation selection's free end by a row, a page, or to the start or end of the
-  // conversation; with no conversation selection they let the key through to the prompt box.
-  selection: ["copy", "copyRich", "clear", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
+  // conversation, and `extendLeft` and `extendRight` (Shift with Left and Right) by a character;
+  // with no conversation selection they let the key through to the prompt box.
+  selection: ["copy", "copyRich", "clear", "extendLeft", "extendRight", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
   // The find bar (src/find/). Enter and Shift+Enter go to the next and
   // previous hit (Shift+Enter in all three encodings: `shift+return`, `meta+return` from
   // JetBrains, and `linefeed`, the bare `\n` Zed sends; the layer is scoped to the bar, so the
@@ -326,6 +327,8 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     copy: "Copy the selection",
     copyRich: "Copy the selection as plain text",
     clear: "Clear the selection",
+    extendLeft: "Extend the selection left a character",
+    extendRight: "Extend the selection right a character",
     extendUp: "Extend the selection up a row",
     extendDown: "Extend the selection down a row",
     extendPageUp: "Extend the selection up a page",
@@ -480,6 +483,8 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "super+c": "copy",
     "ctrl+shift+c": "copyRich",
     escape: "clear",
+    "shift+left": "extendLeft",
+    "shift+right": "extendRight",
     "shift+up": "extendUp",
     "shift+down": "extendDown",
     "shift+pageup": "extendPageUp",
