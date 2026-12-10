@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
+
+The conversation no longer takes keyboard focus: select in it with the mouse, then extend the selection with the Shift keys, and only what is drawn is copied. Line breaks keep punctuation with its word, URLs in your own messages are links, the prompt box keeps its cursor under the wheel, every finished turn marks the terminal title, and `acp-tui setup paseo` offers the bridge's `move-to-paseo` skill.
 
 ### Breaking changes
 
