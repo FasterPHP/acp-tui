@@ -6,7 +6,7 @@ import type { Renderable } from "@opentui/core";
 import type { Item } from "acp-model";
 import { displayWidth } from "../layout/segments.ts";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
-import { drawnBlock } from "../conversation/markdown/draw.ts";
+import { drawnRows } from "../conversation/markdown/draw.ts";
 import { MessageLayout } from "../conversation/markdown/layout.ts";
 import { PROJECTION_WIDTH } from "../conversation/markdown/project.ts";
 import type { LinkTarget, Row } from "../conversation/markdown/types.ts";
@@ -24,10 +24,11 @@ export function linkInRow(row: Row, col: number): LinkTarget | null {
   return null;
 }
 
-/** The deepest drawn Markdown block under `node` that holds the cell (`x`, `y`). */
+/** The deepest drawn block of rows under `node` that holds the cell (`x`, `y`): a block of an agent
+ *  message's Markdown, or a sent message's card text (`drawnRows`). */
 function blockAt(node: Renderable, x: number, y: number): { renderable: Renderable; rows: readonly Row[] } | null {
-  const drawn = drawnBlock(node);
-  if (drawn && y >= node.y && y < node.y + node.height && x >= node.x) return { renderable: node, rows: drawn.rows };
+  const rows = drawnRows(node);
+  if (rows && y >= node.y && y < node.y + node.height && x >= node.x) return { renderable: node, rows };
   for (const child of node.getChildren() as Renderable[]) {
     if (y < child.y || y >= child.y + Math.max(1, child.height)) continue;
     const found = blockAt(child, x, y);

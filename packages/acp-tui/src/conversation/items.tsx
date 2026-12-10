@@ -20,12 +20,12 @@ import { markerHere, markerSpans, setDrawnCard, setDrawnMarker, thoughtCardLayou
 import { wrapLine, type CardLine } from "./content.ts";
 import { permissionLine, permissionQuestionRows, planLine, planRows, thoughtLine, toolLine, toolTitleShown, turnEndLine } from "./format.ts";
 import { SPINNER_FRAME_MS, type ConversationGlyphs } from "./glyphs.ts";
-import { createRenderNode, drawCapabilities, rowsToChunks, type MarkdownHolder } from "./markdown/draw.ts";
+import { createRenderNode, drawCapabilities, rowsToChunks, setDrawnRows, type MarkdownHolder } from "./markdown/draw.ts";
 import { createHighlightedRows } from "./markdown/highlight.ts";
 import type { Row, Span } from "./markdown/types.ts";
 import { cardPadding, terminalFlags } from "./markdown/context.ts";
 import { MessageLayout } from "./markdown/layout.ts";
-import { userCardDrawn, userCardWidth } from "./user-card.ts";
+import { userCardRows, userCardWidth } from "./user-card.ts";
 import { isPrimaryPress } from "../renderer/mouse.ts";
 import type { ConversationViewModel } from "./view-model.ts";
 import { sameTotals, type TurnTotals } from "./turn-totals.ts";
@@ -188,6 +188,48 @@ function Card(props: { lines: () => CardLine[]; ctx: ItemContext }): JSX.Element
 }
 
 /**
+ * A sent message's text (user-card.ts): its rows as styled chunks, URLs as links like bare URLs
+ * in agent text (elided on one row where the terminal detects URLs itself), the rows recorded for
+ * the link hit test (links/hit.ts, `setDrawnRows`), so a click opens the whole URL.
+ */
+function UserCardText(props: { text: string; ctx: ItemContext }): JSX.Element {
+  const { ctx } = props;
+  const { theme } = ctx;
+  const width = () => userCardWidth(ctx.width(), cardPadding().columns);
+  const rows = createMemo(() => userCardRows(props.text, width()));
+  const content = createMemo(() => {
+    // Read for a reload of the theme or of what the terminal draws.
+    theme.color("text");
+    return new StyledText(rowsToChunks(rows(), width(), theme, drawCapabilities()));
+  });
+  let text: TextRenderable | undefined;
+  // The styled rows are set on the renderable itself (a `content` prop would be taken for a text
+  // child), as LayoutCard does.
+  createEffect(() => {
+    const styled = content();
+    if (!text) return;
+    text.content = styled;
+    setDrawnRows(text, rows());
+  });
+  return (
+    <text
+      ref={(r: TextRenderable) => {
+        text = r;
+        r.content = content();
+        setDrawnRows(r, rows());
+      }}
+      wrapMode="none"
+      flexGrow={1}
+      flexShrink={1}
+      marginTop={cardPadding().rows}
+      marginBottom={cardPadding().rows}
+      maxWidth={width()}
+      {...theme.text("text")}
+    />
+  );
+}
+
+/**
  * An expanded tool card or thought below its header (mvp-rendering design decision 9; card.ts):
  * the layout's rows, each behind the card's left padding (or flat rule), drawn as one text
  * renderable of styled chunks (a 5000-line output stays one node) on the `surface.card` fill,
@@ -288,17 +330,7 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
                 same rows), so the text never reaches the card's last column or the
                 conversation's right margin (Segments); the padding rows are the text's margins,
                 with the bar and the fill beside them. */}
-            <text
-              wrapMode="none"
-              flexGrow={1}
-              flexShrink={1}
-              marginTop={cardPadding().rows}
-              marginBottom={cardPadding().rows}
-              maxWidth={userCardWidth(ctx.width(), cardPadding().columns)}
-              {...theme.text("text")}
-            >
-              {userCardDrawn(user().text, userCardWidth(ctx.width(), cardPadding().columns))}
-            </text>
+            <UserCardText text={user().text} ctx={ctx} />
           </box>
         );
       }

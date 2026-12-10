@@ -239,7 +239,7 @@ export function renderInline(out: LineBuilder, tokens: readonly Token[] | undefi
 }
 
 /** The span target for `href` when the link rules allow it (links.ts), else null. */
-function linkTarget(href: string): LinkTarget | null {
+export function linkTarget(href: string): LinkTarget | null {
   const verdict = classifyTarget(href, linkBase());
   return verdict.allowed ? { href, open: verdict.open, url: verdict.url, kind: verdict.kind, shown: verdict.shown } : null;
 }

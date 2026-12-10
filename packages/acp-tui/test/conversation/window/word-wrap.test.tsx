@@ -11,7 +11,10 @@ import type { UserMessageItem } from "acp-model";
 import { DEFAULT_GLYPHS } from "../../../src/conversation/glyphs.ts";
 import { createSpinner, ItemView, type ItemContext } from "../../../src/conversation/items.tsx";
 import { cardPadding } from "../../../src/conversation/markdown/context.ts";
+import { drawnRows } from "../../../src/conversation/markdown/draw.ts";
+import { setUrlElision } from "../../../src/conversation/markdown/elide.ts";
 import { rowText } from "../../../src/conversation/markdown/types.ts";
+import { linkInRow } from "../../../src/links/hit.ts";
 import { userCardRows, userCardWidth } from "../../../src/conversation/user-card.ts";
 import { estimateHeight } from "../../../src/conversation/window/heights.ts";
 import { displayWidth } from "../../../src/layout/segments.ts";
@@ -61,6 +64,7 @@ type Setup = Awaited<ReturnType<typeof testRender>>;
 let setup: Setup | undefined;
 let store: SessionStore | undefined;
 afterEach(async () => {
+  setUrlElision(false);
   await setup?.dispose();
   store?.dispose();
   setup = undefined;
@@ -154,7 +158,7 @@ describe("Sent messages wrapped as agent text", () => {
     for (const row of drawn) expect(row.startsWith(",")).toBe(false);
   });
 
-  test("Sent message URL: a URL that fits a row is shown whole, never elided", async () => {
+  test("Sent message URL: a URL that fits a row is shown whole", async () => {
     const url = "https://example.com/docs/page";
     const item = user("u", `open ${url} today`);
     // 30 columns of text: the URL (29) fits a row, but not after `open `.
@@ -187,5 +191,89 @@ describe("Sent messages wrapped as agent text", () => {
       const row = drawn[r]!;
       for (let k = 0; k < span.from.length; k++) expect(projection.text.slice(span.from[k]!, span.to[k]!)).toBe(row[k]!);
     });
+  });
+});
+
+describe("URLs in a sent message are links, as in agent text", () => {
+  const LONG = "https://example.com/a/very/long/path/that/never/fits/in/a/row/of/the/card?query=string";
+
+  test("a URL is a link span in markdown.link with the whole URL as its target, on every row it wraps over", async () => {
+    const item = user("u", `see ${LONG} now`);
+    const width = 40;
+    const s = await mount([item], width);
+    const text = cardText(node(s, "u"));
+    const rows = drawnRows(text)!;
+    expect(rows).toBeDefined();
+    const linked = rows.flatMap((r) => r.spans.filter((sp) => sp.link));
+    expect(linked.length).toBeGreaterThan(1);
+    for (const sp of linked) {
+      expect(sp.token).toBe("markdown.link");
+      expect(sp.link!.href).toBe(LONG);
+    }
+    // The second row of the URL is a link to the whole URL too.
+    const second = rows.findIndex((r, i) => i > 0 && r.spans.some((sp) => sp.link));
+    expect(linkInRow(rows[second]!, 0)?.open).toBe(LONG);
+    expect(linkInRow(rows[0]!, 0)).toBeNull();
+  });
+
+  test("a www. address links to http://www., a mailto: address is a mail link, and a ftp:// URL is plain text", async () => {
+    const item = user("u", "www.example.com mailto:me@example.com ftp://example.com/f");
+    const s = await mount([item], 100);
+    const rows = drawnRows(cardText(node(s, "u")))!;
+    const links = rows.flatMap((r) => r.spans.filter((sp) => sp.link).map((sp) => [sp.text, sp.link!.kind, sp.link!.open]));
+    expect(links).toEqual([
+      ["www.example.com", "web", "http://www.example.com/"],
+      ["mailto:me@example.com", "mail", "mailto:me@example.com"],
+    ]);
+  });
+
+  test("where the terminal detects URLs (elision on), a long URL is drawn elided on one row, the estimate stays the height, and a drag copies the full URL", async () => {
+    setUrlElision(true);
+    const item = user("u", `see ${LONG} now`);
+    const width = 40;
+    const s = await mount([item], width);
+    const n = node(s, "u");
+    const text = cardText(n);
+    const drawn = text.plainText.split("\n");
+    const urlRow = drawn.findIndex((r) => r.includes("…"));
+    expect(urlRow).toBeGreaterThanOrEqual(0);
+    expect(drawn[urlRow]).toStartWith("example.com/");
+    expect(drawn.join(" ")).not.toContain("https://");
+    expect(drawn.filter((r) => r.includes("example.com"))).toHaveLength(1);
+    expect(n.getLayout().height).toBe(estimateHeight(item, width, false));
+    expect(drawn).toEqual(userCardRows(item.text, userCardWidth(width, cardPadding().columns)).map(rowText));
+    // The elided span projects the full URL: copying the card gives the message as sent.
+    const projection = projectItem(item);
+    const rows = itemRows(item, projection, n, { glyphs: DEFAULT_GLYPHS, expanded: false });
+    const y0 = text.y - n.y;
+    const start = hitRows(rows, text.x - n.x, y0, projection.text.length);
+    const last = drawn.length - 1;
+    const end = hitRows(rows, text.x - n.x + displayWidth(drawn[last]!) - 1, y0 + last, projection.text.length);
+    expect(projection.text.slice(start.from, end.to)).toBe(item.text);
+    // And the whole URL row is a link to the full URL.
+    expect(linkInRow(drawnRows(text)![urlRow]!, 3)?.open).toBe(LONG);
+  });
+
+  test("with elision on, every sample's estimate is still its height", async () => {
+    setUrlElision(true);
+    const texts = [...SAMPLES, ...randomTexts(100), `x ${LONG}`, `${LONG}, ${LONG}`];
+    const items = texts.map((text, i) => user(`e${i}`, text));
+    for (const width of [13, 23, 40, 63]) {
+      const s = await mount(items, width);
+      const wrap = userCardWidth(width, cardPadding().columns);
+      const wrong: string[] = [];
+      for (const item of items) {
+        const n = node(s, item.id);
+        const rows = userCardRows(item.text, wrap).map(rowText);
+        const drawn = cardText(n).plainText.split("\n");
+        if (JSON.stringify(drawn) !== JSON.stringify(rows)) wrong.push(`${width} ${JSON.stringify(item.text)}: drawn ${JSON.stringify(drawn)}, wrap ${JSON.stringify(rows)}`);
+        if (n.getLayout().height !== estimateHeight(item, width, false)) wrong.push(`${width} ${JSON.stringify(item.text)}: height`);
+      }
+      expect(wrong).toEqual([]);
+      await setup?.dispose();
+      store?.dispose();
+      setup = undefined;
+      store = undefined;
+    }
   });
 });
