@@ -43,7 +43,7 @@
 
 ### Setup
 
-- `acp-tui setup paseo` offers the bridge's `move-to-paseo` skill with paseo-acp-bridge 0.3.0 or later: a `skill` line says whether it is installed, and a last row in the list, `install` or `leave as is` (starting at `leave as is`), hands the terminal to `paseo-acp-bridge install-skill` after setup's own questions and writes. The bridge lists what it will do and asks for itself; acp-tui never installs the skill without that answer. Install it where your harnesses run: for a harness in a container, run `paseo-acp-bridge install-skill` there. `setup paseo` no longer says it never installs anything.
+- `acp-tui setup paseo` offers the bridge's `move-to-paseo` skill with paseo-acp-bridge 0.3.0 or later: a `skill` line says whether it is installed, and when it is not installed or is older than the bridge, a skill step always follows the harness step, under a dim heading `Skill: move-to-paseo, for harnesses run directly`. It hands the terminal to `paseo-acp-bridge install-skill`, which lists what it will do and asks its own single question; acp-tui asks nothing about the skill itself and never installs it without that answer. Without a terminal or with `--yes`, the `skill` line names the command to run instead. Install it where your harnesses run: for a harness in a container, run `paseo-acp-bridge install-skill` there. `setup paseo` no longer says it never installs anything.
 
 ### Other changes
 
