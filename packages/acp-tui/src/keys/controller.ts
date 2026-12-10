@@ -67,6 +67,10 @@ export interface ConversationHandle {
   /** Whether the item `id` shows only its one-liner, or less: collapsed under the density and the
    *  user's toggles, or hidden behind a closed group line (the selection's `rangeText`). */
   collapsed?(id: string): boolean;
+  /** The members of the group line `key` (an entry key, `group:run:<id>` or `group:gap:<id>`) in
+   *  model order, and whether it is open; null when the list has no such line (the selection treats
+   *  a closed line as one unit). */
+  groupMembers?(key: string): { readonly members: readonly string[]; readonly open: boolean } | null;
 }
 
 /** The reading position and item display find drives (src/find/). */

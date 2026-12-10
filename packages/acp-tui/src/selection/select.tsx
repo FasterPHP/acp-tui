@@ -66,13 +66,17 @@ import { registerContext } from "../keys/register.ts";
 import type { MouseIntercept, MouseReport } from "../renderer/mouse.ts";
 import { copyToast, createCopier, type ClipboardModeSource, type Copier, type CopierOptions } from "./clipboard.ts";
 import { itemMarkdown } from "./export.ts";
-import { dragRange, isEmptyRange, lineAround, nextClick, rangeEnds, wordAt, type Click, type SelectionEnd } from "./model.ts";
+import { comparePositions, dragRange, isEmptyRange, lineAround, nextClick, rangeEnds, wordAt, type Click, type SelectionEnd } from "./model.ts";
 import { itemText, ProjectionCache, rangeText, type TextPosition, type TextRange } from "./projection.ts";
 import { hitRows, type ItemRows } from "./rows.ts";
-import { colourQuad, conversationBoxFinder, coveredAt, inside as insideViewport, isItemNode, itemIdOf, itemNear, RowMaps, visitViewportCells } from "./cells.ts";
+import { colourQuad, conversationBoxFinder, coveredAt, coveringRects, entryNear, firstBelow, groupKeyOf, inside as insideViewport, isGroupNode, isItemNode, itemIdOf, nodeAtRow, RowMaps, visitViewportCells } from "./cells.ts";
 
 /** The `selection` layer outranks the focus-scoped contexts (10) and the global layer (0). */
 export const SELECTION_PRIORITY = 20;
+
+/** The most rows without text a Shift key passes over to reach text: a margin, an open group's
+ *  line and the margin after it. */
+const MAX_BLANK_ROWS = 4;
 
 /** Auto-scroll: one step per this many milliseconds while the pointer is at an edge. */
 export const AUTO_SCROLL_MS = 40;
@@ -154,7 +158,7 @@ function SelectionLayer(props: {
   // first key starts (the left edge going down, the right edge going up).
   let caret: { x: number; y: number; focus: TextPosition; scrollTop: number } | null = null;
   let pendingRows: number | null = null;
-  let pendingHit: { x: number; y: number } | null = null;
+  let pendingHit: { x: number; y: number; dir: 1 | -1 } | null = null;
   let freshEdge: "left" | "right" | null = null;
   let revealing: string | null = null;
 
@@ -179,14 +183,35 @@ function SelectionLayer(props: {
 
   // -- Screen to model --------------------------------------------------------------------------
 
-  /** The character under (`x`, `y`), with `y` clamped into the conversation's viewport. */
-  function hitAt(x: number, y: number): SelectionEnd | null {
+  /** A group line's members and whether it is open, from its box. */
+  function groupOf(node: Renderable): { readonly members: readonly string[]; readonly open: boolean } | null {
+    return controller.conversation()?.groupMembers?.(groupKeyOf(node)) ?? null;
+  }
+
+  /**
+   * The character under (`x`, `y`), with `y` clamped into the conversation's viewport. A closed
+   * group line is one unit: the end of its last member going down (`dir` 1), the start of its
+   * first going up (-1); without `dir` (a drag), the direction is the drag's, from its anchor. An
+   * open group line holds no text of its own: the start of its first member.
+   */
+  function hitAt(x: number, y: number, dir?: 1 | -1): SelectionEnd | null {
     const b = conversationBox();
     if (!b) return null;
     const vp = b.viewport;
     const row = Math.max(vp.y, Math.min(vp.y + vp.height - 1, y));
-    const node = itemNear(b.content.getChildren() as Renderable[], row);
+    const node = entryNear(b.content.getChildren() as Renderable[], row);
     if (!node) return null;
+    if (isGroupNode(node)) {
+      const group = groupOf(node);
+      const first = group?.members[0];
+      const last = group?.members.at(-1);
+      if (!group || first === undefined || last === undefined) return null;
+      const down = dir !== undefined ? dir > 0 : drag !== null && index(drag.anchor.itemId) < index(first);
+      if (group.open || !down) return { itemId: first, from: 0, to: 0 };
+      const lastItem = itemOf(last);
+      const end = lastItem ? projections.get(lastItem).text.length : 0;
+      return { itemId: last, from: end, to: end };
+    }
     const itemId = itemIdOf(node);
     const item = itemOf(itemId);
     if (!item) return null;
@@ -363,9 +388,9 @@ function SelectionLayer(props: {
   }
 
   /** The free end on the character under (`x`, `y`), as the caret for the next key. */
-  function hitCaret(x: number, y: number): void {
+  function hitCaret(x: number, y: number, dir?: 1 | -1): void {
     const b = conversationBox();
-    const hit = hitAt(x, y);
+    const hit = hitAt(x, y, dir);
     if (!b || !hit || !selection) return;
     const focus = { itemId: hit.itemId, offset: hit.from };
     selection = { anchor: selection.anchor, focus };
@@ -374,13 +399,30 @@ function SelectionLayer(props: {
     logger?.log({ event: "selection_extend", itemId: focus.itemId, offset: focus.offset });
   }
 
+  /** Whether the keys find text on screen row `y`: a row of an item's box, or a closed group line
+   *  (one unit, `hitAt`); not a margin between entries, a spacer or an open group's line. */
+  function rowHasText(b: NonNullable<ReturnType<typeof conversationBox>>, y: number): boolean {
+    const node = nodeAtRow(b.content.getChildren() as Renderable[], y);
+    if (!node) return false;
+    if (isItemNode(node)) return true;
+    return isGroupNode(node) && groupOf(node)?.open === false;
+  }
+
+  /** The row a key lands on: `y`, or past the rows without text after it in the key's direction
+   *  (a margin, an open group's line), so that one press always reaches text; `y` itself when no
+   *  text follows within a few rows (the end of the conversation). */
+  function skipBlankRows(b: NonNullable<ReturnType<typeof conversationBox>>, y: number, dir: 1 | -1): number {
+    for (let k = 0, t = y; k <= MAX_BLANK_ROWS; k++, t += dir) if (rowHasText(b, t)) return t;
+    return y;
+  }
+
   /** Moves the free end by the pending rows, after this frame's layout. */
   function resolveKeys(): void {
     const b = conversationBox();
     if (pendingHit) {
       const at = pendingHit;
       pendingHit = null;
-      hitCaret(at.x, at.y);
+      hitCaret(at.x, at.y, at.dir);
     }
     if (pendingRows === null) return;
     if (!b || !selection) {
@@ -418,7 +460,8 @@ function SelectionLayer(props: {
     }
     revealing = null;
     freshEdge = null;
-    let target = y + pendingRows;
+    const dir: 1 | -1 = pendingRows < 0 ? -1 : 1;
+    let target = skipBlankRows(b, y + pendingRows, dir);
     pendingRows = null;
     let scroll = 0;
     if (target < top) {
@@ -429,13 +472,13 @@ function SelectionLayer(props: {
       target = bottom;
     }
     if (scroll === 0) {
-      hitCaret(x, target);
+      hitCaret(x, target, dir);
       return;
     }
     const find = controller.conversation()?.find;
     if (find) find.scrollBy(scroll);
     else b.scrollTop += scroll;
-    pendingHit = { x, y: target };
+    pendingHit = { x, y: target, dir };
     renderer.requestRender();
   }
 
@@ -477,7 +520,9 @@ function SelectionLayer(props: {
       if (!inside(x, y)) return dispatch(report);
       click = nextClick(click, x, y, Date.now());
       const hit = hitAt(x, y);
-      if (click.count >= 2 && hit) {
+      const box = conversationBox();
+      const over = box ? nodeAtRow(box.content.getChildren() as Renderable[], y) : null;
+      if (click.count >= 2 && hit && !(over && isGroupNode(over))) {
         selectUnit(hit, click.count);
         swallowRelease = true;
         return true;
@@ -562,6 +607,37 @@ function SelectionLayer(props: {
         else buffer.buffers.bg.set(quad, cell * 4);
       },
     );
+    // A closed group line is one unit: its text (after the gutter, to its last character) is
+    // highlighted while the range covers every member it hides.
+    const children = b.content.getChildren() as Renderable[];
+    const vp = b.viewport;
+    const top = Math.max(0, vp.y);
+    const bottom = Math.min(buffer.height, vp.y + vp.height);
+    const chars = buffer.buffers.char;
+    let covering: ReturnType<typeof coveringRects> | null = null;
+    for (let k = firstBelow(children, top); k < children.length; k++) {
+      const node = children[k]!;
+      if (node.y >= bottom) break;
+      if (!isGroupNode(node) || node.y < top) continue;
+      const group = groupOf(node);
+      const first = group?.members[0];
+      const last = group?.members.at(-1);
+      if (!group || group.open || first === undefined || last === undefined) continue;
+      const lastItem = itemOf(last);
+      const length = lastItem ? projections.get(lastItem).text.length : 0;
+      if (comparePositions(index, start, { itemId: first, offset: 0 }) > 0 || comparePositions(index, end, { itemId: last, offset: length }) < 0) continue;
+      const row = node.y * buffer.width;
+      const left = Math.max(vp.x, node.x + glyphs.gutterWidth);
+      let right = Math.min(buffer.width, vp.x + vp.width, node.x + node.width) - 1;
+      while (right >= left && (chars[row + right] === 32 || chars[row + right] === 0)) right--;
+      covering ??= coveringRects(b);
+      for (let x = left; x <= right; x++) {
+        if (covering.some((r) => x >= r.x && x < r.x + r.width && node.y >= r.y && node.y < r.y + r.height)) continue;
+        const cell = row + x;
+        if (quad === null) attributes[cell] = attributes[cell]! | TextAttributes.INVERSE;
+        else buffer.buffers.bg.set(quad, cell * 4);
+      }
+    }
   };
   renderer.addPostProcessFn(paint);
 

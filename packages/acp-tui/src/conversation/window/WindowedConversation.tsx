@@ -826,6 +826,12 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
         if (holder?.kind === "group" && !holder.open) return true;
         return vm.collapsible(item) && !expandedFor(item);
       },
+      groupMembers(key) {
+        const l = list();
+        const at = l.index.get(key);
+        const entry = at === undefined ? undefined : l.entries[at];
+        return entry?.kind === "group" ? { members: entry.members, open: entry.open } : null;
+      },
     });
     const removeKeys = registerContext(keymap, keyMap, "conversation", handlers, { target: focusBox });
     onCleanup(() => {

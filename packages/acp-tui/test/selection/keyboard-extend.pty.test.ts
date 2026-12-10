@@ -8,7 +8,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
 import { promptText, READY } from "../pty/regions.ts";
-import { sendPrompt, startCli, type CliRun } from "../conversation/cli.ts";
+import { sendPrompt, settle, startCli, type CliRun } from "../conversation/cli.ts";
+import { configHome } from "../pty/config-home.ts";
+import type { OscColours } from "../pty/harness.ts";
+import { deriveSurfaces } from "../../src/theme/index.ts";
+import { WINDOWS } from "../windows.ts";
 import { localEnv, osc52Payloads, SHIFT } from "./pty.ts";
 
 let run: CliRun | undefined;
@@ -179,5 +183,72 @@ describe("Shift keys by focus", () => {
     // The cursor is on the prompt (the first item): from its end, one row up, is all of it.
     expect(await copied(s, 2)).toBe(PROMPT);
     expect(promptText(s)[0]).toStartWith("hello");
+  }, 40000);
+});
+
+// A closed focus line is one unit to the Shift keys: a press from the row above passes the margin
+// and covers every call the line hides, and the next reaches the text below it (Marcus's Mac check
+// of 9 December 2026: several presses were needed to get past one line).
+describe("A collapsed line under Shift+Down", () => {
+  // The terminal's colours answered, so the selection has its derived fill (ConPTY passes no OSC
+  // 10/11 replies on Windows: the fill is checked elsewhere only).
+  const colours = { foreground: "#bcbec4", background: "#191a1c" } satisfies OscColours;
+
+  /** task-messages' first turn in `focus` at 90x40, with "Task 1 started." selected by a drag. */
+  async function focusLines(): Promise<CliRun> {
+    const r = startCli({ scenario: "task-messages", cols: 90, rows: 40, colours, env: { ...localEnv(), ...configHome({ density: "focus" }).env } });
+    run = r;
+    const s = r.session;
+    await sendPrompt(s, "go");
+    await s.waitFor((p) => p.screenText().some((l) => /^ {2}end turn · /.test(l)), 15000);
+    await settle(s);
+    const rows = s.screenText();
+    const row = rows.findIndex((l) => l.startsWith("  Task 1 started."));
+    expect(row).toBeGreaterThan(0);
+    expect(rows[row + 2]).toMatch(/^ {2}▸ 3 tool calls/);
+    const x = rows[row]!.indexOf("Task");
+    s.mousePress(x, row);
+    s.mouseMove(x + "Task 1 started".length, row, "left");
+    s.mouseRelease(x + "Task 1 started".length, row);
+    expect(await copied(s, 1)).toBe("Task 1 started.");
+    s.sendKeys("Tab");
+    return r;
+  }
+
+  test("One Shift+Down covers the closed line and the calls it hides; the next reaches the message below", async () => {
+    const r = await focusLines();
+    const s = r.session;
+    await shift(r, "down");
+    s.sendKeys("Ctrl+C");
+    const one = await copied(s, 2);
+    expect(one.startsWith("Task 1 started.\n")).toBe(true);
+    expect(one).not.toContain("Task 1 done");
+    // The line's text takes the selection's fill as one unit; its gutter does not.
+    if (!WINDOWS) {
+      const line = s.screenText().findIndex((l) => /^ {2}▸ 3 tool calls/.test(l));
+      const fill = deriveSurfaces(colours)["surface.selection"].toLowerCase();
+      const bg = (x: number) => {
+        const c = s.cell(s.term.buffer.active.viewportY + line, x)!;
+        return c.isBgRGB() ? `#${c.getBgColor().toString(16).padStart(6, "0")}` : null;
+      };
+      await s.waitFor(() => bg(2) === fill && bg(10) === fill, 3000);
+      expect(bg(1)).not.toBe(fill);
+    }
+    await shift(r, "down");
+    s.sendKeys("Ctrl+C");
+    const two = await copied(s, 3);
+    expect(two.startsWith(one)).toBe(true);
+    expect(two.endsWith("Task 1 done.")).toBe(true);
+  }, 40000);
+
+  test("Shift+Up from the message below passes back over the closed line in one press", async () => {
+    const r = await focusLines();
+    const s = r.session;
+    await shift(r, "down");
+    await shift(r, "down");
+    await shift(r, "up");
+    s.sendKeys("Ctrl+C");
+    // Up onto a closed line is the start of the calls it hides: the line is left out again.
+    expect(await copied(s, 2)).toBe("Task 1 started.");
   }, 40000);
 });
