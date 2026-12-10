@@ -24,8 +24,13 @@
 // - Highlight: a post-process function (OpenTUI's public `addPostProcessFn`)
 //   repaints the selected cells of the mounted items in the viewport after
 //   each frame: the background becomes `surface.selection`, or, under the
-//   flat theme, inverse video. A closed group line is one unit: its text is
-//   highlighted while the range holds every item it hides. Decoration cells (gutters, card
+//   flat theme, inverse video. A closed run's line is one unit: its text is
+//   highlighted while the range holds every item it hides. A closed focus line
+//   holds nothing to select: it is never highlighted, a press or a drag on it
+//   resolves to the text beside it, and the keys pass over it.
+// - What is copied is what is drawn (Mac feedback round 3): `rangeText` with the
+//   items shown collapsed, the closed lines (`behind`) and a snippet's hidden
+//   output lines (`cut`). Decoration cells (gutters, card
 //   padding, diff numbers, header glyphs) and cells under anything drawn over
 //   the conversation (an overlay; cells.ts `coveringRects`) are never
 //   painted, and a press there is not the conversation's. OpenTUI's
@@ -45,7 +50,9 @@
 //   While one exists, Shift+Up and Shift+Down move its free end by one screen row (passing the
 //   rows that map no text: margins, an open group's line), Shift+PgUp and Shift+PgDn by the
 //   conversation's height less two rows, Shift+Home and Shift+End to the start of the first item
-//   and the end of the last; with none, they reach the prompt box. The free end is put on a screen
+//   and the end of the last, Shift+Left and Shift+Right by one grapheme across rows and items (a
+//   closed run's line in one step, a closed focus line passed over), scrolled into view after the
+//   next layout; with none, they reach the prompt box. The free end is put on a screen
 //   cell (keeping its column from key to key) and hit as a drag's would be, the conversation
 //   scrolling first when that cell is outside the viewport. The keys never copy; Ctrl+C does. A
 //   printable key clears the conversation's selection and reaches the prompt box as text
@@ -70,8 +77,11 @@ import type { MouseIntercept, MouseReport } from "../renderer/mouse.ts";
 import { copyToast, createCopier, type ClipboardModeSource, type Copier, type CopierOptions } from "./clipboard.ts";
 import { itemMarkdown } from "./export.ts";
 import { comparePositions, dragRange, isEmptyRange, lineAround, nextClick, rangeEnds, wordAt, type Click, type SelectionEnd } from "./model.ts";
-import { itemText, ProjectionCache, rangeText, type TextPosition, type TextRange } from "./projection.ts";
-import { hitRows, type ItemRows } from "./rows.ts";
+import { itemText, ProjectionCache, rangeText, type BehindLine, type CutRange, type TextPosition, type TextRange } from "./projection.ts";
+import { hitRows, snippetCuts, textNodes, type ItemRows } from "./rows.ts";
+import { drawnCard, toolCardLayout } from "../conversation/card.ts";
+import { cardPadding } from "../conversation/markdown/context.ts";
+import { displayWidth } from "../layout/segments.ts";
 import { colourQuad, conversationBoxFinder, coveredAt, coveringRects, entryNear, firstBelow, groupKeyOf, inside as insideViewport, isGroupNode, isItemNode, itemIdOf, nodeAtRow, RowMaps, visitViewportCells } from "./cells.ts";
 
 /** The `selection` layer outranks the focus-scoped contexts (10) and the global layer (0). */
@@ -80,6 +90,26 @@ export const SELECTION_PRIORITY = 20;
 /** The most rows without text a Shift key passes over to reach text: a margin, an open group's
  *  line and the margin after it. */
 const MAX_BLANK_ROWS = 4;
+
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+/** Code units read either side of an offset to find the grapheme next to it. */
+const GRAPHEME_WINDOW = 32;
+
+/** The offset one grapheme after `offset` in `text` (at most its length). */
+export function nextGrapheme(text: string, offset: number): number {
+  if (offset >= text.length) return text.length;
+  const first = graphemes.segment(text.slice(offset, offset + GRAPHEME_WINDOW))[Symbol.iterator]().next().value;
+  return offset + (first?.segment.length ?? 1);
+}
+
+/** The offset one grapheme before `offset` in `text` (at least 0). */
+export function previousGrapheme(text: string, offset: number): number {
+  if (offset <= 0) return 0;
+  const from = Math.max(0, offset - GRAPHEME_WINDOW);
+  let last = from;
+  for (const { index } of graphemes.segment(text.slice(from, offset))) last = from + index;
+  return last;
+}
 
 /** Auto-scroll: one step per this many milliseconds while the pointer is at an edge. */
 export const AUTO_SCROLL_MS = 40;
@@ -162,6 +192,8 @@ function SelectionLayer(props: {
   let pendingRows: number | null = null;
   let pendingHit: { x: number; y: number; dir: 1 | -1 } | null = null;
   let revealing: string | null = null;
+  // Shift+Left or Shift+Right moved the free end: shown (scrolled to) after the next layout.
+  let revealFocus = false;
 
   // -- The model, read from the reducer's plain snapshot (not the store's proxies) ------------
 
@@ -181,11 +213,38 @@ function SelectionLayer(props: {
     const item = itemOf(id);
     return item !== undefined && collapsible(item) && !vm.expanded(item);
   };
+  /** The closed group line `id` is hidden behind, if any: a focus line (a copy leaves its items
+   *  out, the selection passes over it) or a run's line (one unit, copied as its text). */
+  const behind = (id: string): BehindLine | null => {
+    const conversation = controller.conversation();
+    const holder = conversation?.holder?.(id);
+    if (!holder || holder.open) return null;
+    if (holder.mode === "gap") return { mode: "gap" };
+    return { mode: "run", members: holder.members, text: conversation?.groupText?.(holder.key) ?? "" };
+  };
+  /** Hidden behind a closed focus line: never an end of the selection, never copied. */
+  const inGap = (id: string): boolean => behind(id)?.mode === "gap";
+  /** The ranges of a tool call's projection its snippet leaves out, from its card as drawn when
+   *  it is mounted, else laid out at the conversation's width. */
+  const cut = (id: string): readonly CutRange[] => {
+    const item = itemOf(id);
+    if (item?.kind !== "tool_call" || collapsed(id) || behind(id) || vm.outputShown(id)) return [];
+    const node = nodeOf(id);
+    const card = node ? textNodes(node).find((t) => t.y > node.y) : undefined;
+    let layout = card ? drawnCard(card) : undefined;
+    if (!layout) {
+      const b = conversationBox();
+      if (!b) return [];
+      const inner = b.content.width - glyphs.gutterWidth - (theme.flat ? displayWidth(glyphs.cardRule) : 0) - 2 * cardPadding().columns;
+      layout = toolCardLayout(item, Math.max(1, inner), false, glyphs);
+    }
+    return snippetCuts(layout, projections.get(item));
+  };
 
   // -- Screen to model --------------------------------------------------------------------------
 
   /** A group line's members and whether it is open, from its box. */
-  function groupOf(node: Renderable): { readonly members: readonly string[]; readonly open: boolean } | null {
+  function groupOf(node: Renderable): { readonly members: readonly string[]; readonly open: boolean; readonly mode?: "run" | "gap" } | null {
     return controller.conversation()?.groupMembers?.(groupKeyOf(node)) ?? null;
   }
 
@@ -208,6 +267,7 @@ function SelectionLayer(props: {
       const last = group?.members.at(-1);
       if (!group || first === undefined || last === undefined) return null;
       const down = dir !== undefined ? dir > 0 : drag !== null && index(drag.anchor.itemId) < index(first);
+      if (group.mode === "gap" && !group.open) return besideGap(node, down);
       if (group.open || !down) return { itemId: first, from: 0, to: 0 };
       const lastItem = itemOf(last);
       const end = lastItem ? projections.get(lastItem).text.length : 0;
@@ -218,6 +278,33 @@ function SelectionLayer(props: {
     if (!item) return null;
     const hit = hitRows(rowMaps.rowsFor(item, node), x - node.x, row - node.y, projections.get(item).text.length);
     return { itemId, ...hit };
+  }
+
+  /** A closed focus line holds nothing to select (Mac feedback round 3): the start of the entry
+   *  after it going down, the end of the entry before it going up, else the other way. */
+  function besideGap(node: Renderable, down: boolean): SelectionEnd | null {
+    const b = conversationBox();
+    if (!b) return null;
+    const children = b.content.getChildren() as Renderable[];
+    const at = children.indexOf(node);
+    const edge = (step: 1 | -1): SelectionEnd | null => {
+      for (let k = at + step; k >= 0 && k < children.length; k += step) {
+        const child = children[k]!;
+        let id: string | undefined;
+        if (isItemNode(child)) id = itemIdOf(child);
+        else if (isGroupNode(child)) {
+          const group = groupOf(child);
+          if (!group || group.mode === "gap") continue;
+          id = step > 0 ? group.members[0] : group.members.at(-1);
+        }
+        const item = id === undefined ? undefined : itemOf(id);
+        if (!id || !item) continue;
+        const offset = step > 0 ? 0 : projections.get(item).text.length;
+        return { itemId: id, from: offset, to: offset };
+      }
+      return null;
+    };
+    return down ? (edge(1) ?? edge(-1)) : (edge(-1) ?? edge(1));
   }
 
   /** In the conversation's viewport and not under an overlay drawn over it. */
@@ -281,7 +368,7 @@ function SelectionLayer(props: {
   function selectedText(): string {
     if (!selection || isEmptyRange(selection)) return "";
     const snap = snapshot();
-    return rangeText(snap.order, (id) => snap.items.get(id), selection, { cache: projections, collapsed });
+    return rangeText(snap.order, (id) => snap.items.get(id), selection, { cache: projections, collapsed, behind, cut });
   }
 
   /** The prompt box's selection (day-two-feedback; spec tui-selection "Selection in the prompt
@@ -330,6 +417,7 @@ function SelectionLayer(props: {
     pendingRows = null;
     pendingHit = null;
     revealing = null;
+    revealFocus = false;
   }
 
   function nodeOf(id: string): Renderable | null {
@@ -337,6 +425,28 @@ function SelectionLayer(props: {
     if (!b) return null;
     for (const child of b.content.getChildren() as Renderable[]) if (isItemNode(child) && itemIdOf(child) === id) return child;
     return null;
+  }
+
+  /** The mounted line of the closed group that hides item `id`, or null. */
+  function lineOf(id: string): Renderable | null {
+    const holder = controller.conversation()?.holder?.(id);
+    const b = conversationBox();
+    if (!holder || holder.open || !b) return null;
+    for (const child of b.content.getChildren() as Renderable[]) if (isGroupNode(child) && groupKeyOf(child) === holder.key) return child;
+    return null;
+  }
+
+  /** The screen cell the free end `focus` is drawn at: in its item, or on the closed line that
+   *  hides it; null when neither is mounted. */
+  function focusCell(focus: TextPosition): { x: number; y: number } | null {
+    const node = nodeOf(focus.itemId);
+    const item = itemOf(focus.itemId);
+    if (node && item) {
+      const cell = cellOfOffset(rowMaps.rowsFor(item, node), focus.offset) ?? { x: 0, y: 0 };
+      return { x: node.x + cell.x, y: node.y + cell.y };
+    }
+    const line = lineOf(focus.itemId);
+    return line ? { x: line.x + glyphs.gutterWidth, y: line.y } : null;
   }
 
   /** Whether the Shift keys act on the conversation: it holds a selection, and an overlay or the
@@ -362,7 +472,8 @@ function SelectionLayer(props: {
    *  last, shown. */
   function extendTo(end: "first" | "last"): boolean {
     if (!keysFollowSelection()) return false;
-    const order = snapshot().order;
+    // The first or last item drawn: never one hidden behind a closed focus line.
+    const order = snapshot().order.filter((itemId) => !inGap(itemId));
     const id = end === "first" ? order[0] : order.at(-1);
     const item = id ? itemOf(id) : undefined;
     if (!id || !item) return true;
@@ -376,6 +487,91 @@ function SelectionLayer(props: {
       const b = conversationBox();
       if (b) b.scrollTop = 0;
     }
+    renderer.requestRender();
+    return true;
+  }
+
+  /** What a free end may rest on, in conversation order: an item drawn as an entry with text to
+   *  select (`end`: how far into its projection it is drawn), or a closed run's line, one unit
+   *  from the start of its first member to the end of its last. Items behind a closed focus line,
+   *  and items that draw no text (a turn end, a collapsed plan), are none. */
+  type Unit = { readonly kind: "item"; readonly id: string; readonly end: number } | { readonly kind: "run"; readonly first: string; readonly last: string; readonly length: number };
+
+  function unitOf(id: string): Unit | null {
+    const item = itemOf(id);
+    if (!item) return null;
+    const line = behind(id);
+    if (line?.mode === "gap") return null;
+    if (line?.mode === "run") {
+      const first = line.members[0];
+      const last = line.members.at(-1);
+      const lastItem = last === undefined ? undefined : itemOf(last);
+      if (first === undefined || last === undefined || !lastItem) return null;
+      return { kind: "run", first, last, length: projections.get(lastItem).text.length };
+    }
+    const projection = projections.get(item);
+    const end = collapsed(id) ? projection.summaryEnd : projection.text.length;
+    return end > 0 ? { kind: "item", id, end } : null;
+  }
+
+  /** The unit next to item `id` in direction `dir` (passing the rest of its own run). */
+  function unitBeside(id: string, dir: 1 | -1): Unit | null {
+    const order = snapshot().order;
+    const here = unitOf(id);
+    let k = index(here?.kind === "run" ? (dir > 0 ? here.last : here.first) : id);
+    if (k < 0) return null;
+    for (k += dir; k >= 0 && k < order.length; k += dir) {
+      const unit = unitOf(order[k]!);
+      if (unit) return unit;
+    }
+    return null;
+  }
+
+  /** Steps past a range a snippet leaves out: from inside or the edge of one, to its far edge. */
+  function pastCut(id: string, offset: number, dir: 1 | -1): number {
+    for (const [a, b] of cut(id)) {
+      if (dir > 0 && offset >= a && offset < b) return b;
+      if (dir < 0 && offset > a && offset <= b) return a;
+    }
+    return offset;
+  }
+
+  /** The free end one grapheme on from `focus` (Shift+Left, Shift+Right), across rows and items:
+   *  a closed run's line is passed in one step, and the boundary between two items is not a step
+   *  of its own, so every press moves the highlight. Null at either end of the conversation. */
+  function stepFocus(focus: TextPosition, dir: 1 | -1): TextPosition | null {
+    const here = unitOf(focus.itemId);
+    if (here?.kind === "run") {
+      const atStart = focus.itemId === here.first && focus.offset <= 0;
+      if (dir > 0 && atStart) return { itemId: here.last, offset: here.length };
+      if (dir < 0 && !atStart) return { itemId: here.first, offset: 0 };
+    } else if (here) {
+      const text = projections.get(itemOf(here.id)!).text;
+      // From the far edge of any range a snippet leaves out, so that no press is lost in one.
+      const offset = pastCut(here.id, Math.min(focus.offset, here.end), dir);
+      if (dir > 0 && offset < here.end) return { itemId: here.id, offset: Math.min(here.end, pastCut(here.id, nextGrapheme(text, offset), 1)) };
+      if (dir < 0 && offset > 0) return { itemId: here.id, offset: pastCut(here.id, previousGrapheme(text, offset), -1) };
+    }
+    const unit = unitBeside(focus.itemId, dir);
+    if (!unit) return null;
+    if (unit.kind === "run") return dir > 0 ? { itemId: unit.last, offset: unit.length } : { itemId: unit.first, offset: 0 };
+    const text = projections.get(itemOf(unit.id)!).text;
+    return dir > 0
+      ? { itemId: unit.id, offset: Math.min(unit.end, pastCut(unit.id, nextGrapheme(text, 0), 1)) }
+      : { itemId: unit.id, offset: pastCut(unit.id, previousGrapheme(text, unit.end), -1) };
+  }
+
+  /** Shift+Left and Shift+Right: the free end moves one grapheme, and is scrolled into view after
+   *  the next layout. */
+  function extendChars(dir: 1 | -1): boolean {
+    if (!keysFollowSelection()) return false;
+    const focus = stepFocus(selection!.focus, dir);
+    resetKeyboard();
+    if (focus) {
+      selection = { anchor: selection!.anchor, focus };
+      revealFocus = true;
+    }
+    logger?.log({ event: "selection_extend", itemId: selection!.focus.itemId, offset: selection!.focus.offset });
     renderer.requestRender();
     return true;
   }
@@ -398,7 +594,9 @@ function SelectionLayer(props: {
     const node = nodeAtRow(b.content.getChildren() as Renderable[], y);
     if (!node) return false;
     if (isItemNode(node)) return true;
-    return isGroupNode(node) && groupOf(node)?.open === false;
+    if (!isGroupNode(node)) return false;
+    const group = groupOf(node);
+    return group?.open === false && group.mode !== "gap";
   }
 
   /** The row a key lands on: `y`, or past the rows without text after it in the key's direction
@@ -424,8 +622,44 @@ function SelectionLayer(props: {
     return focus.offset === 0 && order[at - 1] === hit.itemId && hit.from === end(hit.itemId);
   }
 
+  /** Mounts the free end's item and scrolls to it (the next frame moves on); false when that was
+   *  tried already or cannot be done. An item behind a closed line is never shown by opening it. */
+  function reveal(id: string): boolean {
+    const find = controller.conversation()?.find;
+    if (revealing === id || !find || controller.conversation()?.holder?.(id)?.open === false) return false;
+    revealing = id;
+    find.show(id, false);
+    renderer.requestRender();
+    return true;
+  }
+
+  /** Scrolls the conversation so that the free end is on screen (Shift+Left, Shift+Right). */
+  function revealFreeEnd(): void {
+    const b = conversationBox();
+    if (!revealFocus || !b || !selection) {
+      revealFocus = false;
+      return;
+    }
+    const cell = focusCell(selection.focus);
+    if (!cell) {
+      if (!reveal(selection.focus.itemId)) revealFocus = false;
+      return;
+    }
+    revealFocus = false;
+    revealing = null;
+    const top = b.viewport.y;
+    const bottom = b.viewport.y + b.viewport.height - 1;
+    const scroll = cell.y < top ? cell.y - top : cell.y > bottom ? cell.y - bottom : 0;
+    if (scroll === 0) return;
+    const find = controller.conversation()?.find;
+    if (find) find.scrollBy(scroll);
+    else b.scrollTop += scroll;
+    renderer.requestRender();
+  }
+
   /** Moves the free end by the pending rows, after this frame's layout. */
   function resolveKeys(): void {
+    revealFreeEnd();
     const b = conversationBox();
     if (pendingHit) {
       const at = pendingHit;
@@ -447,22 +681,14 @@ function SelectionLayer(props: {
       x = caret.x;
       y = caret.y;
     } else {
-      const node = nodeOf(focus.itemId);
-      const item = itemOf(focus.itemId);
-      if (!node || !item) {
+      const cell = focusCell(focus);
+      if (!cell) {
         // Not mounted (scrolled far away): shown first, then moved at the next frame.
-        if (revealing === focus.itemId || !controller.conversation()?.find) {
-          resetKeyboard();
-          return;
-        }
-        revealing = focus.itemId;
-        controller.conversation()?.find?.show(focus.itemId, false);
-        renderer.requestRender();
+        if (!reveal(focus.itemId)) resetKeyboard();
         return;
       }
-      const cell = cellOfOffset(rowMaps.rowsFor(item, node), focus.offset) ?? { x: 0, y: 0 };
-      x = node.x + cell.x;
-      y = node.y + cell.y;
+      x = cell.x;
+      y = cell.y;
     }
     revealing = null;
     const dir: 1 | -1 = pendingRows < 0 ? -1 : 1;
@@ -636,7 +862,7 @@ function SelectionLayer(props: {
       const group = groupOf(node);
       const first = group?.members[0];
       const last = group?.members.at(-1);
-      if (!group || group.open || first === undefined || last === undefined) continue;
+      if (!group || group.open || group.mode === "gap" || first === undefined || last === undefined) continue;
       const lastItem = itemOf(last);
       const length = lastItem ? projections.get(lastItem).text.length : 0;
       if (comparePositions(index, start, { itemId: first, offset: 0 }) > 0 || comparePositions(index, end, { itemId: last, offset: length }) < 0) continue;
@@ -691,6 +917,8 @@ function SelectionLayer(props: {
       extendDown: () => extendRows(1),
       extendPageUp: () => extendRows(-1, true),
       extendPageDown: () => extendRows(1, true),
+      extendLeft: () => extendChars(-1),
+      extendRight: () => extendChars(1),
       extendFirst: () => extendTo("first"),
       extendLast: () => extendTo("last"),
     },

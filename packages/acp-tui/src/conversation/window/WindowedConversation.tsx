@@ -793,7 +793,24 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
         const l = list();
         const at = l.index.get(key);
         const entry = at === undefined ? undefined : l.entries[at];
-        return entry?.kind === "group" ? { members: entry.members, open: entry.open } : null;
+        return entry?.kind === "group" ? { members: entry.members, open: entry.open, mode: entry.mode } : null;
+      },
+      holder(id) {
+        const l = list();
+        const at = l.holder.get(id);
+        const entry = at === undefined ? undefined : l.entries[at];
+        return entry?.kind === "group" ? { key: entry.key, members: entry.members, open: entry.open, mode: entry.mode } : null;
+      },
+      groupText(key) {
+        const l = list();
+        const at = l.index.get(key);
+        const entry = at === undefined ? undefined : l.entries[at];
+        if (entry?.kind !== "group") return null;
+        const session = store.snapshot();
+        return groupLine(entry, (id) => session.items.get(id))
+          .slice(1)
+          .map((s) => s.text)
+          .join("");
       },
     });
     onCleanup(() => {

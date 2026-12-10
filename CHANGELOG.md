@@ -9,7 +9,9 @@
 
 ### Selection
 
-- In the conversation, Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn, Shift+Home and Shift+End extend a selection made with the mouse, scrolling as they go, so more than a screen can be selected from the keyboard. They act while the conversation has a selection, whether the prompt box or a card has focus; typing a character clears that selection and types into the prompt box. A collapsed line counts as one unit: one Shift+Down passes over it, and the copy holds everything behind it. Shift+drag is the terminal's own selection and is limited to what is on screen; a plain drag is acp-tui's and scrolls at the edges. The help says so.
+- In the conversation, Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn, Shift+Home and Shift+End extend a selection made with the mouse, scrolling as they go, so more than a screen can be selected from the keyboard. They act while the conversation has a selection, whether the prompt box or a card has focus; typing a character clears that selection and types into the prompt box. Shift+drag is the terminal's own selection and is limited to what is on screen; a plain drag is acp-tui's and scrolls at the edges. The help says so.
+- Shift+Left and Shift+Right extend a conversation selection by one character, across rows and items, scrolling to keep its end in view. With no conversation selection they still select in the prompt box.
+- A selection and its copy now hold only what is drawn. In `focus` a closed line of hidden calls, thoughts and plans can no longer be selected or highlighted, the Shift keys and a drag pass over it, and a copy across it leaves those items out (it used to copy each call's title). In `compact` a closed run's line is copied as its own text (`3 reads · 1 thought`) instead of the titles of the calls behind it. A collapsed plan is no longer copied as its entries, and an expanded tool call whose output is cut to a snippet copies only the lines shown (until you show the whole output). Ctrl+C, Ctrl+Shift+C and the copy on release all follow this.
 
 ### Line breaks
 

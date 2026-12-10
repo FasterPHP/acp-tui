@@ -28,6 +28,8 @@ export function osc52Payloads(raw: string): string[] {
 
 /** The xterm sequences of the Shift keys that extend the conversation's selection (modifier 2). */
 export const SHIFT = {
+  left: "\x1b[1;2D",
+  right: "\x1b[1;2C",
   up: "\x1b[1;2A",
   down: "\x1b[1;2B",
   pageUp: "\x1b[5;2~",

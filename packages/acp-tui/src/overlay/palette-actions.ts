@@ -14,7 +14,7 @@ export const KEYSTROKE_ONLY: { readonly [C in KeyContext]?: readonly string[] | 
   // day-two-feedback: the prompt box's `select*` keys (Select all, Cut, Undo and Redo are entries).
   prompt: ["newline", "lineUp", "lineDown", "palette", "agentCommands", "selectLeft", "selectRight", "selectUp", "selectDown", "selectHome", "selectEnd", "selectWordLeft", "selectWordRight"],
   // paseo-skill-and-feedback: the Shift keys that extend the conversation's selection.
-  selection: ["extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
+  selection: ["extendLeft", "extendRight", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
   card: ["back", "scrollUp", "scrollDown", "pageUp", "pageDown", "top", "bottom"],
   overlay: "all",
   slash: "all",

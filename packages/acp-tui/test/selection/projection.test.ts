@@ -182,21 +182,42 @@ describe("ranges across items", () => {
     expect(text).toBe("first prompt\n\nTitle\n\nRun the tests\n\nthe");
   });
 
-  test("a collapsed plan covered whole gives its entries; a collapsed plan at an end gives what is covered", () => {
+  test("a collapsed plan gives nothing, covered whole or not: its line shows only a count", () => {
     const steps = plan("p", [
       { content: "Read the router", status: "completed", priority: "medium" },
       { content: "Fix the bug", status: "in_progress", priority: "high" },
     ]);
     const c = conversation(agent("a1", "before"), steps, agent("a2", "after"));
     const collapsed = { collapsed: (id: string) => id === "p" };
-    const across = rangeText(c.order, c.lookup, { anchor: { itemId: "a1", offset: 0 }, focus: { itemId: "a2", offset: 5 } }, collapsed);
-    expect(across).toBe("before\n\n- Read the router\n- Fix the bug\n\nafter");
-    // Starting on the plan's line (offset 0): the plan is covered whole.
-    expect(rangeText(c.order, c.lookup, { anchor: { itemId: "p", offset: 0 }, focus: { itemId: "a2", offset: 5 } }, collapsed)).toBe(
-      "- Read the router\n- Fix the bug\n\nafter",
-    );
-    // Ending on the plan's line (offset 0, where the pointer resolves): nothing of it.
+    expect(rangeText(c.order, c.lookup, { anchor: { itemId: "a1", offset: 0 }, focus: { itemId: "a2", offset: 5 } }, collapsed)).toBe("before\n\nafter");
+    expect(rangeText(c.order, c.lookup, { anchor: { itemId: "p", offset: 0 }, focus: { itemId: "a2", offset: 5 } }, collapsed)).toBe("after");
     expect(rangeText(c.order, c.lookup, { anchor: { itemId: "a1", offset: 0 }, focus: { itemId: "p", offset: 0 } }, collapsed)).toBe("before");
+  });
+
+  // Mac feedback round 3 (paseo-skill-and-feedback): a copy holds only what is drawn.
+  test("items behind a closed focus line give nothing; the text either side joins with one blank line", () => {
+    const text = rangeText(order, lookup, { anchor: { itemId: "u", offset: 0 }, focus: { itemId: "a", offset: 3 } }, { behind: (id) => (id === "th" || id === "tool:t" ? { mode: "gap" } : null) });
+    expect(text).toBe("first prompt\n\nthe");
+    // A range that ends on a hidden item (a stale end) still gives only what is drawn.
+    expect(rangeText(order, lookup, { anchor: { itemId: "u", offset: 0 }, focus: { itemId: "tool:t", offset: 9 } }, { behind: (id) => (id === "tool:t" ? { mode: "gap" } : null) })).toBe("first prompt\n\nTitle\n\nbody");
+  });
+
+  test("items behind a closed run line give the line's text once when covered whole, else nothing", () => {
+    const behind = (id: string) => (id === "th" || id === "tool:t" ? ({ mode: "run", members: ["th", "tool:t"], text: "1 thought · 1 tool call" } as const) : null);
+    expect(rangeText(order, lookup, { anchor: { itemId: "u", offset: 0 }, focus: { itemId: "a", offset: 3 } }, { behind })).toBe("first prompt\n\n1 thought · 1 tool call\n\nthe");
+    // From the start of the first member to the end of the last: covered.
+    const end = projectItem(lookup("tool:t")!).text.length;
+    expect(rangeText(order, lookup, { anchor: { itemId: "th", offset: 0 }, focus: { itemId: "tool:t", offset: end } }, { behind })).toBe("1 thought · 1 tool call");
+    // Ending at the start of the first member: not covered.
+    expect(rangeText(order, lookup, { anchor: { itemId: "u", offset: 0 }, focus: { itemId: "th", offset: 0 } }, { behind })).toBe("first prompt");
+  });
+
+  test("the ranges a snippet leaves out are left out", () => {
+    const t = projectItem(lookup("tool:t")!);
+    // `Run the tests\n\none\ntwo`: a head snippet showing `one` leaves out `\ntwo`.
+    const at = t.text.indexOf("\ntwo");
+    const text = rangeText(order, lookup, { anchor: { itemId: "u", offset: 0 }, focus: { itemId: "a", offset: 3 } }, { cut: (id) => (id === "tool:t" ? [[at, t.text.length]] : []) });
+    expect(text).toBe("first prompt\n\nTitle\n\nbody\n\nRun the tests\n\none\n\nthe");
   });
 
   test("a collapsed item at an end gives no more than its summary", () => {
