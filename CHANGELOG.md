@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.10.1
+
+The context gauge is shown once, in the prompt box, and the prompt box's pills are named `Mode`, `Model` and `Effort`.
 
 - The context gauge is no longer shown twice: it stays in the prompt box's bottom border, and the status row's default keeps the cost only. Add `usage` to the status row's bar in `layout.screen` to have it there too.
 - The pills in the prompt box's bottom border are named `Mode`, `Model` and `Effort`, whatever the harness calls the option (Claude Code's `Reasoning effort` and `Permission mode` no longer crowd the border). The pickers and notices still use the harness's own name.
