@@ -17,6 +17,15 @@
 - Your sent messages are wrapped the way agent text is, instead of by OpenTUI's word wrap.
 - The prompt box still uses OpenTUI's word wrap, which can break a URL after `/` or `.`, so a link wrapped there may open cut in PhpStorm. That needs a change in OpenTUI.
 
+### Links in your sent messages
+
+- A URL in a message you sent is now a link, as one in agent text is: drawn in the link colour, opened whole by a click on any of its rows, with hover feedback, and a link in Zed and other terminals that support OSC 8. In PhpStorm and the other JetBrains IDEs a URL too long for its row is drawn on one row without its scheme and shortened in the middle with `…`, as agent text has done, so the IDE no longer underlines only the first row and opens the cut-off URL; a click opens the full URL through acp-tui, and a copy holds it whole.
+
+### Cards
+
+- Left and Right now move between the answers on the question cards (an agent's question, the indexing question and the `Paseo is not running` card), as they do on the permission card, beside Up and Down; a text field's arrows still type nothing. On the permission card, Left or Right from a preview that has focus now moves to the answers instead of doing nothing. The indexing card's hint reads `arrows select`.
+- While a permission or question card is open, the prompt box's top border is now the plain thin line. It no longer shows the busy indicator standing still as a thick line in the warning colour; the card, the activity line's `awaiting permission`, the status row and the terminal title still say that acp-tui is waiting for you.
+
 ### Prompt box
 
 - Scrolling the prompt box with the wheel no longer moves its cursor: the cursor is hidden while you scroll, and the next key or click puts it back where it was (a click places it where you clicked). Typing after scrolling lands where you were typing.
