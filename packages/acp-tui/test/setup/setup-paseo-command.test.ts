@@ -628,7 +628,7 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo: the move-to-paseo skill", () => {
     expect(declined.skillRuns()).toEqual(["install-skill"]);
     const none = world(`{\n  "agent_servers": {\n    "zed": { "command": "zed-acp" },\n  },\n}\n`, SKILL_BRIDGE);
     const noneIo = streams(true, []);
-    expect(await runSetupCommand(["paseo", "--plain"], noneIo, context(none, { skillRunner: runner("y") }))).toBe(0);
+    expect(await runSetupCommand(["paseo", "--plain"], noneIo, context(none, { skillRunner: runner("y") }))).toBe(1);
     expect(noneIo.out()).toContain("None of your harnesses has a Paseo provider available (zed)");
     expect(noneIo.out()).not.toContain(PASEO_QUESTION);
     expect(noneIo.asked()).toBe(0);
@@ -636,12 +636,29 @@ describe.skipIf(WINDOWS)("acp-tui setup paseo: the move-to-paseo skill", () => {
     expect(none.skillRuns()).toEqual(["install-skill"]);
   });
 
-  test("Declined in the bridge: n to the bridge's own question: the closing line says the skill was not installed, and the status is 1", async () => {
+  test("Declined in the bridge: n to the bridge's own question: the closing line says the skill was not installed, and setup's own status stands (0 with nothing to change, 0 after a write)", async () => {
     const w = world(TWO_STARTED, SKILL_BRIDGE);
     const io = streams(true, [""]);
-    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("n") }))).toBe(1);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: runner("n") }))).toBe(0);
     expect(io.out()).toEndWith("\nThe move-to-paseo skill was not installed; nothing was installed.\n");
     expect(existsSync(w.skillFile)).toBe(false);
+    const written = world(TWO, SKILL_BRIDGE);
+    const writtenIo = streams(true, ["1p", "", "y"]);
+    expect(await runSetupCommand(["paseo", "--plain"], writtenIo, context(written, { skillRunner: runner("n") }))).toBe(0);
+    expect(writtenIo.out()).toContain("wrote your configuration");
+  });
+
+  test("A bridge that fails (status 2) or cannot be started: one line, and setup exits 1; a declined preview stays 1", async () => {
+    const w = world(TWO_STARTED, SKILL_BRIDGE);
+    const io = streams(true, [""]);
+    expect(await runSetupCommand(["paseo", "--plain"], io, context(w, { skillRunner: async () => 2 }))).toBe(1);
+    expect(io.out()).toEndWith("\npaseo-acp-bridge install-skill failed with status 2; nothing was installed.\n");
+    const unstarted = world(TWO_STARTED, SKILL_BRIDGE);
+    const unstartedIo = streams(true, [""]);
+    expect(await runSetupCommand(["paseo", "--plain"], unstartedIo, context(unstarted, { skillRunner: async () => { throw new Error("not found"); } }))).toBe(1);
+    expect(unstartedIo.out()).toContain("could not be started (not found).");
+    const declined = world(TWO, SKILL_BRIDGE);
+    expect(await runSetupCommand(["paseo", "--plain"], streams(true, ["1p", "", "n"]), context(declined, { skillRunner: runner("y") }))).toBe(1);
   });
 
   test("Esc in the list cancels setup and the skill step with it", async () => {

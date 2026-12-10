@@ -49,18 +49,22 @@ describe("move-to-paseo skill helpers", () => {
     expect(skillCommandLine("paseo-acp-bridge")).toBe("run paseo-acp-bridge install-skill to install it");
   });
 
-  test("Hand-over: install-skill without --yes; the closing line by exit status and what SKILL.md says after", async () => {
+  test("Hand-over: install-skill without --yes; the closing line by exit status and what SKILL.md says after; only a start failure or a status other than 0 and 1 is a failure", async () => {
     let text: string | null = null;
     const runs: string[][] = [];
     const ok = await handOverSkill(["paseo-acp-bridge"], { env: { HOME }, platform: "linux", read: reader2(), run: async (argv) => (runs.push([...argv]), (text = marked("0.3.1")), 0) });
     expect(runs).toEqual([["paseo-acp-bridge", "install-skill"]]);
-    expect(ok).toEqual({ line: "The move-to-paseo skill is installed (0.3.1).", status: 0 });
+    expect(ok).toEqual({ line: "The move-to-paseo skill is installed (0.3.1).", failed: false });
     text = null;
-    expect(await handOverSkill(["bun", "/x/main.ts"], { env: { HOME }, platform: "linux", read: reader2(), run: async (argv) => (runs.push([...argv]), 1) })).toEqual({ line: "The move-to-paseo skill was not installed; nothing was installed.", status: 1 });
+    expect(await handOverSkill(["bun", "/x/main.ts"], { env: { HOME }, platform: "linux", read: reader2(), run: async (argv) => (runs.push([...argv]), 1) })).toEqual({ line: "The move-to-paseo skill was not installed; nothing was installed.", failed: false });
     expect(runs[1]).toEqual(["bun", "/x/main.ts", "install-skill"]);
     const failed = await handOverSkill(["paseo-acp-bridge"], { env: { HOME }, platform: "linux", read: reader2(), run: async () => ((text = "partial"), 1) });
-    expect(failed.status).toBe(1);
-    expect(failed.line).toStartWith("paseo-acp-bridge install-skill failed with status 1");
+    expect(failed.failed).toBe(false);
+    expect(failed.line).toStartWith("paseo-acp-bridge install-skill ended with status 1; check ");
+    text = null;
+    expect(await handOverSkill(["paseo-acp-bridge"], { env: { HOME }, platform: "linux", read: reader2(), run: async () => 2 })).toEqual({ line: "paseo-acp-bridge install-skill failed with status 2; nothing was installed.", failed: true });
+    const unstarted = await handOverSkill(["paseo-acp-bridge"], { env: { HOME }, platform: "linux", read: reader2(), run: async () => { throw new Error("not found"); } });
+    expect(unstarted).toEqual({ line: "The move-to-paseo skill was not installed: paseo-acp-bridge install-skill could not be started (not found).", failed: true });
     function reader2() {
       return () => {
         if (text === null) throw new Error("ENOENT");

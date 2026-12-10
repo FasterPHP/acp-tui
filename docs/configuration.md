@@ -1185,7 +1185,7 @@ Before writing it shows the changes (`Setup will change <path>:`, then `claude: 
 
 **The move-to-paseo skill.** With paseo-acp-bridge 0.3.0 or later, when the skill is not installed or is older than the bridge, setup ends with a skill step, after the harness step: after the preview, the write and the report, or `Nothing needs changing`, and also when you decline the preview or no harness has a provider (not when you press Esc in the list). It prints a dim heading, `Skill: move-to-paseo, for harnesses run directly`, and runs `paseo-acp-bridge install-skill` in your terminal, never with `--yes`. The bridge lists what it will write and link and asks its own single question; acp-tui asks nothing about the skill itself. A closing line names the outcome (`The move-to-paseo skill is installed (0.3.1).`, or `The move-to-paseo skill was not installed; nothing was installed.` when you answer no). When the installed skill is the bridge's own version, the `skill` line reads `installed 0.3.1` and there is no step. Install the skill where your harnesses run: when they run in a container, run `paseo-acp-bridge install-skill` there.
 
-Exit status: 0 when it wrote, when nothing needed changing, or for a check with everything present; 1 when something is missing, the skill was not installed after a hand-over, it was cancelled or it refused; 2 for a bad argument.
+Exit status: 0 when it wrote, when nothing needed changing, or for a check with everything present; 1 when something is missing, it was cancelled or it refused, or when `install-skill` could not be started or failed (a status other than 0 or 1); 2 for a bad argument. Declining the skill at the bridge's question leaves the status as it was.
 
 ### The keyboard list and the line prompt
 

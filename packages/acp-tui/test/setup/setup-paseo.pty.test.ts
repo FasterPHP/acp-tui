@@ -285,7 +285,7 @@ describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () =
     expect(readFileSync(w.file, "utf8")).not.toBe(TWO);
   }, 60000);
 
-  test("no harness provider: no list and no alternate screen; the heading, then install-skill asks on the terminal and y installs it", async () => {
+  test("no harness provider: no list and no alternate screen; the heading, then install-skill asks on the terminal and y installs it; setup's own status 1 stands", async () => {
     const w = paseoWorld("acp-tui-setup-paseo-skill-pty-");
     w.writeConfig(`{\n  "agent_servers": {\n    "zed": { "command": "zed-acp" },\n  },\n}\n`);
     w.stub("paseo");
@@ -297,12 +297,12 @@ describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () =
     expect(s.screenText().join("\n")).toContain("None of your harnesses has a Paseo provider available (zed)");
     expect(s.rawOutput()).not.toContain(ENTER);
     s.sendKeys({ text: "y" }, "Enter");
-    expect(await s.wait(15000)).toBe(0);
+    expect(await s.wait(15000)).toBe(1);
     expect(s.screenText().join("\n")).toContain("The move-to-paseo skill is installed (0.3.1).");
     expect(w.skillRuns()).toEqual(["install-skill (terminal)"]);
   }, 60000);
 
-  test("line by line: Enter, then n at the bridge's own question: not installed, exit 1", async () => {
+  test("line by line: Enter, then n at the bridge's own question: not installed, and setup's own status 0", async () => {
     const w = skillWorld();
     const s = startPty([BUN, CLI, "setup", "paseo", "--plain"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env } });
     sessions.push(s);
@@ -311,7 +311,7 @@ describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () =
     s.sendKeys("Enter");
     await s.waitFor("Install the move-to-paseo skill? [y/N]", 15000);
     s.sendKeys({ text: "n" }, "Enter");
-    expect(await s.wait(15000)).toBe(1);
+    expect(await s.wait(15000)).toBe(0);
     expect(s.screenText().join("\n")).toContain("The move-to-paseo skill was not installed; nothing was installed.");
     expect(w.skillRuns()).toEqual(["install-skill (terminal)"]);
   }, 60000);

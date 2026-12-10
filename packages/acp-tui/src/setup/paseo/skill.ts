@@ -147,23 +147,28 @@ export const runWithTerminal: SkillRunner = async (argv, options) => {
  *  the bridge's own options and never `--yes`. */
 export const installSkillArgv = (bridgeCommand: readonly string[]): string[] => [...bridgeCommand, INSTALL_SKILL];
 
-/** Hands the terminal to `install-skill` and names the outcome: the closing line and the status (0
- *  installed or already current, 1 otherwise). */
+/** Hands the terminal to `install-skill` and names the outcome in one line. `failed` is true only
+ *  when the bridge could not be started or ended with a status other than 0 or 1; its status 1 (the
+ *  user declined, or a file it did not write is in the way, which it reports itself) is not a
+ *  failure of setup. */
 export async function handOverSkill(
   bridgeCommand: readonly string[],
   options: { readonly env: Env; readonly platform: NodeJS.Platform; readonly run?: SkillRunner; readonly read?: (path: string) => string },
-): Promise<{ readonly line: string; readonly status: number }> {
+): Promise<{ readonly line: string; readonly failed: boolean }> {
   const before = readSkillInstalled(options.env, options.read);
   let code: number;
   try {
     code = await (options.run ?? runWithTerminal)(installSkillArgv(bridgeCommand), { env: options.env, platform: options.platform });
   } catch (error) {
-    return { line: `The move-to-paseo skill was not installed: ${bridgeCommand[0]} ${INSTALL_SKILL} could not be started (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`, status: 1 };
+    return { line: `The move-to-paseo skill was not installed: ${bridgeCommand[0]} ${INSTALL_SKILL} could not be started (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`, failed: true };
   }
   const after = readSkillInstalled(options.env, options.read);
-  if (code === 0) return { line: after.kind === "bridge" ? `The move-to-paseo skill is installed (${after.version}).` : "paseo-acp-bridge install-skill finished; nothing was installed.", status: 0 };
+  if (code === 0) return { line: after.kind === "bridge" ? `The move-to-paseo skill is installed (${after.version}).` : "paseo-acp-bridge install-skill finished; nothing was installed.", failed: false };
   const unchanged = JSON.stringify(before) === JSON.stringify(after);
-  return unchanged
-    ? { line: "The move-to-paseo skill was not installed; nothing was installed.", status: 1 }
-    : { line: `paseo-acp-bridge install-skill failed with status ${code}; check ${skillFile(options.env)}.`, status: 1 };
+  if (code === 1) {
+    return unchanged
+      ? { line: "The move-to-paseo skill was not installed; nothing was installed.", failed: false }
+      : { line: `paseo-acp-bridge install-skill ended with status 1; check ${skillFile(options.env)}.`, failed: false };
+  }
+  return { line: `paseo-acp-bridge install-skill failed with status ${code}${unchanged ? "; nothing was installed" : `; check ${skillFile(options.env)}`}.`, failed: true };
 }

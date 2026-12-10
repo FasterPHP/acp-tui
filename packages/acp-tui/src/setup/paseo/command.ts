@@ -29,8 +29,9 @@
 //    installs anything.
 //
 // Exit status: 0 written, nothing to change or (a check) everything present; 1 refused, cancelled,
-// something missing; 2 a bad argument. After a hand-over with nothing else to do, or after a write,
-// the skill's outcome decides: 0 installed or current, 1 not. Nothing here loads OpenTUI or Solid.
+// something missing; 2 a bad argument. The skill step leaves it as setup's own (declining the skill
+// at the bridge's question is not a failure), except that a bridge that cannot be started or ends
+// with a status other than 0 or 1 makes it 1. Nothing here loads OpenTUI or Solid.
 import { parse } from "jsonc-parser";
 import { DEFAULT_PASEO_BRIDGE } from "../../agent/catalogue.ts";
 import { blockLines, checkLines, readSetupFile, REPORT_HEADINGS, shortPath } from "../apply.ts";
@@ -292,8 +293,6 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   // Whether the harness step reached an end after which the skill step follows: written, nothing to
   // change, no provider, or the preview declined (not Esc, a bad argument or a failure).
   let reachedSkill = false;
-  // Whether setup's own part had nothing to do (so the hand-over's outcome is the exit status).
-  let nothingToDo = false;
   let status: number;
   try {
     status = await configure();
@@ -305,7 +304,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   out(["", noColorSet(env) ? SKILL_STEP_HEADING : `\x1b[2m${SKILL_STEP_HEADING}\x1b[22m`]);
   const outcome = await handOverSkill(bridgeSettings.command, { env, platform, ...(context.skillRunner ? { run: context.skillRunner } : {}) });
   out(["", outcome.line]);
-  return status === 0 || nothingToDo ? outcome.status : status;
+  return outcome.failed && status === 0 ? 1 : status;
 
   async function configure(): Promise<number> {
     if (named) {
@@ -321,7 +320,6 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       if (choosable.length === 0) {
         out(["", `None of your harnesses has a Paseo provider available (${listedOnly.map((p) => p.name).join(", ")}); give an entry paseo_provider by hand. Nothing was written.`]);
         reachedSkill = true;
-        nothingToDo = true;
         return 1;
       }
       const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList });
@@ -349,7 +347,6 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     if (planned.changes.length === 0) {
       out(["", `Nothing needs changing; ${path} was not written.`]);
       reachedSkill = true;
-      nothingToDo = true;
       return 0;
     }
     const lines = planned.changes.map(changeLine);
