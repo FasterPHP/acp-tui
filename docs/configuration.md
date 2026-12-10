@@ -154,7 +154,7 @@ Exceptions and rules:
 - **`terminals.<id>.hyperlinks` applies from the next start.** The renderer fixes whether OSC 8 links are written when it starts. A reload that changes it for your terminal changes nothing on screen and shows the notice `hyperlinks applies from the next start`. Every other setting, `wheel_lines` and `strikethrough` in the same table included, reloads live.
 - **A `mouse` change can be refused while the terminal is busy** (start-up or a suspend). It is tried once more on the next frame; if the terminal still refuses, the policy in use is kept and a notice says so. Saving the file again retries.
 - **The running harness is never touched.** Changes to `agent_servers`, `default_agent_server`, `agent_startup_timeout_seconds` and `additional_directories` apply to the next session you start; the harness list in the session list shows the new set at once.
-- **`density` switches only when the setting itself changed**, so editing the theme does not undo a `v` you pressed. A switch, by `v` or by the setting, returns every tool call, thought and line to the new density's default, closing what you opened and opening what you closed (with the find bar open, a hit shown behind a line is closed again too).
+- **`density` switches only when the setting itself changed**, so editing the theme does not undo a `ctrl+g` you pressed. A switch, by `ctrl+g` (or the palette's `Cycle the density`) or by the setting, returns every tool call, thought and line to the new density's default, closing what you opened and opening what you closed (with the find bar open, a hit shown behind a line is closed again too).
 - **No call expands itself.** A failed tool call keeps its own line with `✗` in every density but `verbose` (which expands every call), and you expand it with Enter, a click or Ctrl+O. The status row marks the density only when it differs from your `density` setting, so with the default `focus` it marks `compact` and `verbose`, and with `"density": "compact"` it marks `focus` and `verbose`.
 - **A setting given on the command line stays as given** (see above).
 
@@ -478,7 +478,7 @@ Unsent drafts: when you leave a session that can be reopened (the harness can lo
 
 | Setting | Values | Default | What it does |
 | --- | --- | --- | --- |
-| `density` | `"compact"`, `"verbose"`, `"focus"` | `"focus"` | How much of the conversation a session starts by showing: `"compact"` - one line per tool call, thought or plan, runs of reads and searches grouped, failures included; `"verbose"` - everything expanded, nothing grouped; `"focus"` - each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages. From most shown to least they are verbose, compact and focus; the `v` key in the conversation cycles them. |
+| `density` | `"compact"`, `"verbose"`, `"focus"` | `"focus"` | How much of the conversation a session starts by showing: `"compact"` - one line per tool call, thought or plan, runs of reads and searches grouped, failures included; `"verbose"` - everything expanded, nothing grouped; `"focus"` - each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages. From most shown to least they are verbose, compact and focus; ctrl+g (and the palette's Cycle the density) cycles them. |
 | `interrupt` | `"double"`, `"single"` | `"double"` | How Esc interrupts a running turn: `"double"` - the first Esc arms the interrupt and a second Esc cancels the turn; `"single"` - one Esc cancels the turn. |
 | `markdown.heading_markers` | boolean | `false` | Show a heading's `#` markers, muted, before its text. |
 | `markdown.table_min_column_width` | whole number from 3 | `10` | The column width below which a table switches to the record layout. |
@@ -746,11 +746,11 @@ A theme is checked token by token and a rejected token keeps the value it would 
 
 ### Surface contrast
 
-`surface_contrast`, in a theme file or in `theme`, multiplies the lightness step (CIE L\*) between the background and every derived surface that is stepped from it: the status row, the cards, the overlay, user messages, code, the faint fill beside the cursor, the scroll bar and the permission card's grey step. The four highlights (`surface.cursor`, `surface.selection`, `find.current`, `find.other`) are placed beyond those fills, with their own minimum gap from one another, so they move with them; the diff fills are a mix of the diff hue and do not change. 1.2 is the factor that makes cards read stronger on a light theme. The theme file's value and the configuration's multiply, within 0.5 to 2. The derivation's caps always hold, whatever the factor: a stepped fill never goes past 40 per cent of the lightness distance from the background to the foreground, and the four highlights never past 50 per cent, so turning the factor up cannot erase the text. The minimum separations between the highlights, and between the selected permission option and its card, hold too.
+`surface_contrast`, in a theme file or in `theme`, multiplies the lightness step (CIE L\*) between the background and every derived surface that is stepped from it: the status row, the cards, the overlay, user messages, code, the scroll bar and the permission card's grey step. The four highlights (`surface.cursor`, `surface.selection`, `find.current`, `find.other`) are placed beyond those fills, with their own minimum gap from one another, so they move with them; the diff fills are a mix of the diff hue and do not change. 1.2 is the factor that makes cards read stronger on a light theme. The theme file's value and the configuration's multiply, within 0.5 to 2. The derivation's caps always hold, whatever the factor: a stepped fill never goes past 40 per cent of the lightness distance from the background to the foreground, and the four highlights never past 50 per cent, so turning the factor up cannot erase the text. The minimum separations between the highlights, and between the selected permission option and its card, hold too.
 
 ### Flat style
 
-`theme.flat: true` draws the flat fallback whatever the terminal answers: no background fills, cards by their frames, the cursor and selection in inverse video. The permission card keeps its warning frame and marker. Text keeps its colours: the background the terminal reports still chooses the light or dark look (the default theme's light-background colours, a theme's `light` or `dark` section). `false` leaves it to the terminal: the flat style is used only where the terminal gives no colour reply or no truecolour. The setting is live.
+`theme.flat: true` draws the flat fallback whatever the terminal answers: no background fills, cards by their frames, the selection in inverse video. The permission card keeps its warning frame and marker. Text keeps its colours: the background the terminal reports still chooses the light or dark look (the default theme's light-background colours, a theme's `light` or `dark` section). `false` leaves it to the terminal: the flat style is used only where the terminal gives no colour reply or no truecolour. The setting is live.
 
 ```jsonc config
 { "theme": { "flat": true } }
@@ -840,7 +840,7 @@ acp-tui glyphs --test nerd-font
 
 ## Keys
 
-`keys` holds bindings per context: `global`, `prompt`, `conversation`, `card`, `elicitation`, `overlay`, `slash`, `find` and `selection`. Each entry maps a key to the camelCase ID of an action in that context, or to `null` to remove the binding. The action IDs of each context are listed in the commented default (`acp-tui config --print-default`) and completed by the JSON Schema; the command palette (Ctrl+P) lists the actions with their current keys, and F1 shows key help.
+`keys` holds bindings per context: `global`, `prompt`, `card`, `elicitation`, `overlay`, `slash`, `find` and `selection`. Each entry maps a key to the camelCase ID of an action in that context, or to `null` to remove the binding. The action IDs of each context are listed in the commented default (`acp-tui config --print-default`) and completed by the JSON Schema; the command palette (Ctrl+P) lists the actions with their current keys, and F1 shows key help.
 
 Keys are written as key help shows them: `ctrl+q`, `shift+tab`, `f3`, `alt+v`, `pgup`, `esc`, `enter`; case and the order of modifiers do not matter, and `esc`, `enter`, `pgup`, `pgdn`, `alt` and `option` are accepted for `escape`, `return`, `pageup`, `pagedown` and `meta`.
 
@@ -850,16 +850,14 @@ A configured key replaces the default binding of the same key in that context; o
 
 The `slash` context has one action, `complete` (default `tab`): in the slash menu it completes the selected command into the prompt box as `/<name> `. Its layer sits above `overlay` and acts only while the slash menu is open, so Tab still switches the session list between this directory and all directories (`overlay.toggleScope`), and a `keys.overlay.tab` override does not reach the slash menu. Rebind it like any key, for example `"slash": { "tab": null, "ctrl+l": "complete" }`.
 
-The palette and key help show a key beside an entry only when that key does exactly that entry, and the key column holds the key alone. Where the keys of a group work is in the group's heading, when that is one place only: `Conversation (shortcuts apply while selected)`, `Prompt (shortcuts apply while selected)`, `Permission (shortcuts apply while it is open)`; the headings of groups whose keys work from any focus (`Session`, `Selection`, `Anywhere`) say nothing. An entry that cannot act at once is drawn muted and neither Enter nor a click runs it: `Interrupt the turn` while no turn runs, `Clear the selection`, `Copy the selection` and `Cut the selection` with nothing to act on; the keyboard selection passes over such an entry. Every other entry acts at once from wherever the palette was opened, because choosing it first gives focus to the region that owns it, so a conversation key needs no Tab first. The choose entries for the mode, the model and the thinking level have no key (`shift+tab` and `ctrl+t` step to the next value, and are on the `Next mode` and `Next thinking level` entries); with the mouse on they show `click the pill`, which opens the same picker. The density has one action, `cycleDensity` (`v`); the three single-density actions (`densityCompact`, `densityVerbose`, `densityFocus`) are gone, and a `keys` entry that names one is reported by `config --check` as an unknown action, like any other.
+The palette and key help show a key beside an entry only when that key does exactly that entry, and the key column holds the key alone. Where the keys of a group work is in the group's heading, when that is one place only: `Prompt (shortcuts apply while selected)`, `Permission (shortcuts apply while it is open)`; the headings of groups whose keys work from any focus (`Session`, `Conversation`, `Selection`, `Anywhere`) say nothing. An entry that cannot act at once is drawn muted and neither Enter nor a click runs it: `Interrupt the turn` while no turn runs, `Clear the selection`, `Copy the selection` and `Cut the selection` with nothing to act on; the keyboard selection passes over such an entry. Every other entry acts at once from wherever the palette was opened, because choosing it first gives focus to the region that owns it. The choose entries for the mode, the model and the thinking level have no key (`shift+tab` and `ctrl+t` step to the next value, and are on the `Next mode` and `Next thinking level` entries); with the mouse on they show `click the pill`, which opens the same picker. The density has one action, `cycleDensity` (`ctrl+g`); the three single-density actions (`densityCompact`, `densityVerbose`, `densityFocus`) are gone, and a `keys` entry that names one is reported by `config --check` as an unknown action, like any other.
 
 ```jsonc config
 {
   "keys": {
-    "conversation": {
-      // an extra key: both y and c copy the item under the cursor
-      "c": "copyItem",
-    },
     "global": {
+      // an extra key: alt+y copies the last answer, as the palette entry does
+      "alt+y": "copyItem",
       // move detach from ctrl+d to ctrl+q
       "ctrl+d": null,
       "ctrl+q": "detach",
@@ -887,9 +885,23 @@ The selection is drawn on the `surface.selection` token, or in inverse video und
 
 Undo works in steps, not characters: a word with the space or newline after it, a run of deletions, a paste, a cut, a deleted selection, an inserted file mention or command, or a recalled prompt; a character typed over a selection starts a run, so the selection's deletion and the typing after it are one step; moving the cursor by key or click, or a pause of over a second, ends a run. The history starts afresh when a prompt is sent and when the session changes, so Ctrl+Z never brings back a sent prompt (Up recalls it).
 
-### Selection keys in the conversation
+### The conversation
 
-These are `conversation` context actions; with the prompt box focused the same keys are the prompt box's own selection keys above (spec `tui-selection` "Selection extended from the keyboard"):
+The conversation takes no keyboard focus: keys always go to the prompt box (or to a card, an overlay or the find bar while one has focus), so a click in the conversation followed by typing types into the prompt box. There is no `conversation` key context; its actions are global, with no key but the density's, and the palette lists them under `Conversation`:
+
+| Action | Palette entry | Default key |
+| --- | --- | --- |
+| `cycleDensity` | `Cycle the density` | `ctrl+g` |
+| `previousPrompt`, `nextPrompt` | `Previous prompt`, `Next prompt` | none |
+| `previousTool`, `nextTool` | `Previous tool call`, `Next tool call` | none |
+| `copyItem`, `copyItemMarkdown` | `Copy the last answer`, `Copy the last answer as Markdown` | none |
+| `export` | `Export the conversation as Markdown to a file` | none |
+
+The jumps start from the top row on screen (from the end while the conversation follows it) and put the prompt or tool call they reach at the top. The wheel and `pgup` and `pgdn` scroll, and `home` and `end` in an empty prompt box go to the first and last item. A click toggles a tool call, thought or line, opens a link, or shows a tool's whole output (on the `N lines hidden` marker); `ctrl+o` toggles the latest tool call. A `keys.conversation` section from an earlier version is ignored: `config --check` names each of its keys with a warning saying which palette entry or global key replaced it, and acp-tui still starts.
+
+#### Selection keys in the conversation
+
+These are `selection` context actions and act only while the conversation has a selection and the prompt box or a card has focus; with a selection in the prompt box instead, the same keys are the prompt box's own selection keys above (spec `tui-selection` "Selection extended from the keyboard"):
 
 | Keys | Action | What it does |
 | --- | --- | --- |
@@ -897,7 +909,7 @@ These are `conversation` context actions; with the prompt box focused the same k
 | `shift+pgup`, `shift+pgdn` | `extendPageUp`, `extendPageDown` | Move it by the conversation's height less two rows |
 | `shift+home`, `shift+end` | `extendFirst`, `extendLast` | Move it to the start of the first item or the end of the last |
 
-They extend a selection made by a drag or by these keys, keeping the end where it started, and scroll the conversation so the free end stays in view, so a selection can reach far beyond the screen. With no selection, the first key starts one at the item under the conversation cursor: from its start when moving down, from its end when moving up. The keys never copy: `ctrl+c` copies the selection, and `esc` clears it. Shift+drag is the terminal's own selection, which reaches only what is on screen; plain drag and these keys are acp-tui's.
+They extend a selection made by a drag (or a double click), keeping the end where it started, and scroll the conversation so the free end stays in view, so a selection can reach far beyond the screen. A collapsed line counts as one unit: one press passes over it, and the copy holds everything behind it. With no selection they do nothing (start one with the mouse). Typing a character clears a conversation selection and types into the prompt box. The keys never copy: `ctrl+c` copies the selection, and `esc` clears it. Shift+drag is the terminal's own selection, which reaches only what is on screen; plain drag and these keys are acp-tui's.
 
 ### Validation
 
@@ -929,7 +941,7 @@ PhpStorm, Zed and Windows Terminal keep some keys for themselves, so they never 
 | PhpStorm (both) | `ctrl+f` | Opens PhpStorm's own terminal find bar | `f3`; the palette's `Find in the conversation` |
 | PhpStorm (both) | `ctrl+v` | PhpStorm pastes the clipboard itself, as one bracketed paste | PhpStorm's own paste; `alt+v`; the palette's paste |
 | PhpStorm (both) | `ctrl+shift+v` | Kept by the IDE | `alt+v`; the palette's paste |
-| PhpStorm (both) | `ctrl+shift+c` | Arrives as Ctrl+C's byte, so it acts as Ctrl+C | `shift+y` in the conversation; the palette's rich copy |
+| PhpStorm (both) | `ctrl+shift+c` | Arrives as Ctrl+C's byte, so it acts as Ctrl+C | `ctrl+c`; the palette's `Copy the last answer as Markdown` |
 | PhpStorm (both) | `ctrl+shift+z` | Arrives as Ctrl+Z's byte, so it undoes instead of redoing | `ctrl+y`; the palette's `Redo the edit` |
 | PhpStorm (both) | `shift+f3` | Arrives in a form OpenTUI takes for a cursor report | Shift+Enter in the find bar; the palette's previous hit |
 | PhpStorm on macOS (both) | `super+z` (Cmd+Z) | Kept by PhpStorm for its own undo; it never reaches the terminal | `ctrl+z`; the palette's `Undo the last edit` |
@@ -945,7 +957,7 @@ PhpStorm, Zed and Windows Terminal keep some keys for themselves, so they never 
 | Zed | `ctrl+j` | Toggles Zed's bottom dock | Shift+Enter in the prompt box |
 | Zed | `ctrl+enter` | Zed's inline assist; it never reaches acp-tui there | Shift+Enter in the prompt box (Zed sends it as a line feed) |
 | Zed | `ctrl+shift+v` | Zed's paste | `alt+v`; the palette's paste |
-| Zed | `ctrl+shift+c` | Zed's copy | `shift+y` in the conversation; the palette's rich copy |
+| Zed | `ctrl+shift+c` | Zed's copy | `ctrl+c`; the palette's `Copy the last answer as Markdown` |
 | Zed | `ctrl+shift+z` | Zed's redo: nothing reaches the terminal | `ctrl+y`; the palette's `Redo the edit` |
 | Zed | `shift+f3` | Arrives in a form OpenTUI takes for a cursor report | Shift+Enter in the find bar; the palette's previous hit |
 | Zed on macOS | `super+c`, `super+v`, `super+a`, `super+x` (Cmd+C, Cmd+V, Cmd+A, Cmd+X) | Kept by Zed for its own copy, paste, select all and cut | `ctrl+c` (or releasing a drag) to copy; Zed's own paste, `alt+v` to paste; `ctrl+a`; `ctrl+x`; the palette's entries |
@@ -959,11 +971,11 @@ PhpStorm, Zed and Windows Terminal keep some keys for themselves, so they never 
 
 Shift+Enter is the newline key everywhere tested (PhpStorm and IntelliJ send `ESC CR`, Zed `\n`, and a terminal that answers the kitty keyboard query sends `CSI 13;2u`, as Windows Terminal 1.25 does), with Ctrl+J as a fallback where the terminal passes it. Ctrl+Enter is a newline key too (Windows Terminal sends a line feed for it in 1.24 and `CSI 13;5u` in 1.25; IntelliJ and PhpStorm send a plain Enter, which sends). Windows Terminal 1.24 and older cannot tell Shift+Enter from Enter, so there the splash and key help name `ctrl+enter` instead.
 
-For example, moving export from `e` to Ctrl+T is accepted, and `config --check` warns that Zed keeps Ctrl+T, so there `export` is reachable only through the palette (run inside Zed, acp-tui itself reports that warning as a configuration problem at start-up and on reload):
+For example, moving the density cycle from Ctrl+G to Ctrl+J is accepted, and `config --check` warns that Zed keeps Ctrl+J, so there `cycleDensity` is reachable only through the palette (run inside Zed, acp-tui itself reports that warning as a configuration problem at start-up and on reload):
 
 ```jsonc config warns
 {
-  "keys": { "conversation": { "e": null, "ctrl+t": "export" } },
+  "keys": { "global": { "ctrl+g": null, "ctrl+j": "cycleDensity" } },
 }
 ```
 
@@ -1293,8 +1305,8 @@ The catalogue of `src/theme/tokens.ts` (spec `tui-theme` "Theme tokens, never li
 | `hint` | text | key hints bar |
 | `warning` | text | warnings, exit-armed hint |
 | `danger` | text | errors, disconnected state |
-| `user` | text | the user card's bar; under the flat style also the conversation cursor's inverse block on a user message (defaults to accent's colour) |
-| `agent` | text | the agent message's gutter glyph, blank unless glyphs.overrides sets gutter.agent; under the flat style, the conversation cursor's inverse gutter on an agent message |
+| `user` | text | the user card's bar (defaults to accent's colour) |
+| `agent` | text | the agent message's gutter glyph, blank unless glyphs.overrides sets gutter.agent |
 | `thought` | text | thought summary lines |
 | `permission` | text | permission prompt frame and marker glyph |
 | `status.fg` | text | status bar text |
@@ -1359,9 +1371,9 @@ The catalogue of `src/theme/tokens.ts` (spec `tui-theme` "Theme tokens, never li
 | `surface.user` | surface | user message card |
 | `surface.card` | surface | expanded tool, thought and plan cards |
 | `surface.code` | surface | code blocks: a neutral fill, never the permission card's hue |
-| `surface.overlay` | surface | overlays: the session list, the link chooser and the @ file picker (the palette, pickers and key help are on the default background); derived at surface.card's step |
-| `surface.cursor` | surface | the conversation cursor's gutter bar (its colour), and the highlighted row of an overlay list (a fill) |
-| `surface.cursor.faint` | surface | the faint fill across the item under the conversation cursor, beside its bar |
+| `surface.overlay` | surface | overlays: the session list and the @ file picker (the palette, pickers and key help are on the default background); derived at surface.card's step |
+| `surface.cursor` | surface | the highlighted row of an overlay list, and the hover mark in the conversation (a fill) |
+| `surface.cursor.faint` | surface | no longer drawn (the conversation has no item cursor); kept so that a theme setting it still loads |
 | `surface.selection` | surface | the conversation's text selection (distinct from the cursor's fill) |
 | `surface.permission` | surface | permission card fill |
 | `surface.permission.selected` | surface | selected option on the permission card (and other cards filled with surface.permission) |

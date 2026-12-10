@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- The conversation no longer takes keyboard focus, and has no item cursor. Keys always go to the prompt box (or to an open card, list or find bar), so clicking in the conversation and then typing types into the prompt box, and Tab moves between the prompt box and a card only when one is open. The conversation's single-letter keys are gone: Ctrl+G cycles the density (it was `v`), and the palette's `Conversation` group has `Previous prompt`, `Next prompt`, `Previous tool call`, `Next tool call` (they were `{`, `}`, `[`, `]`, and now start from the top of the screen), `Copy the last answer` and `Copy the last answer as Markdown` (they were `y` and `Y` on the item under the cursor) and `Export the conversation as Markdown to a file` (it was `e`). A click opens a link (`o` is gone), and a click on a tool's `N lines hidden` marker shows its whole output (`a` is gone); Ctrl+O still toggles the latest call. Ctrl+C copies only a selection, never an item. A `keys.conversation` section in your configuration is ignored with a warning per key naming what replaced it, and acp-tui still starts.
+- Find's Tab now closes the find bar and selects the current hit in the conversation, ready for Ctrl+C or the Shift keys, instead of moving a cursor to it.
+
 ### Selection
 
-- In the conversation, Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn, Shift+Home and Shift+End extend the selection (or start one at the cursor's item), scrolling as they go, so more than a screen can be selected from the keyboard. Shift+drag is the terminal's own selection and is limited to what is on screen; a plain drag is acp-tui's and scrolls at the edges. The help says so.
+- In the conversation, Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn, Shift+Home and Shift+End extend a selection made with the mouse, scrolling as they go, so more than a screen can be selected from the keyboard. They act while the conversation has a selection, whether the prompt box or a card has focus; typing a character clears that selection and types into the prompt box. A collapsed line counts as one unit: one Shift+Down passes over it, and the copy holds everything behind it. Shift+drag is the terminal's own selection and is limited to what is on screen; a plain drag is acp-tui's and scrolls at the edges. The help says so.
 
 ### Line breaks
 
