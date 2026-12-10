@@ -123,12 +123,12 @@ describe("withdrawn permission requests (task 5.5)", () => {
     await prompt(run);
     await run.s.waitFor(() => cardRows(run.s).length > 0, 5000);
     // A draft in the prompt box, so pw-2's card, which follows at once, flashes instead of taking
-    // focus; then Tab twice puts focus back on pw-1's card.
+    // focus; then one Tab puts focus back on pw-1's card.
     run.s.sendKeys("Esc");
     await run.s.waitFor((p) => promptFocused(p), 3000);
     run.s.sendKeys({ text: "ab" });
     await run.s.waitFor((p) => promptText(p)[0] === "ab", 3000);
-    run.s.sendKeys("Tab", "Tab");
+    run.s.sendKeys("Tab");
     await run.s.waitFor((p) => !promptFocused(p) && cardRows(p).length > 0, 3000);
     expect(entries(run, "session/request_permission/error")).toEqual([]);
     await run.s.waitFor("pw-1: withdrawn", 5000);

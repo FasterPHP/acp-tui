@@ -5,14 +5,13 @@
 // card on `surface.card` below it: a tool call's or thought's from the rows of
 // card.ts, mvp-rendering tasks 9.1 to 9.4), permission records, turn ends and
 // error lines. Every row starts with a gutter, so agent text never reaches column 0
-// (design section 8), and agent rows have no fill of their own. The item
-// under the conversation cursor takes the faint `surface.cursor.faint` fill
-// and a `▎` bar in `surface.cursor`'s colour beside every row (review C5), or,
-// under the flat theme, its gutter in inverse video.
+// (design section 8), and agent rows have no fill of their own. There is no
+// item cursor (paseo-skill-and-feedback design D10: the conversation takes no
+// keyboard focus).
 //
 // Every colour is a theme token passed as an explicit `fg` (OpenTUI #1105, see
 // docs/phase-0-notes/opentui.md).
-import { StyledText, TextAttributes, type BoxRenderable, type MarkdownRenderable, type OptimizedBuffer, type SyntaxStyle, type TextRenderable } from "@opentui/core";
+import { StyledText, type BoxRenderable, type MarkdownRenderable, type SyntaxStyle, type TextRenderable } from "@opentui/core";
 import { createEffect, createMemo, createSignal, For, onCleanup, Show, untrack, type Accessor, type JSX } from "solid-js";
 import type { Item, ToolCallItem } from "acp-model";
 import { displayWidth, type Segment } from "../layout/segments.ts";
@@ -73,8 +72,6 @@ export interface ItemContext {
   readonly width: Accessor<number>;
   /** The totals a turn-end marker draws (tracked; absent: none), by the marker's ID. */
   readonly turnTotals?: (id: string) => TurnTotals | undefined;
-  /** Whether the item is under the cursor while the conversation has focus. */
-  readonly selected: (id: string) => boolean;
   /** Called with each item's root box as it mounts (the scroll controller's geometry). */
   readonly register: (id: string, box: BoxRenderable | null) => void;
   /** Primary-button presses and releases (the conversation's click handling). */
@@ -90,8 +87,6 @@ export interface ItemContext {
     /** Released on a tool card's snippet marker row. */
     releaseOutput?(id: string): void;
   };
-  /** The key bound to `expandOutput`, named on a snippet's marker row (null or absent: none). */
-  readonly outputKey?: () => string | null;
 }
 
 /** One line of styled segments; with `wrap`, word-wrapped within `width` columns. The width is
@@ -106,49 +101,18 @@ export function Segments(props: { segments: readonly Segment[]; theme: ResolvedT
   );
 }
 
-/** The gutter cell text; inverse video marks the cursor under the flat theme. */
-function GutterText(props: { text: string; token: TokenName; selected: boolean; ctx: ItemContext }): JSX.Element {
-  const style = () => {
-    const base = props.ctx.theme.text(props.token);
-    return props.selected && props.ctx.theme.flat ? { ...base, attributes: base.attributes | TextAttributes.INVERSE } : base;
-  };
+/** The gutter cell text. */
+function GutterText(props: { text: string; token: TokenName; ctx: ItemContext }): JSX.Element {
   return (
-    <text width={props.ctx.glyphs.gutterWidth} height={1} flexShrink={0} {...style()}>
+    <text width={props.ctx.glyphs.gutterWidth} height={1} flexShrink={0} {...props.ctx.theme.text(props.token)}>
       {props.text}
     </text>
   );
 }
 
-/** The fill of an item's root box: `surface.cursor.faint` under the conversation cursor, else
- *  none (under the flat theme the cursor is its gutter in inverse video, and fills are off). */
-export function cursorFill(selected: boolean, theme: ResolvedTheme) {
-  return selected && !theme.flat ? theme.color("surface.cursor.faint") : undefined;
-}
-
-/**
- * The conversation cursor's bar (review C5, option C of docs/mvp-notes/rendering-choices.md; spec
- * tui-theme "Separate highlight surfaces"): the `cursorBar` glyph in `surface.cursor`'s colour on
- * the faint fill, in the first column of every row of the item box it is the last child of,
- * expanded card rows included (their card starts after the gutter). It is a zero-size box that
- * draws after its siblings, so the gutter text cannot cover it, and that takes no cell of the hit
- * grid, so a press in that column still reaches the row under it. Drawn with `drawText`, which
- * keeps to the scroll box's clip.
- */
-export function CursorBar(props: { ctx: ItemContext }): JSX.Element {
-  const { theme, glyphs } = props.ctx;
-  function draw(this: BoxRenderable, buffer: OptimizedBuffer): void {
-    const item = this.parent;
-    if (!item) return;
-    const fg = theme.color("surface.cursor");
-    const bg = theme.color("surface.cursor.faint");
-    for (let y = 0; y < item.height; y++) buffer.drawText(glyphs.cursorBar, item.screenX, item.screenY + y, fg, bg);
-  }
-  return <box position="absolute" left={0} top={0} width={0} height={0} renderAfter={draw} />;
-}
-
 /** A row box: the gutter on the first row, the body beside it on every row. With `clickId` it is
  *  a collapsible item's header line, which a click toggles. */
-export function Gutter(props: { gutter: string; token: TokenName; selected: boolean; ctx: ItemContext; clickId?: string; children: JSX.Element }): JSX.Element {
+export function Gutter(props: { gutter: string; token: TokenName; ctx: ItemContext; clickId?: string; children: JSX.Element }): JSX.Element {
   const id = props.clickId;
   const mouse = props.ctx.mouse;
   return (
@@ -159,7 +123,7 @@ export function Gutter(props: { gutter: string; token: TokenName; selected: bool
       onMouseDown={id === undefined ? undefined : (event) => void (isPrimaryPress(event) && mouse.pressHeader(id, event))}
       onMouseUp={id === undefined ? undefined : (event) => void (event.button === 0 && mouse.releaseHeader(id))}
     >
-      <GutterText text={props.gutter} token={props.token} selected={props.selected} ctx={props.ctx} />
+      <GutterText text={props.gutter} token={props.token} ctx={props.ctx} />
       {props.children}
     </box>
   );
@@ -246,8 +210,7 @@ function LayoutCard(props: { layout: (inner: number) => CardLayout; id?: string;
     const inner = cardInner(ctx);
     const prefixText = cardPrefix(ctx);
     const prefix: Span = { text: prefixText, token: "muted", fill: "surface.card", projection: "" };
-    const key = ctx.outputKey?.() ?? null;
-    const marker = l.marker >= 0 ? [prefix, ...markerSpans(l.hidden, key, inner, l.windowed ? l.total : null)] : null;
+    const marker = l.marker >= 0 ? [prefix, ...markerSpans(l.hidden, inner, l.windowed ? l.total : null)] : null;
     here = marker && props.id !== undefined ? markerHere(marker, l.marker) : null;
     const rows: Row[] = drawn.map((row, i) => (i === l.marker && marker ? { spans: marker, decorative: true } : { ...row, spans: [prefix, ...row.spans] }));
     return new StyledText(rowsToChunks(rows, displayWidth(prefixText) + inner + cardPadding().columns, theme));
@@ -297,12 +260,11 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
   const { theme, glyphs } = ctx;
   const item = () => ctx.items[props.id]!;
   const as = <K extends Item["kind"]>(kind: K) => () => item() as Extract<Item, { kind: K }>;
-  const selected = () => ctx.selected(props.id);
   const expanded = () => ctx.vm.expanded(item());
   const width = () => Math.max(1, ctx.width() - glyphs.gutterWidth);
   onCleanup(() => ctx.register(props.id, null));
   const meta = (token: TokenName, body: () => JSX.Element, clickable = false) => (
-    <Gutter gutter={glyphs.gutter.meta} token={token} selected={selected()} ctx={ctx} clickId={clickable ? props.id : undefined}>
+    <Gutter gutter={glyphs.gutter.meta} token={token} ctx={ctx} clickId={clickable ? props.id : undefined}>
       {body()}
     </Gutter>
   );
@@ -311,22 +273,13 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
     switch (item().kind) {
       case "user_message": {
         const user = as("user_message");
-        // The cell beside the bar: inverse video marks the cursor under the flat theme.
-        const beside = () => {
-          const base = theme.text("user");
-          return selected() && theme.flat ? { ...base, attributes: base.attributes | TextAttributes.INVERSE } : base;
-        };
-        // Under the cursor (review C5, as the demo's option C draws a user card): the card takes the
-        // faint fill and the column beside the bar the cursor's colour, as tall as the message,
-        // so the card's own bar stays and the cursor widens it.
-        const besideFill = () => (selected() && !theme.flat ? theme.color("surface.cursor") : undefined);
         return (
-          <box flexDirection="row" width="100%" flexShrink={0} backgroundColor={theme.color(selected() ? "surface.cursor.faint" : "surface.user")}>
+          <box flexDirection="row" width="100%" flexShrink={0} backgroundColor={theme.color("surface.user")}>
             {/* The bar: a one-cell column in the `user` colour (an ANSI colour, so it also
                 marks the card under the flat theme), as tall as the message. */}
             <box width={1} flexShrink={0} backgroundColor={theme.color("user")} />
-            <box width={cardPadding().columns} flexShrink={0} backgroundColor={besideFill()}>
-              <text width={cardPadding().columns} height={1} marginTop={cardPadding().rows} flexShrink={0} {...beside()}>
+            <box width={cardPadding().columns} flexShrink={0}>
+              <text width={cardPadding().columns} height={1} marginTop={cardPadding().rows} flexShrink={0} {...theme.text("user")}>
                 {" ".repeat(cardPadding().columns)}
               </text>
             </box>
@@ -366,7 +319,7 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
           return createRenderNode({ holder, layout, theme, capabilities: drawCapabilities() });
         });
         return (
-          <Gutter gutter={glyphs.gutter.agent} token="agent" selected={selected()} ctx={ctx}>
+          <Gutter gutter={glyphs.gutter.agent} token="agent" ctx={ctx}>
             {/* `content` last: @opentui/solid sets props in JSX order, and a message that starts
                 with a list parsed before the style and fg exist keeps raw white rows (OpenTUI
                 #1105); `renderNode` must also be set before the content is parsed. The content
@@ -473,13 +426,8 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
       width="100%"
       flexShrink={0}
       marginTop={props.margin}
-      backgroundColor={cursorFill(selected(), theme)}
     >
       {body}
-      {/* A user card marks the cursor with the column beside its bar instead. */}
-      <Show when={selected() && !theme.flat && item().kind !== "user_message"}>
-        <CursorBar ctx={ctx} />
-      </Show>
     </box>
   );
 }

@@ -303,7 +303,7 @@ describe("sanitised content behind a role gutter (task 7.2)", () => {
 
 // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
 describe.skipIf(WINDOWS)("the terminal's own background outside cards (task 7.7)", () => {
-  test("Collapsed items and agent text at 63x21: every cell of those rows outside the cursor's highlight has the default background", async () => {
+  test("Collapsed items and agent text at 63x21: every cell of those rows has the default background, with or without a Tab (the conversation has no cursor)", async () => {
     run = startCli({ scenario: "basic", cols: 63, rows: 21, colours: DARK });
     const s = run.session;
     await sendPrompt(s, "colours");
@@ -337,17 +337,12 @@ describe.skipIf(WINDOWS)("the terminal's own background outside cards (task 7.7)
     };
     check(null);
 
-    // With the conversation focused, the cursor (on the last item) is the only highlight: the
-    // faint fill across the row and the `▎` bar in surface.cursor's colour in column 0 (review C5).
+    // The conversation takes no keyboard focus: Tab with no card open does nothing, and no row is
+    // highlighted as a cursor (the old cursor drew a faint fill and a `▎` bar in column 0).
     s.sendKeys("Tab");
-    const last = s.findLine(/end turn/);
-    await s.waitFor((p) => bgAt(p, last, 5) !== "default", 5000);
-    // The faint fill across the conversation's width; the right margin keeps the default background.
-    expect([...new Set(rowBgs(s, last).slice(0, s.cols - 3))]).toEqual([surfaces["surface.cursor.faint"] as Bg]);
-    expect([...new Set(rowBgs(s, last).slice(s.cols - 3))]).toEqual(["default"]);
-    const bar = s.cell(last, 0)!;
-    expect(bar.getChars()).toBe("▎");
-    expect(`#${bar.getFgColor().toString(16).padStart(6, "0")}`).toBe(surfaces["surface.cursor"]);
-    check(last);
+    await settle(s, 100);
+    check(null);
+    expect(s.findLine(/end turn/)).toBeGreaterThanOrEqual(0);
+    expect(s.cell(s.findLine(/end turn/), 0)!.getChars()).not.toBe("▎");
   }, 30000);
 });

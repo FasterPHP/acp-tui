@@ -8,7 +8,7 @@
 // - At 200 items: a hit far back is shown and
 //   Esc returns to the bottom; a hit inside a collapsed tool call on screen is
 //   expanded and collapsed again by Esc; F3, Shift+F3 and Shift+Enter step
-//   through several hits; Tab moves focus to the conversation at the hit.
+//   through several hits; Tab closes the bar and selects the hit.
 //
 // The timing tests of this file are in find.pty.timing.test.ts (parallel-tests: they run in the serial pass).
 import { afterEach, describe, expect, test } from "bun:test";
@@ -19,6 +19,7 @@ import { sendPrompt, settle, startCli, type CliRun } from "../conversation/cli.t
 import { deriveSurfaces } from "../../src/theme/index.ts";
 import { FIRST, CTRL_F, F3, SHIFT_F3, SHIFT_F3_XTERM, conversationRows, findBar, locate, currentHit, bgHex, findEvents, openAndType, closeBar, hitCount, openGroup } from "./find-helpers.ts";
 import { WINDOWS } from "../windows.ts";
+import { localEnv, osc52Payloads } from "../selection/pty.ts";
 
 let run: CliRun | undefined;
 afterEach(async () => {
@@ -61,11 +62,11 @@ describe("find at 200 items (task 15.2)", () => {
     expect(locate(s, query)).toBeNull();
   }, 60000);
 
-  test("F3, Shift+F3 (kitty form; not the xterm form) and Shift+Enter step through the hits; Tab goes to the conversation at the hit", async () => {
+  test("F3, Shift+F3 (kitty form; not the xterm form) and Shift+Enter step through the hits; Tab closes the bar and selects the hit in the conversation (Tab to the hit)", async () => {
     const query = "git diff --stat";
     const n = hitCount(query);
     expect(n).toBeGreaterThan(2);
-    const { session: s } = await start200();
+    const { session: s } = await start200(undefined, localEnv());
 
     await openAndType(s, query, new RegExp(`\\b${n} hits\\b`));
     /** Waits for the counter to read `k of n` (1-based `k`, wrapping). */
@@ -95,10 +96,13 @@ describe("find at 200 items (task 15.2)", () => {
 
     await closeBar(s, "Tab");
     expect(findEvents(run!, "close").at(-1)?.["how"]).toBe("conversation");
-    // Focus is in the conversation (its hints), with the cursor on the hit's item: the item stays
-    // expanded and on screen.
-    expect(statusRow(s)).toMatch(/esc prompt/);
+    // Focus is in the prompt box (no conversation hint), the hit's item stays expanded and on
+    // screen, and its text is selected: Ctrl+C copies it.
+    expect(statusRow(s)).not.toMatch(/esc prompt/);
     expect(locate(s, "Run git diff --stat")).not.toBeNull();
+    s.sendKeys("Ctrl+C");
+    await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 0, 5000);
+    expect(osc52Payloads(s.rawOutput()).at(-1)).toContain(query);
   }, 60000);
 
   test("Zed's Shift+Enter, a bare \\n (linefeed), steps to the previous hit; in the prompt box \\n is still a newline", async () => {
@@ -231,7 +235,7 @@ describe("find with grouped runs at 200 items (task 15.2)", () => {
     await closeBar(s, "Esc");
     expect(conversationRows(s)).toEqual(before);
     // Back at the top, the run is one group line again.
-    s.sendKeys("Tab", "Home");
+    s.sendKeys("Home");
     await s.waitFor((p) => /scrolled 0%|scrolled \d%/.test(statusRow(p)), 5000);
     await settle(s, 100);
     expect(s.screenText().some((r) => /▸ .*\b5 reads\b/.test(r))).toBe(true);

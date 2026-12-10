@@ -29,7 +29,8 @@
 // `overlay` context, on the overlay's focus box): Up, Down, PgUp, PgDn, Home,
 // End, Enter, Esc, Ctrl+U; other printable keys type into the filter,
 // Backspace deletes. Choosing a command closes the overlay, gives focus to the
-// region that owns the command (the conversation for `First item`) and runs it
+// region that owns the command (the card for a card command, never the
+// conversation) and runs it
 // with `keymap.runCommand`.
 //
 // Two lists (Marcus, 11 October 2026; mvp-chrome-and-keys task 12.1, design
@@ -227,7 +228,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   let lastOffset = 0;
   // What a selection and the focus were when the list opened, for the entries that need them
   // (`PaletteFacts`); the selection cannot change under an open list.
-  const [opened, setOpened] = createSignal({ selection: false, promptSelection: false, fromConversation: false });
+  const [opened, setOpened] = createSignal({ selection: false, promptSelection: false });
 
   // The agent's options, with legacy modes as a `mode` option when it offers no other.
   const modelSettings = (): ModelListSettings => {
@@ -254,8 +255,8 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const typedBy = (action: "palette" | "agentCommands"): string | null =>
     keysFor(keyMap, "prompt", action).find((key) => [...key].length === 1 && key !== " ") ?? null;
 
-  const focusFor = (context: KeyContext): Focus =>
-    context === "conversation" ? "conversation" : context === "card" ? "card" : context === "prompt" ? "prompt" : returnFocus;
+  // Never the conversation, which takes no keyboard focus (paseo-skill-and-feedback design D10).
+  const focusFor = (context: KeyContext): Focus => (context === "card" ? "card" : context === "prompt" ? "prompt" : returnFocus);
 
   const paletteSource: ListSource = {
     title: () => "Commands",
@@ -477,7 +478,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     lastOffset = 0;
     const promptSelection = controller.composer()?.hasSelection?.() ?? false;
     batch(() => {
-      setOpened({ selection: promptSelection || controller.hasConversationSelection(), promptSelection, fromConversation: returnFocus === "conversation" });
+      setOpened({ selection: promptSelection || controller.hasConversationSelection(), promptSelection });
       setCatalogue(commandCatalogue(keymap, keyMap));
       setMode(next);
       setFilter("");
@@ -689,8 +690,6 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     }
     const command = typedSlashCommand(text, commandCatalogue(keymap, keyMap), slashState());
     if (!command) return false;
-    // A conversation command is registered for the conversation's focus.
-    if (command.context === "conversation") store.setFocus("conversation");
     choosePaletteItem({
       id: `slash:${command.name}`,
       group: null,

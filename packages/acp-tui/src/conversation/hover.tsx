@@ -10,10 +10,9 @@
 //
 // The mark is the `surface.cursor` fill (the highlighted row of an overlay list: what Enter or a
 // click would act on), or inverse video under the flat theme, which draws no fills. Not
-// `surface.cursor.faint`: that fill already marks the item under the conversation cursor, and it
-// lies below the card fill (3.5 L* against 5.5), so it would not show on the item under the
-// cursor or on a card's `here`; `surface.cursor` is placed at least 5 L* beyond every fill it may
-// sit on (theme/derive.ts). Not a stronger underline either: links and `here` are underlined
+// `surface.cursor.faint`: it lies below the card fill (3.5 L* against 5.5), so it would not show
+// on a card's `here`; `surface.cursor` is placed at least 5 L* beyond every fill it may sit on
+// (theme/derive.ts). Not a stronger underline either: links and `here` are underlined
 // already, and the IDE terminals draw no underline styles (SGR 4:2 and up). Cells painted by the
 // selection or a find hit keep their highlight. No new theme token is needed.
 //

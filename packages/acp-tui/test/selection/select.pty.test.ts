@@ -1,7 +1,8 @@
 // Selection and copy in the real CLI (phase-1a tasks 14.2 and 14.3;
 // mvp-conversation task group 5, with no `--spike` argument): acp-tui under a
 // PTY against fake-agent's `copy-fixtures`, SGR drags injected across three
-// items, `y` and `Y` on the conversation cursor, and the clipboard paths.
+// items, the palette's `Copy the last answer` and its Markdown form, and the
+// clipboard paths.
 //
 // These tests never reach the user's clipboard (see ./pty.ts).
 import { afterEach, describe, expect, test } from "bun:test";
@@ -9,7 +10,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, writeFi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
-import { promptBox, READY } from "../pty/regions.ts";
+import { promptBox, promptText, READY } from "../pty/regions.ts";
 import { sendPrompt, startCli, type CliRun } from "../conversation/cli.ts";
 import { COPY_FIXTURES, MARKDOWN_GALLERY } from "./fixtures.ts";
 import { localEnv, osc52Payloads } from "./pty.ts";
@@ -91,6 +92,23 @@ function toolHeader(s: PtySession): { y: number; x: number } {
   return { y, x: s.screenText()[y]!.indexOf("Edit src") };
 }
 
+/** Types `text` into the prompt box and waits for it there: every key sent before has been handled. */
+async function typed(s: PtySession, text: string): Promise<void> {
+  s.sendKeys({ text });
+  await s.waitFor(() => promptText(s).join("\n").includes(text), 5000);
+}
+
+/** Opens the palette with Ctrl+P, filters it by `filter` and runs the entry titled `title`, which
+ *  must be the selected (first) one. */
+async function choose(s: PtySession, filter: string, title: string): Promise<void> {
+  s.sendKeys("Ctrl+P");
+  await s.waitFor((p) => p.screenText().some((l) => /^╭─ Commands/.test(l)), 5000);
+  s.sendKeys({ text: filter });
+  await s.waitFor((p) => p.screenText().some((l) => l.includes(title)) && p.screenText().some((l) => l.startsWith(`│ › ${filter}`)), 5000);
+  s.sendKeys("Enter");
+  await s.waitFor((p) => !p.screenText().some((l) => /^╭─ Commands/.test(l)), 5000);
+}
+
 const expandedTool = (s: PtySession) => s.screenText().some((l) => l.startsWith("  ┃ @@ -6,12 +6,7 @@"));
 
 describe("plain drag under `full` (mvp-conversation task 5.3)", () => {
@@ -142,47 +160,32 @@ describe("selection and copy (phase-1a tasks 14.2, 14.3)", () => {
   }, 30000);
 
   // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
-  test.skipIf(WINDOWS)("Inside the cursor's item: with the terminal's colours known, the selection is the surface.selection fill, the rest of the item the cursor's", async () => {
+  test.skipIf(WINDOWS)("Selection fill: with the terminal's colours known, the selection is the surface.selection fill, and nothing else of the items or their gutter is filled (there is no item cursor)", async () => {
     const colours = { foreground: "#bcbec4", background: "#191a1c" } satisfies OscColours;
     const { session: s } = await start([], localEnv(), colours);
     const para = rowOf(s, "  The third paragraph");
     const list = rowOf(s, "  ● second item");
-    // Tab focuses the conversation, so its cursor is drawn (a click keeps keyboard focus where it
-    // was, mvp-chrome-and-keys task 3.3).
-    s.sendKeys("Tab");
-    await Bun.sleep(100);
-    // The press puts the conversation cursor on the paragraphs, which fills that item with the
-    // cursor's faint surface (surface.cursor.faint) beside a `▎` bar in surface.cursor's colour
-    // (review C5; scenario "Cursor inside a selection"); the drag ends inside the list.
+    // From the third paragraph into the list.
     await drag(s, [2, para], [[4, list - 1]], [2 + 7, list]);
     await nextPayload(s, 0);
     const surfaces = deriveSurfaces(colours);
     const selection = surfaces["surface.selection"].toLowerCase();
-    const cursor = surfaces["surface.cursor.faint"].toLowerCase();
-    expect(selection).not.toBe(cursor);
     const cell = (x: number, y: number) => {
       const c = s.cell(s.term.buffer.active.viewportY + y, x)!;
       return { rgb: c.isBgRGB() ? `#${c.getBgColor().toString(16).padStart(6, "0")}` : null, inverse: c.isInverse() !== 0 };
     };
-    const bar = (y: number) => {
-      const c = s.cell(s.term.buffer.active.viewportY + y, 0)!;
-      return { char: c.getChars(), fg: c.isFgRGB() ? `#${c.getFgColor().toString(16).padStart(6, "0")}` : null };
-    };
     await s.waitFor(() => cell(2, list).rgb === selection, 3000);
-    // The list (not under the cursor): the fill, no inverse; the rest of the row untouched.
     expect(cell(2, list)).toEqual({ rgb: selection, inverse: false });
     expect(cell(9, list)).toEqual({ rgb: selection, inverse: false });
     expect(cell(10, list)).toEqual({ rgb: null, inverse: false });
     expect(cell(1, list)).toEqual({ rgb: null, inverse: false });
-    // The paragraphs under the cursor: the selected text on its own fill, never inverse video;
-    // the gutter and the paragraphs above the selection on the cursor's faint fill, the bar in
-    // column 0 of each of the item's rows.
     expect(cell(2, para)).toEqual({ rgb: selection, inverse: false });
-    expect(cell(1, para)).toEqual({ rgb: cursor, inverse: false });
-    const first = rowOf(s, "▎ The first paragraph");
-    expect(cell(2, first)).toEqual({ rgb: cursor, inverse: false });
-    for (const y of [first, para]) expect(bar(y)).toEqual({ char: "▎", fg: surfaces["surface.cursor"].toLowerCase() });
-    expect(bar(list).char).not.toBe("▎");
+    // The gutter and the paragraphs above the selection keep the terminal's background, and no
+    // row has a cursor bar.
+    expect(cell(1, para)).toEqual({ rgb: null, inverse: false });
+    const first = rowOf(s, "  The first paragraph");
+    expect(cell(2, first)).toEqual({ rgb: null, inverse: false });
+    expect(s.screenText().some((l) => l.startsWith("▎"))).toBe(false);
   }, 30000);
 
   // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
@@ -241,11 +244,11 @@ describe("selection and copy (phase-1a tasks 14.2, 14.3)", () => {
     // The palette: in the prompt box's place on the terminal's default background since
     // mvp-chrome-and-keys task 12.7 (until then above the status row on surface.card), its rows
     // found by its frame, from the top border with the title to the bottom border with the hints.
-    // Filtered to the item commands, so it is shorter than the screen (unfiltered it now reaches
-    // the second row, above the whole selection) and taller than the prompt box it covers.
+    // Filtered by `co`, so it is shorter than the screen (unfiltered it now
+    // reaches the second row, above the whole selection) and taller than the prompt box it covers.
     await s.waitFor((p) => p.screenText().some((l) => l.includes("Clear the selection")), 5000);
-    s.sendKeys({ text: "item" });
-    await s.waitFor((p) => p.screenText().some((l) => l.startsWith("│ › item")), 5000);
+    s.sendKeys({ text: "co" });
+    await s.waitFor((p) => p.screenText().some((l) => l.startsWith("│ › co")), 5000);
     await Bun.sleep(150);
     const rows = s.screenText();
     const first = rows.findIndex((l) => /^╭─ Commands \d+/.test(l));
@@ -259,46 +262,38 @@ describe("selection and copy (phase-1a tasks 14.2, 14.3)", () => {
     expect(filled().some(([, y]) => y < first)).toBe(true);
   }, 30000);
 
-  test("y copies each item as plain text (code, table, paragraphs, diff, list), Y as Markdown", async () => {
-    const { session: s } = await start();
-    s.sendKeys("Tab"); // the conversation, cursor on the last item
-    await Bun.sleep(100);
-    s.sendKeys("Home"); // the user's prompt
-    const expected = ["code.txt", "table.txt", "paragraphs.txt", "diff.txt", "list.txt"];
-    for (let k = 0; k < expected.length; k++) {
-      s.sendKeys({ text: "j" });
-      await Bun.sleep(50);
-      s.sendKeys({ text: "y" });
-      expect(await nextPayload(s, k)).toBe(golden(expected[k]!));
-    }
-    s.sendKeys({ text: "Y" });
-    // The `Y` golden: the list's Markdown source, markers and emphasis kept.
-    expect(await nextPayload(s, expected.length)).toBe(golden("list.md"));
+  test("Copy the last answer, from the palette: the last agent message as plain text, then as Markdown (`Y` on a list)", async () => {
+    const { session: s, events } = await start();
+    await choose(s, "last answer", "Copy the last answer");
+    expect(await nextPayload(s, 0)).toBe(golden("list.txt"));
+    await choose(s, "answer as markdown", "Copy the last answer as Markdown");
+    // The Markdown golden: the list's source, markers and emphasis kept.
+    expect(await nextPayload(s, 1)).toBe(golden("list.md"));
     expect(golden("list.md")).toBe(COPY_FIXTURES.list.replace(/\n+$/, ""));
+    expect(events("clipboard").map((e) => e["trigger"])).toEqual(["copyItem", "copyItemMarkdown"]);
   }, 30000);
 
-  test("Rich copy: Ctrl+Shift+C in the kitty encoding (CSI 99;6u) with nothing selected copies the cursor item's Markdown; in the legacy encoding (0x03) it is Ctrl+C", async () => {
+  test("Kitty encoding: Ctrl+Shift+C (CSI 99;6u) with nothing selected copies nothing; Legacy encoding: 0x03 is Ctrl+C; the palette copies the gallery's Markdown source", async () => {
     run = startCli({ scenario: "markdown-gallery", cols: 63, rows: 40, env: localEnv() });
     const s = run.session;
     await sendPrompt(s, "show me the gallery");
     await s.waitFor((p) => p.screenText().some((l) => l.includes("M99 end of gallery")) && READY.test(p.screenText().join("\n")), 15000);
-    s.sendKeys("Tab"); // the conversation
-    await Bun.sleep(100);
-    s.sendKeys("Home"); // the user's prompt, then the gallery message
-    await Bun.sleep(50);
-    s.sendKeys({ text: "j" });
-    await Bun.sleep(100);
     s.write("\x1b[99;6u");
-    const markdown = await nextPayload(s, 0);
+    await typed(s, "x");
+    expect(osc52Payloads(s.rawOutput())).toEqual([]);
+    // A double click on a word selects it (and copies it on release); 0x03 copies it again.
+    const row = rowOf(s, "  M99 end of gallery");
+    s.mouseClick(2 + 4, row);
+    s.mouseClick(2 + 4, row);
+    expect(await nextPayload(s, 0)).toBe("end");
+    s.write("\x03");
+    expect(await nextPayload(s, 1)).toBe("end");
+    await choose(s, "answer as markdown", "Copy the last answer as Markdown");
+    const markdown = await nextPayload(s, 2);
     expect(markdown).toBe(MARKDOWN_GALLERY.replace(/\n+$/, ""));
     // The nested list keeps its markers in the Markdown source.
     expect(markdown).toContain("- Level 1 dash\n  - Level 2 dash\n    - Level 3 dash");
-    s.write("\x03");
-    const plain = await nextPayload(s, 1);
-    // The projection: no heading markers, no emphasis delimiters outside code spans.
-    expect(plain).toContain("M01 emphasis: star italic,");
-    expect(plain.startsWith("Markdown gallery\n")).toBe(true);
-    expect(run.events("clipboard").map((e) => e["trigger"])).toEqual(["ctrl+shift+c", "ctrl+c"]);
+    expect(run.events("clipboard").map((e) => e["trigger"]).at(-2)).toBe("ctrl+c");
   }, 30000);
 
   test("Rich copy with a selection copies it as plain text", async () => {
@@ -326,43 +321,31 @@ describe("selection and copy (phase-1a tasks 14.2, 14.3)", () => {
     expect(await nextPayload(s, 2)).toBe("The second paragraph gives the reason, including a code span that must survive a copy.");
   }, 30000);
 
-  test("Ctrl+C: the selection; once Esc has cleared it, the conversation cursor's item; with the prompt box focused, nothing", async () => {
+  test("Ctrl+C: the selection; once Esc has cleared it, nothing (Ctrl+C with nothing to copy)", async () => {
     const { session: s, events } = await start();
     const row = rowOf(s, "  The first paragraph");
-    // Tab focuses the conversation (a click keeps keyboard focus where it was, mvp-chrome-and-keys
-    // task 3.3); the press puts the conversation cursor on the paragraphs.
-    s.sendKeys("Tab");
-    await Bun.sleep(100);
     await drag(s, [2, row], [], [2 + 8, row]);
     expect(await nextPayload(s, 0)).toBe("The first");
     s.sendKeys("Ctrl+C");
     expect(await nextPayload(s, 1)).toBe("The first");
     s.sendKeys("Esc"); // clears the selection
-    await Bun.sleep(200);
     s.sendKeys("Ctrl+C");
-    expect(await nextPayload(s, 2)).toBe(golden("paragraphs.txt"));
-    s.sendKeys("Esc"); // back to the prompt box
-    await Bun.sleep(200);
-    s.sendKeys("Ctrl+C");
-    await Bun.sleep(500);
-    expect(osc52Payloads(s.rawOutput())).toHaveLength(3);
-    expect(events("clipboard").map((e) => e["trigger"])).toEqual(["release", "ctrl+c", "ctrl+c"]);
+    await typed(s, "x");
+    await Bun.sleep(300);
+    expect(osc52Payloads(s.rawOutput())).toHaveLength(2);
+    expect(events("clipboard").map((e) => e["trigger"])).toEqual(["release", "ctrl+c"]);
     expect(events("exit_state").filter((e) => e["to"] === "exit")).toEqual([]);
   }, 30000);
 
-  test("Ctrl+C on the cursor item: nothing selected, the cursor on an expanded diff card: its title and unified diff", async () => {
+  test("Ctrl+C after a click: nothing selected, a click on an expanded diff card, then Ctrl+C copies nothing", async () => {
     const { session: s } = await start();
-    await expandTool(s);
-    s.sendKeys("Tab"); // the conversation, cursor on the last item
-    await Bun.sleep(100);
-    s.sendKeys("Home"); // the user's prompt, then down to the edit
-    for (let k = 0; k < 4; k++) {
-      await Bun.sleep(50);
-      s.sendKeys({ text: "j" });
-    }
-    await Bun.sleep(100);
+    const hunk = await expandTool(s);
+    s.mouseClick(10, hunk + 2);
     s.sendKeys("Ctrl+C");
-    expect(await nextPayload(s, 0)).toBe(golden("diff.txt"));
+    await typed(s, "x");
+    await Bun.sleep(300);
+    expect(osc52Payloads(s.rawOutput())).toEqual([]);
+    expect(expandedTool(s)).toBe(true);
   }, 30000);
 
   test("with no host clipboard and OSC 52 off, the toast says nothing was copied and no OSC 52 is written", async () => {

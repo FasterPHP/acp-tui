@@ -42,7 +42,7 @@
         {
           "key": "ctrl+shift+c",
           "how": "Arrives as Ctrl+C's byte (0x03) without the kitty keyboard flags",
-          "alternatives": [{ "key": "shift+y", "context": "conversation", "action": "copyItemMarkdown" }, { "palette": "selection.copyRich" }]
+          "alternatives": [{ "key": "ctrl+c", "context": "selection", "action": "copy" }, { "palette": "global.copyItemMarkdown" }]
         },
         {
           "key": "ctrl+shift+z",
@@ -125,7 +125,7 @@
         {
           "key": "ctrl+shift+c",
           "how": "Arrives as Ctrl+C's byte (0x03) without the kitty keyboard flags",
-          "alternatives": [{ "key": "shift+y", "context": "conversation", "action": "copyItemMarkdown" }, { "palette": "selection.copyRich" }]
+          "alternatives": [{ "key": "ctrl+c", "context": "selection", "action": "copy" }, { "palette": "global.copyItemMarkdown" }]
         },
         {
           "key": "ctrl+shift+z",
@@ -229,7 +229,7 @@
         {
           "key": "ctrl+shift+c",
           "how": "Kept by the IDE for Zed's copy",
-          "alternatives": [{ "key": "shift+y", "context": "conversation", "action": "copyItemMarkdown" }, { "palette": "selection.copyRich" }]
+          "alternatives": [{ "key": "ctrl+c", "context": "selection", "action": "copy" }, { "palette": "global.copyItemMarkdown" }]
         },
         {
           "key": "ctrl+shift+z",
@@ -387,7 +387,7 @@
         {
           "key": "ctrl+shift+c",
           "how": "Arrives unshifted, as Ctrl+C's byte (0x03)",
-          "alternatives": [{ "key": "shift+y", "context": "conversation", "action": "copyItemMarkdown" }, { "palette": "selection.copyRich" }]
+          "alternatives": [{ "key": "ctrl+c", "context": "selection", "action": "copy" }, { "palette": "global.copyItemMarkdown" }]
         },
         {
           "key": "ctrl+shift+z",

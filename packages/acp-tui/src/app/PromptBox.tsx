@@ -282,8 +282,8 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   createEffect(on(focused, () => cursorFocus.promptFocusChanged(), { defer: true }));
   // Focus leaving puts the cursor back where it was before the wheel, so focus returning finds it
   // there (spec tui-layout "Cursor restored after wheel scrolling"); OpenTUI draws no cursor without
-  // focus, so showing it again is harmless. The wheel also scrolls the prompt box while the
-  // conversation has focus, so focus arriving puts it back too.
+  // focus, so showing it again is harmless. The wheel also scrolls the prompt box while a card
+  // has focus, so focus arriving puts it back too.
   createEffect(on(focused, () => wheel?.restore(), { defer: true }));
   // OpenTUI writes the cursor's colour in the first frame that shows the cursor (./cursor-colour.ts).
   cursorColour?.markDirty();

@@ -117,10 +117,15 @@ describe("Alternatives for keys an IDE keeps (task 3.8)", () => {
       "phpstorm-classic super+x: ctrl+x is not bound to prompt.cut",
       "zed super+x: ctrl+x is not bound to prompt.cut",
     ]);
+    // Ctrl+C is also Ctrl+Shift+C's alternative, since the conversation lost `y` (round 2).
     expect(checkAlternatives(loadKeyMap({ selection: { "ctrl+c": null } }))).toEqual([
+      "phpstorm-reworked ctrl+shift+c: ctrl+c is not bound to selection.copy",
       "phpstorm-reworked super+c: ctrl+c is not bound to selection.copy",
+      "phpstorm-classic ctrl+shift+c: ctrl+c is not bound to selection.copy",
       "phpstorm-classic super+c: ctrl+c is not bound to selection.copy",
+      "zed ctrl+shift+c: ctrl+c is not bound to selection.copy",
       "zed super+c: ctrl+c is not bound to selection.copy",
+      "intellij-windows ctrl+shift+c: ctrl+c is not bound to selection.copy",
     ]);
   });
 

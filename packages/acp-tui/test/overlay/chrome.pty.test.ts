@@ -46,7 +46,7 @@ const CTRL_U = "\x15";
 
 // The preview and grow are product since mvp-chrome-and-keys task 5.1: these run without `--spike`.
 // The headings of groups whose keys work in one place say so (task 13.11); the others carry no hint.
-const conversationHeading = "Conversation (shortcuts apply while selected)";
+const conversationHeading = "Conversation";
 const permissionHeading = "Permission (shortcuts apply while it is open)";
 
 describe("permission card preview (task 13.1; mvp-chrome-and-keys task 5.1, without --spike)", () => {
@@ -210,11 +210,10 @@ describe("command palette (task 13.2; mvp-chrome-and-keys tasks 6.1 and 6.2, wit
       /^Key help +f1$/,
       // The key column shows the key alone; where it works is in the group heading (task 13.11).
       // At 63 columns a title is cut before its key column is.
-      /^Next tool call +\]$/,
-      /^Cycle the density +v$/,
-      /^First item +home g$/,
-      /^Open the item's link.* +o$/,
-      /^Copy the selection, or the item under the\b.* +ctrl\+c super\+c$/,
+      /^Next tool call$/,
+      /^Cycle the density +ctrl\+g$/,
+      /^First item of the conversation.* +home$/,
+      /^Copy the selection +ctrl\+c super\+c$/,
       // super+v, the last of paste's four keys, is cut at 63 columns.
       /^Paste from the clipboard +ctrl\+v ctrl\+shift\+v alt\+v (?:super\+v|su…)$/,
     ]) {
@@ -230,10 +229,10 @@ describe("command palette (task 13.2; mvp-chrome-and-keys tasks 6.1 and 6.2, wit
     run.s.sendKeys("Ctrl+P");
     await run.s.waitFor(/Commands \d+/, 3000);
     const total = paletteCount(run.s);
-    run.s.sendKeys({ text: "item" });
+    run.s.sendKeys({ text: "previous prompt" });
     await run.s.waitFor(() => paletteCount(run.s) > 0 && paletteCount(run.s) < total, 3000);
     // Filtered: each group with a match keeps its header (task 12.8), here the conversation's.
-    expect(boxRows(run.s, "Commands").slice(2, 4).map(inner)).toEqual([conversationHeading, expect.stringMatching(/^First item/)]);
+    expect(boxRows(run.s, "Commands").slice(2, 4).map(inner)).toEqual([conversationHeading, expect.stringMatching(/^Previous prompt/)]);
     run.s.write(CTRL_U);
     await run.s.waitFor(() => paletteCount(run.s) === total, 3000);
     run.s.sendKeys("Esc");

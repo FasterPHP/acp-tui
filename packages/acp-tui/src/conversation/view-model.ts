@@ -1,5 +1,6 @@
-// The conversation's view model (design D9), keyed by item id: collapse state,
-// the cursor and the reading position (anchor and following). It lives in the
+// The conversation's view model (design D9), keyed by item id: collapse state
+// and the reading position (anchor and following). There is no item cursor
+// (paseo-skill-and-feedback design D10). It lives in the
 // session store, so it outlives the conversation component (a new screen
 // layout remounts it) and survives scrolling, focus changes and resizes.
 //
@@ -15,10 +16,10 @@
 // A toggle lasts until the density changes, which forgets them all
 // (`clearChoices`; expand-and-density: the density applies to everything).
 //
-// Reactive reads (`expanded`, `cursor`) are Solid-tracked. The anchor and
+// Reactive reads (`expanded`) are Solid-tracked. The anchor and
 // the following flag belong to the scroll controller (scroll.ts); they are
 // kept here only so a remount resumes at the same place.
-import { batch, createSignal } from "solid-js";
+import { batch } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { Item } from "acp-model";
 import { questionLines } from "./permission-label.ts";
@@ -51,17 +52,12 @@ export interface ConversationViewModel {
   outputShown(id: string): boolean;
   /** Shows a tool call's text output in full (`true`) or as its snippet again. */
   setOutputShown(id: string, shown: boolean): void;
-  /** The item under the conversation cursor, or null before the conversation first had focus
-   *  (tracked). Kept while focus is elsewhere. */
-  cursor(): string | null;
-  setCursor(id: string | null): void;
   /** Reading position, owned by the scroll controller. */
   anchor: Anchor | null;
   following: boolean;
-  /** Forgets every recorded choice and every whole output shown, keeping the cursor and the
-   *  reading position (a density switch, spec tui-conversation "Switching density"). */
+  /** Forgets every recorded choice and every whole output shown, keeping the reading position (a density switch, spec tui-conversation "Switching density"). */
   clearChoices(): void;
-  /** Forgets every recorded choice, the cursor and the reading position (another session was
+  /** Forgets every recorded choice and the reading position (another session was
    *  attached, mvp-sessions task 7.4). */
   reset(): void;
 }
@@ -90,18 +86,8 @@ export function expandRecorded(vm: ConversationViewModel, item: Item, shown: boo
   return () => (had === undefined ? vm.forget(item.id) : void vm.setExpanded(item, had));
 }
 
-/** The item `delta` steps from `current` in `ids` (clamped); the last item when there is no
- *  current one or it is no longer shown. */
-export function moveCursor(ids: readonly string[], current: string | null, delta: number): string | null {
-  if (ids.length === 0) return null;
-  const at = current === null ? -1 : ids.indexOf(current);
-  if (at < 0) return ids.at(-1)!;
-  return ids[Math.max(0, Math.min(ids.length - 1, at + delta))]!;
-}
-
 export function createConversationViewModel(): ConversationViewModel {
   const [explicit, setExplicit] = createStore<Record<string, boolean>>({});
-  const [cursor, setCursor] = createSignal<string | null>(null);
   const [output, setOutput] = createStore<Record<string, boolean>>({});
   const expanded = (item: Item) => {
     if (!collapsible(item)) return false;
@@ -135,8 +121,6 @@ export function createConversationViewModel(): ConversationViewModel {
     setOutputShown(id, shown) {
       setOutput(id, shown ? true : undefined!);
     },
-    cursor,
-    setCursor: (id) => void setCursor(id),
     anchor: null,
     following: true,
     clearChoices() {
@@ -147,7 +131,6 @@ export function createConversationViewModel(): ConversationViewModel {
     },
     reset() {
       this.clearChoices();
-      setCursor(null);
       this.anchor = null;
       this.following = true;
     },

@@ -17,9 +17,8 @@
 // preview Up, Down, PgUp, PgDn, Home and End scroll it and Enter does nothing;
 // in the answer row Left and Right (and Up and Down when the options are
 // stacked) move the selection and Enter answers with it (decision 1 by Marcus
-// before apply); a digit from either stop, or from the conversation (task
-// 12.4: the digits are a layer of their own that acts while the card or the
-// conversation has focus, never the prompt box), selects that option and
+// before apply); a digit from either stop (a layer of its own that acts
+// while the card has focus, never the prompt box) selects that option and
 // moves focus to the answer row. Option keys are ignored for OPTION_GUARD_MS after the
 // card appears, so typing ahead cannot answer. Esc returns focus to the prompt
 // box.
@@ -207,16 +206,15 @@ export const PermissionCard = (props: PermissionCardProps): JSX.Element => {
       if (atAnswer() && !guarded() && option) actions.answerPermission(option.optionId);
     },
   };
-  // The digits are a layer of their own with no target (registered below), since they also act from
-  // the conversation (task 12.4, Marcus, 11 October 2026): from either stop, or from the conversation
-  // while the card is open, a digit selects that option and moves focus to the answer row. With any
-  // other focus the key is not the card's, so in the prompt box it is typed into the draft (the
-  // typing guard).
+  // The digits are a layer of their own with no target (registered below): from either stop a digit
+  // selects that option and moves focus to the answer row. With any other focus the key is not the
+  // card's, so in the prompt box it is typed into the draft (the typing guard). The conversation
+  // takes no focus, so it has no route to them (paseo-skill-and-feedback design D10).
   const digits: ContextHandlers<"card"> = {};
   for (let n = 1; n <= 9; n++) {
     digits[`choose${n}` as keyof typeof digits] = () => {
       const focus = store.ui.focus;
-      if (!model() || (focus !== "card" && focus !== "conversation")) return false;
+      if (!model() || focus !== "card") return false;
       if (guarded()) return true;
       const index = model()?.options.findIndex((o) => o.number === n) ?? -1;
       if (index >= 0) {

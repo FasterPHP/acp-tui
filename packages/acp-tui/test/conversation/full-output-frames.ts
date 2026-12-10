@@ -1,6 +1,6 @@
 // mvp-rendering task 9.3: S3's frame budget with `tool-content`'s 5000-line output shown in
 // full. Runs the real CLI under the PTY harness (100x30, flat theme), expands the 5000-line
-// call, shows all of it (`a`), then sends wheel reports over it at 60/s for 3 s each way and
+// call, shows all of it (a click on the snippet's marker row), then sends wheel reports over it at 60/s for 3 s each way and
 // PageDown, and prints the time from the key to the full output on screen and the frame work
 // (ACP_TUI_LOG `frame` events' `work`, the figure bench/scale.ts reports) of the toggle and of
 // the scrolling. Not a test: run it by hand, from the repository root:
@@ -23,18 +23,14 @@ for (let r = 1; r <= RUNS; r++) {
     await sendPrompt(s, "go");
     await s.waitFor(/end turn/, 20000);
     await settle(s);
-    s.sendKeys("Tab");
-    await settle(s, 60);
-    for (const _ of [1, 2]) {
-      s.sendKeys({ text: "[" });
-      await settle(s, 60);
-    }
-    s.sendKeys("Enter");
+    // The conversation takes no keys: a click on the call's line expands it.
+    const rowOf = (pattern: RegExp) => s.screenText().findIndex((l) => pattern.test(l));
+    s.mouseClick(10, rowOf(/Run the full test suite .*#3\s*$/));
     await s.waitFor("4990 lines hidden", 5000);
     await settle(s, 100);
     const before = frames(run).length;
     const sent = performance.now();
-    s.sendKeys({ text: "a" });
+    s.mouseClick(10, rowOf(/4990 lines hidden/));
     await s.waitFor((p) => !p.screenText().join("\n").includes("4990 lines hidden"), 5000);
     const shownMs = performance.now() - sent;
     await settle(s, 100);

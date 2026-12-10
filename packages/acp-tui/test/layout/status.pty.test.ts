@@ -45,13 +45,12 @@ describe("status row (task 4.6)", () => {
     const run = startCli("basic", 0, { cols: 100, rows: 30 });
     session = run.s;
     await finishTurn(run);
-    run.s.sendKeys("Tab");
-    // compact, verbose, focus: two presses of `v`.
-    run.s.sendKeys({ text: "v" });
+    // compact, verbose, focus: two presses of Ctrl+G.
+    run.s.write("\x07");
     await run.s.waitFor((p) => statusRow(p).includes("density: verbose"), 5000);
-    run.s.sendKeys({ text: "v" });
+    run.s.write("\x07");
     await run.s.waitFor((p) => statusRow(p).includes("density: focus"), 5000);
-    run.s.sendKeys({ text: "v" });
+    run.s.write("\x07");
     await run.s.waitFor((p) => !statusRow(p).includes("density"), 5000);
   }, 20000);
 

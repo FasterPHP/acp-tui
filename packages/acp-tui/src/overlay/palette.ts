@@ -24,10 +24,11 @@ import type { InterruptSetting } from "../keys/settings.ts";
 import { DEFAULT_MODEL_LABEL, LEGACY_MODEL_ID, legacyModelOption, modelDisplayName, providerGroups, DEFAULT_MODEL_LIST_SETTINGS, type ModelListSettings } from "../layout/provider-groups.ts";
 import { CURRENT_MARK, type ListItem } from "./list.ts";
 
-/** The group each context's commands are listed under, in the palette's order. */
-export const PALETTE_GROUPS: readonly { readonly context: KeyContext; readonly label: string }[] = [
-  { context: "global", label: "Session" },
-  { context: "conversation", label: "Conversation" },
+/** The groups in the palette's order: each lists commands of one context (`only` those actions,
+ *  or all `except` those). */
+export const PALETTE_GROUPS: readonly { readonly context: KeyContext; readonly label: string; readonly only?: readonly string[]; readonly except?: readonly string[] }[] = [
+  { context: "global", label: "Session", except: CONVERSATION_ACTIONS },
+  { context: "global", label: "Conversation", only: CONVERSATION_ACTIONS },
   { context: "selection", label: "Selection" },
   { context: "card", label: "Permission" },
   { context: "prompt", label: "Prompt" },
@@ -42,7 +43,8 @@ export const ACP_TUI_GROUP = "acp-tui";
 
 // `KEYSTROKE_ONLY` and `isPaletteAction` live in palette-actions.ts, which loads no OpenTUI, so
 // the kept-key check (src/keys/kept.ts) and `config --check` can read them.
-export { isPaletteAction, KEYSTROKE_ONLY } from "./palette-actions.ts";
+export { CONVERSATION_ACTIONS, isPaletteAction, KEYSTROKE_ONLY } from "./palette-actions.ts";
+import { CONVERSATION_ACTIONS } from "./palette-actions.ts";
 
 /** The commands the palette lists, per context, in order: every action outside `KEYSTROKE_ONLY`.
  *  A command is shown only while it is registered (has a handler). */
@@ -68,23 +70,7 @@ export const PALETTE_COMMANDS: { readonly [C in KeyContext]?: readonly string[] 
     "addDirectory",
     "moveToPaseo",
     "detach",
-  ],
-  conversation: [
-    "first",
-    "last",
-    "up",
-    "down",
-    "toggle",
-    "previousPrompt",
-    "nextPrompt",
-    "previousTool",
-    "nextTool",
-    "openLink",
-    "expandOutput",
-    "cycleDensity",
-    "copyItem",
-    "copyItemMarkdown",
-    "export",
+    ...CONVERSATION_ACTIONS,
   ],
   selection: ["copy", "copyRich", "clear"],
   card: [
@@ -188,8 +174,8 @@ export interface PaletteState {
  * The facts that make an entry unable to act at once (day-two-feedback task 13.12; spec tui-palette
  * "Only entries that can run now are active"), read when the palette opens (and `idle` live).
  * Focus is not among them: choosing an entry first gives focus to the region that owns its command
- * (`focusFor` in Overlay.tsx), so a conversation, card or prompt command acts whatever had focus
- * when the palette was opened.
+ * (`focusFor` in Overlay.tsx), so a card or prompt command acts whatever had focus when the
+ * palette was opened.
  */
 export interface PaletteFacts {
   /** No turn is running, so there is nothing to interrupt. */
@@ -198,16 +184,13 @@ export interface PaletteFacts {
   readonly selection: boolean;
   /** The prompt box holds a selection. */
   readonly promptSelection: boolean;
-  /** The conversation had focus when the palette opened (the copy command then copies the item
-   *  under the cursor when nothing is selected). */
-  readonly fromConversation: boolean;
 }
 
 /**
  * Whether choosing the command `name` (`<context>.<action>`) would have nothing to act on, which is
  * exactly when its handler refuses (`Interrupt the turn` while idle, `Clear the selection` with
- * none: the `not available now` notice) or does nothing at all (`Cut the selection` with none,
- * `Copy` with nothing selected and no item under the cursor to copy). Every other entry acts at
+ * none: the `not available now` notice) or does nothing at all (`Cut the selection` and `Copy`
+ * with nothing selected). Every other entry acts at
  * once, or says why it did not in a notice of its own.
  */
 export function unavailable(name: string, facts: PaletteFacts): boolean {
@@ -221,7 +204,7 @@ export function unavailable(name: string, facts: PaletteFacts): boolean {
       return !facts.selection;
     case "selection.copy":
     case "selection.copyRich":
-      return !facts.selection && !facts.fromConversation;
+      return !facts.selection;
     case "prompt.cut":
       return !facts.promptSelection;
     default:
@@ -426,7 +409,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "effort", command: "global.pickThoughtLevel", context: "global", picks: "thought_level" },
   { name: "sessions", command: "global.sessions", context: "global" },
   { name: "find", command: "global.find", context: "global" },
-  { name: "export", command: "conversation.export", context: "conversation" },
+  { name: "export", command: "global.export", context: "global" },
   { name: "add-dir", command: "global.addDirectory", context: "global" },
   { name: "move-to-paseo", command: "global.moveToPaseo", context: "global" },
   { name: "help", command: "global.keyHelp", context: "global" },
@@ -524,8 +507,9 @@ export function paletteItems(catalogue: readonly CatalogueEntry[], state: Palett
   const pickedIds = new Set<string>();
   // A route only for an entry without keys (a key bound to `interrupt` replaces `esc esc`).
   const routeOf = (entry: CatalogueEntry): string | null => (entry.keys.length === 0 ? (state.routes?.[entry.name] ?? null) : null);
-  for (const { context, label } of PALETTE_GROUPS) {
+  for (const { context, label, only, except } of PALETTE_GROUPS) {
     for (const action of PALETTE_COMMANDS[context] ?? []) {
+      if ((only && !only.includes(action)) || except?.includes(action)) continue;
       const entry = byName.get(`${context}.${action}`);
       if (!entry) continue;
       if (context === "global" && PICKER_ACTIONS.has(action)) {
@@ -567,7 +551,7 @@ export function paletteItems(catalogue: readonly CatalogueEntry[], state: Palett
       });
     }
     // The agent's other config options, after the session's commands.
-    if (context === "global") {
+    if (context === "global" && label === "Session") {
       for (const option of state.configOptions) {
         if (pickedIds.has(option.id)) continue;
         const name = approvalText(option.name);

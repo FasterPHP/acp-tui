@@ -1,6 +1,6 @@
 // paseo-skill-and-feedback (design D2; spec tui-selection "Selection extended from the keyboard"
 // "More than a screen", held to "Smooth long drags"): twelve Shift+PgDn presses over a 1000-item
-// session at 100x30 scroll with each press, copy from the start of the cursor's item to where the
+// session at 100x30 scroll with each press, copy from the start of the dragged prompt to where the
 // free end reached, and keep every frame's work under 100 ms with no gap between frames over 250 ms
 // while the keys arrive. Budgets on the machine's speed, so this runs in the serial pass; the
 // behaviour of each key is in keyboard-extend.pty.test.ts.
@@ -23,9 +23,13 @@ describe("keyboard selection over a long session", () => {
     await sendPrompt(s, "history");
     await s.waitFor(/end turn/, 30000);
     await s.waitFor(READY, 10000);
-    s.sendKeys("Tab");
     s.sendKeys("Home");
     await s.waitFor((p) => p.screenText()[2]!.startsWith("   history"), 10000);
+    // The keys extend a selection made with the mouse: the prompt, dragged (copied on release).
+    s.mousePress(3, 2);
+    s.mouseMove(3 + "history".length - 1, 2, "left");
+    s.mouseRelease(3 + "history".length - 1, 2);
+    await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 0, 10000);
 
     const started = Date.now();
     const tops: string[] = [];
@@ -37,8 +41,8 @@ describe("keyboard selection over a long session", () => {
     await s.waitFor(() => r.events("selection_extend").length >= 12, 10000);
     const ended = Date.now();
     s.sendKeys("Ctrl+C");
-    await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 0, 10000);
-    const copied = osc52Payloads(s.rawOutput())[0]!;
+    await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 1, 10000);
+    const copied = osc52Payloads(s.rawOutput())[1]!;
 
     const frames = r
       .events("frame")

@@ -9,13 +9,15 @@
 import { COMMAND_TITLES, KEY_ACTIONS, KEY_SCOPES, keyLabel, keysFor, normaliseKey, type KeyAction, type KeyContext, type KeyMap } from "../keys/keymap.ts";
 import { findPreviousKeyLabels, findPreviousLabel, newlineHintState, newlineKeyLabels, type NewlineHintState } from "../keys/newline-hint.ts";
 import { SELECTION_HELP } from "../selection/help.ts";
+import { CONVERSATION_ACTIONS } from "./palette-actions.ts";
 import { wrapText, type ListItem } from "./list.ts";
 
-/** The help's groups, one per context, in order. */
-export const HELP_GROUPS: readonly { readonly context: KeyContext; readonly label: string }[] = [
-  { context: "global", label: "Anywhere" },
+/** The help's groups, one per context (the global actions on the conversation under their own
+ *  heading), in order. */
+export const HELP_GROUPS: readonly { readonly context: KeyContext; readonly label: string; readonly only?: readonly string[]; readonly except?: readonly string[] }[] = [
+  { context: "global", label: "Anywhere", except: CONVERSATION_ACTIONS },
   { context: "prompt", label: "Prompt box" },
-  { context: "conversation", label: "Conversation" },
+  { context: "global", label: "Conversation", only: CONVERSATION_ACTIONS },
   { context: "selection", label: "Selection" },
   { context: "card", label: "Permission card" },
   { context: "find", label: "Find bar" },
@@ -60,7 +62,7 @@ const KEPT: readonly { readonly key: Ref; readonly by: string; readonly routes: 
   { key: ref("prompt", "newline"), by: "Kept by Zed", routes: ["shift+enter"] },
   // Windows Terminal keeps Alt+Enter for full screen; Ctrl+Enter (1.24: a line feed, 1.25: CSI 13;5u) or Ctrl+J reaches the app.
   { key: ref("prompt", "newline", "meta+return"), by: "Kept by Windows Terminal", onlyInWindowsTerminal: true, routes: [ref("prompt", "newline", "ctrl+return"), ref("prompt", "newline", "ctrl+j")] },
-  { key: ref("selection", "copyRich"), by: "Kept by Zed, or sent as ctrl+c", routes: [ref("conversation", "copyItemMarkdown"), "the palette"] },
+  { key: ref("selection", "copyRich"), by: "Kept by Zed, or sent as ctrl+c", routes: [ref("selection", "copy", "ctrl+c"), "the palette's Copy the last answer as Markdown"] },
   { key: ref("global", "findPrevious"), by: "Lost in most terminals", routes: [(map, hint) => { const label = findPreviousLabel(map, hint); return label === null ? null : `${label} in the find bar`; }] },
 ];
 
@@ -87,9 +89,10 @@ function labels(map: KeyMap, context: KeyContext, action: string): string[] {
 export function helpItems(map: KeyMap, inner: number, hint: NewlineHintState = newlineHintState()): ListItem[] {
   const windowsTerminal = hint.terminal === "windows-terminal";
   const items: ListItem[] = [];
-  for (const { context, label } of HELP_GROUPS) {
+  for (const { context, label, only, except } of HELP_GROUPS) {
     const titles = COMMAND_TITLES[context] as Record<string, string>;
     for (const action of KEY_ACTIONS[context]) {
+      if ((only && !only.includes(action)) || except?.includes(action)) continue;
       const keys =
         context === "prompt" && action === "newline" ? newlineKeyLabels(map, hint) : context === "find" && action === "previous" ? findPreviousKeyLabels(map, hint) : labels(map, context, action);
       if (keys.length === 0) continue;

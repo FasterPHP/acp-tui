@@ -1,16 +1,19 @@
 // The conversation view (design of record 6.2; decisions 4, 8 and 9,
 // research/full-screen-synthesis.md section 4; spec tui-conversation): the
 // conversation region of the screen layout (`APP_BLOCKS` in app/App.tsx), the
-// only list. One scroll box, the `conversation` key context, PgUp and PgDn,
-// Ctrl+O, the wheel and clicks, the scroll controller of ../scroll.ts, and:
+// only list. One scroll box, PgUp and PgDn, Ctrl+O, the wheel and clicks, the
+// scroll controller of ../scroll.ts, and:
 //
+// - No keyboard focus (paseo-skill-and-feedback design D10): the conversation
+//   is never a focus stop and has no item cursor. Its own actions are global:
+//   `cycleDensity` (Ctrl+G) and, from the palette, the jumps to the previous
+//   or next prompt or tool call from the reading position (`jump`).
 // - Entries, not items (entries.ts): the rows are built from the model under a
-//   density (`compact`, `verbose`, `focus`; the key map's `cycleDensity` (`v`)
-//   action switches it, and a notice names the new one), with runs of
+//   density (`compact`, `verbose`, `focus`; `cycleDensity` switches it, and a
+//   notice names the new one), with runs of
 //   reads, searches, fetches and thoughts grouped into one expandable line in
 //   `compact` and one line per gap of tool calls and thoughts in `focus`.
-//   The cursor moves by entry, and jumps to the previous or next prompt or tool
-//   call (`jump`); Enter, a click or Ctrl+O toggles an entry (a
+//   A click or Ctrl+O toggles an entry (a
 //   group line opens and closes; Ctrl+O on a call hidden in a closed group
 //   opens the group and expands the call, and a second Ctrl+O puts back what
 //   the first changed: `peek`). A density switch returns every entry to the
@@ -20,9 +23,9 @@
 //   per-width height cache (heights.ts); the tail 40 while following, growing
 //   by chunks of 60 as the viewport nears an edge, at most 160.
 // - Virtual geometry (geometry.ts): the scroll controller sees every entry,
-//   mounted or not, so paging, the cursor, reveal and anchors work across the
-//   whole conversation. A key that moves the view (PgUp, PgDn, Home, End, the
-//   cursor, a reveal) acts on the last layout, then mounts what the new view
+//   mounted or not, so paging, jumps, reveal and anchors work across the
+//   whole conversation. A key that moves the view (PgUp, PgDn, Home, End, a
+//   jump, a reveal) acts on the last layout, then mounts what the new view
 //   needs before the next frame; the frame's layout puts the anchored entry
 //   back on its screen row (anchor compensation), so a chunk whose real
 //   heights differ from the estimates does not move what the reader sees.
@@ -41,13 +44,12 @@
 // every native resource an owner), so it is created per mount, never cached.
 import { CliRenderEvents, SyntaxStyle, type BoxRenderable } from "@opentui/core";
 import { extend, useRenderer, useTerminalDimensions } from "@opentui/solid";
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, untrack, type Accessor, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { Item, Session } from "acp-model";
 import { useApp, useConfig } from "../../app/context.ts";
 import { useKeys } from "../../keys/context.ts";
-import { keyLabel, keysFor } from "../../keys/keymap.ts";
-import { registerContext, type ContextHandlers } from "../../keys/register.ts";
+import { registerContext } from "../../keys/register.ts";
 import { fitSegments } from "../../layout/segments.ts";
 import { isPrimaryPress } from "../../renderer/mouse.ts";
 import { DEFAULT_WHEEL, WheelAccumulator } from "../../renderer/wheel.ts";
@@ -56,9 +58,9 @@ import { viewerTarget } from "../content.ts";
 import { glyphsVersion, LIVE_GLYPHS } from "../live-glyphs.ts";
 import { renderSettingsKey } from "../markdown/context.ts";
 import { turnTotals } from "../turn-totals.ts";
-import { createSpinner, CursorBar, cursorFill, Gutter, ItemView, Segments, type ItemContext } from "../items.tsx";
+import { createSpinner, Gutter, ItemView, Segments, type ItemContext } from "../items.tsx";
 import { ConversationScrollBox, ScrollController } from "../scroll.ts";
-import { expandedByDefault, expandRecorded, moveCursor, type ConversationViewModel } from "../view-model.ts";
+import { expandedByDefault, expandRecorded, type ConversationViewModel } from "../view-model.ts";
 import { buildEntries, firstItem, fromRecord, groupKeyItem, groupLine, jumpTarget, nextDensity, type Density, type EntryList, type GroupEntry } from "./entries.ts";
 import { EMPTY_LIST, WindowGeometry } from "./geometry.ts";
 import { estimateHeight, HeightCache } from "./heights.ts";
@@ -149,15 +151,13 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
   // margin") and, while `layout.scrollbar` is on, the scroll bar's column right of it: 60 text
   // columns at 63 with the bar, 61 without. The margin is the scroll box content's right padding,
   // so it lies inside the viewport (a press there is a press on blank conversation) but outside
-  // every item, and nothing (text, cards, the cursor, selection or find highlights) is drawn there.
+  // every item, and nothing (text, cards, selection or find highlights) is drawn there.
   const width = () => dims().width - RIGHT_MARGIN - (barShown() ? SCROLLBAR_COLUMNS : 0);
   let box: ConversationScrollBox | undefined;
-  let focusBox: BoxRenderable | undefined;
   let topSpacer: BoxRenderable | undefined;
   let bottomSpacer: BoxRenderable | undefined;
   let scroll: ScrollController | null = null;
   const nodes = new Map<string, BoxRenderable>();
-  const focused = () => store.ui.focus === "conversation";
 
   // ------------------------------------------------------------ the model and the entries
 
@@ -396,49 +396,45 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
 
   // After a layout (outside the render pass): a pending reveal, then the window for the view.
   let afterQueued = false;
-  let pendingReveal: string | null = null;
+  let pendingReveal: { key: string; atTop: boolean } | null = null;
   function afterLayout(): void {
     if (afterQueued) return;
     afterQueued = true;
     queueMicrotask(() => {
       afterQueued = false;
-      if (pendingReveal && geometry.box(pendingReveal)) {
-        const key = pendingReveal;
+      if (pendingReveal && geometry.box(pendingReveal.key)) {
+        const { key, atTop } = pendingReveal;
         pendingReveal = null;
-        revealKey(key);
+        revealKey(key, atTop);
         return;
       }
       ensureWindow();
     });
   }
 
-  // ------------------------------------------------------------ cursor, toggles, density
+  // ------------------------------------------------------------ jumps, toggles, density
 
-  /** Scrolls the least needed to show `key`, keeps it on that row through the next layout (its
+  /** Scrolls the least needed to show `key` (with `atTop`, puts its first row on the top row, as
+   *  far as the conversation scrolls), keeps it on that row through the next layout (its
    *  neighbours may mount with other heights than estimated), and mounts around it. */
-  function revealKey(key: string): void {
+  function revealKey(key: string, atTop = false): void {
     if (!scroll) return;
     if (geometry.list !== list() || !geometry.box(key)) {
-      pendingReveal = key;
+      pendingReveal = { key, atTop };
       return;
     }
-    scroll.reveal(key);
-    const b = geometry.box(key)!;
-    scroll.keep(key, b.top - geometry.scrollTop());
+    if (atTop) {
+      scroll.keep(key, 0);
+      box?.requestRender();
+    } else {
+      scroll.reveal(key);
+      const b = geometry.box(key)!;
+      scroll.keep(key, b.top - geometry.scrollTop());
+    }
     const at = geometry.list.index.get(key)!;
     if (at < view().range.start || at >= view().range.end) mountAround(at);
     ensureWindow();
   }
-
-  function setCursor(key: string | null, reveal = true): void {
-    vm.setCursor(key);
-    if (key && reveal) revealKey(key);
-  }
-
-  const cursorKey = (): string | null => {
-    const c = vm.cursor();
-    return c === null ? null : resolveKey(c, list());
-  };
 
   /** Toggles an entry in place (a group line opens or closes; an item expands or collapses),
    *  keeping its first row where it is, or while following the bottom (`ScrollController.layout`),
@@ -559,17 +555,9 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
     return true;
   }
 
-  /** After paging with the conversation focused, keeps the cursor on a visible entry. */
-  function keepCursorInView(direction: -1 | 1): void {
-    const cursor = cursorKey();
-    if (!focused() || !scroll || (cursor && scroll.visible(cursor))) return;
-    const range = scroll.visibleRange();
-    if (range) vm.setCursor(direction < 0 ? range.last : range.first);
-  }
-
   const MESSAGE_KINDS = new Set(["user_message", "agent_message", "marker"]);
 
-  // The item a density switch put behind a group line (the cursor on a tool call, then `focus`),
+  // The item a density switch put behind a group line (a tool call on the top row, then `focus`),
   // so the next switch returns to that item rather than the group's first member.
   let hidden: { group: string; item: string } | null = null;
 
@@ -587,18 +575,15 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
   }
 
   /** Switches to `next` (`cycleDensity`, or the `density` setting changing), keeping the reader's
-   *  entry on its screen row. The reader's entry is the cursor while the conversation has focus
-   *  and the cursor is on screen, else the top entry; while following without either, the bottom
-   *  is kept. */
+   *  entry, the top entry, on its screen row; while following, the bottom is kept. */
   function switchDensity(next: Density): void {
     if (next === state.density()) {
       controller.notify(`density: ${next}`, "muted");
       return;
     }
     const t0 = performance.now();
-    const cursor = cursorKey();
-    let reader: { item: string; row: number; message: boolean; cursor: boolean } | null = null;
-    const readerKey = focused() && cursor && scroll?.visible(cursor) ? cursor : vm.following ? null : (vm.anchor?.id ?? null);
+    let reader: { item: string; row: number; message: boolean } | null = null;
+    const readerKey = vm.following ? null : (vm.anchor?.id ?? null);
     const readerAt = readerKey === null ? undefined : geometry.list.index.get(readerKey);
     if (readerKey !== null && readerAt !== undefined) {
       const entry = geometry.list.entries[readerAt]!;
@@ -608,7 +593,6 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
         item: remembered ?? firstItem(entry),
         row: geometry.box(readerKey)!.top - geometry.scrollTop(),
         message: entry.kind === "item" && item !== undefined && MESSAGE_KINDS.has(item.kind),
-        cursor: readerKey === cursor,
       };
     }
     // The density and the window for its first frame in one batch, so that only the entries the
@@ -627,13 +611,11 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
       choices++;
       state.setDensity(next);
       const l = list();
-      if (cursor !== null) vm.setCursor(resolveKey(cursor, l) ?? l.keys.at(-1) ?? null);
       if (!reader || !scroll) return null;
       const at = l.holder.get(reader.item);
       if (at === undefined) return null;
       const key = l.keys[at]!;
       hidden = key !== reader.item ? { group: key, item: reader.item } : null;
-      if (reader.cursor) vm.setCursor(key);
       const rows = viewportRows();
       setChosen({ list: l, range: rowsAround(prefix(), at, Math.max(0, reader.row) + rows, rows - reader.row + rows) });
       return key;
@@ -645,11 +627,9 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
     if (logger?.enabled) densityShown = { density: next, t0, laidOut: false };
   }
 
-  // The cursor and the anchor follow their item when their entry leaves the list.
+  // The anchor follows its item when its entry leaves the list.
   createEffect(
     on(list, (l) => {
-      const c = vm.cursor();
-      if (c !== null && !l.index.has(c)) vm.setCursor(resolveKey(c, l) ?? l.keys.at(-1) ?? null);
       const a = vm.anchor;
       if (a && !l.index.has(a.id)) {
         const key = resolveKey(a.id, l);
@@ -658,61 +638,45 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
     }),
   );
 
-  /** Moves the cursor to the previous or next prompt or tool call over the whole session, mounted
-   *  or not, scrolling it into view; stays put when there is none. */
+  /** The palette's jumps (tui-conversation "Jumps between prompts and tool calls"): the previous
+   *  or next prompt or tool call over the whole session, mounted or not, from the reading position
+   *  (the top entry; the end of the conversation while following), put on the top row so that the
+   *  next jump starts from it; the view stays put when there is none. */
   function jump(direction: -1 | 1, what: "prompt" | "tool"): void {
     const items = store.snapshot().items;
-    const target = jumpTarget(list(), (id) => items.get(id), cursorKey(), direction, what);
-    if (target !== null) setCursor(target);
+    const l = list();
+    const from = vm.following || !vm.anchor ? null : resolveKey(vm.anchor.id, l);
+    const target = jumpTarget(l, (id) => items.get(id), from, direction, what);
+    if (target !== null) revealKey(target, true);
   }
 
-  /** Home: the cursor on the first item, scrolled into view. */
+  /** Home in an empty prompt box: the first item on the top row. */
   function first(): void {
-    setCursor(list().keys[0] ?? null);
+    const key = list().keys[0];
+    if (key !== undefined) revealKey(key, true);
   }
 
-  /** End: the cursor on the last item, the view at the bottom and following. */
+  /** End in an empty prompt box: the view at the bottom and following. */
   function last(): void {
-    setCursor(list().keys.at(-1) ?? null, false);
     scroll?.toBottom();
     ensureWindow();
   }
 
   // A reload switches the density only when the `density` setting itself changed (spec tui-config
-  // "Reload never touches the running session"): a density chosen with `v` survives a reload of
+  // "Reload never touches the running session"): a density chosen with Ctrl+G survives a reload of
   // anything else, since the setting's value is unchanged then.
   const densitySetting = createMemo(() => config().density);
   createEffect(on(densitySetting, (density) => switchDensity(density), { defer: true }));
 
-  const handlers: ContextHandlers<"conversation"> = {
-    cycleDensity: () => switchDensity(nextDensity(state.density())),
-    previousPrompt: () => jump(-1, "prompt"),
-    nextPrompt: () => jump(1, "prompt"),
-    previousTool: () => jump(-1, "tool"),
-    nextTool: () => jump(1, "tool"),
-    up: () => setCursor(moveCursor(list().keys, cursorKey(), -1)),
-    down: () => setCursor(moveCursor(list().keys, cursorKey(), 1)),
-    first,
-    last,
-    toggle: () => {
-      const cursor = cursorKey();
-      if (cursor) toggleEntry(cursor);
-    },
-    expandOutput: () => {
-      const cursor = cursorKey();
-      if (!cursor || !toggleOutput(cursor)) controller.notify("no tool call under the cursor", "muted");
-    },
-    back: () => controller.back(),
-  };
-
-  // Entering the conversation: the cursor starts on the last entry, or stays where it was left.
-  createEffect(
-    on(focused, (isFocused) => {
-      if (!isFocused) return;
-      let cursor = cursorKey();
-      if (cursor === null) cursor = list().keys.at(-1) ?? null;
-      vm.setCursor(cursor);
-      if (cursor && scroll && !scroll.visible(cursor)) revealKey(cursor);
+  // The conversation's own actions, global (it takes no keyboard focus): Ctrl+G, and the palette's
+  // jumps.
+  onCleanup(
+    registerContext(keymap, keyMap, "global", {
+      cycleDensity: () => switchDensity(nextDensity(state.density())),
+      previousPrompt: () => jump(-1, "prompt"),
+      nextPrompt: () => jump(1, "prompt"),
+      previousTool: () => jump(-1, "tool"),
+      nextTool: () => jump(1, "tool"),
     }),
   );
 
@@ -720,7 +684,7 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
   let pressedOutput: { id: string; event: object } | null = null;
 
   onMount(() => {
-    if (!box || !focusBox) return;
+    if (!box) return;
     const sb = box;
     // The wheel step follows a reload of `wheel_lines` or `terminals` (`wheel` reads a signal).
     createEffect(() => (sb.wheel = new WheelAccumulator((wheel ?? DEFAULT_WHEEL).rows)));
@@ -764,7 +728,6 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
     controller.setConversation({
       page(direction) {
         scroll?.page(direction);
-        keepCursorInView(direction);
         ensureWindow();
       },
       toBottom() {
@@ -833,9 +796,7 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
         return entry?.kind === "group" ? { members: entry.members, open: entry.open } : null;
       },
     });
-    const removeKeys = registerContext(keymap, keyMap, "conversation", handlers, { target: focusBox });
     onCleanup(() => {
-      removeKeys();
       sb.onLayout = null;
       sb.verticalScrollBar.off("change", onChange);
       detachBar?.();
@@ -868,8 +829,6 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
     toggled: (id) => vm.toggled(id),
     outputShown: (id) => vm.outputShown(id),
     setOutputShown: (id, shown) => vm.setOutputShown(id, shown),
-    cursor: () => vm.cursor(),
-    setCursor: (id) => vm.setCursor(id),
     clearChoices: () => vm.clearChoices(),
     reset: () => vm.reset(),
     get anchor() {
@@ -896,16 +855,14 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
     spinner,
     width,
     turnTotals: (id) => totals().get(id),
-    selected: (id) => focused() && vm.cursor() === id,
     register(id, node) {
       if (node) nodes.set(id, node);
       else nodes.delete(id);
     },
     mouse: {
-      pressItem(id, event) {
+      pressItem(_id, event) {
         if (pressedHeader?.event !== event) pressedHeader = null;
         if (pressedOutput?.event !== event) pressedOutput = null;
-        vm.setCursor(id);
       },
       pressHeader(id, event) {
         pressedHeader = { id, event };
@@ -922,10 +879,6 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
         pressedOutput = null;
       },
     },
-    outputKey: () => {
-      const key = keysFor(keyMap, "conversation", "expandOutput")[0];
-      return key === undefined ? null : keyLabel(key);
-    },
   };
 
   const entryOf = (key: string) => {
@@ -936,16 +889,13 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
 
   return (
     <box
-      ref={(r: BoxRenderable) => (focusBox = r)}
-      focusable
-      focused={focused()}
       flexGrow={1}
       flexShrink={1}
       minHeight={0}
       flexDirection="column"
-      // No click handler here: a click acts on what is under the pointer (the items' own
-      // handlers) and leaves keyboard focus where it was; Tab is the keyboard route in
-      // (mvp-chrome-and-keys task 3.3, tui-keymap "A click keeps keyboard focus").
+      // Not focusable and no click handler: a click acts on what is under the pointer (the items'
+      // own handlers) and leaves keyboard focus where it was (tui-keymap "A click keeps keyboard
+      // focus"; the conversation is never a focus stop, paseo-skill-and-feedback design D10).
     >
       <window_scrollbox
         ref={(r: ConversationScrollBox) => (box = r)}
@@ -978,7 +928,6 @@ function GroupView(props: { entryKey: string; entry: () => GroupEntry | undefine
   const { ctx } = props;
   const { theme, glyphs } = ctx;
   const key = props.entryKey;
-  const selected = () => ctx.selected(key);
   const items = fromRecord(ctx.items);
   onCleanup(() => ctx.register(key, null));
   const segments = () => {
@@ -994,14 +943,10 @@ function GroupView(props: { entryKey: string; entry: () => GroupEntry | undefine
       width="100%"
       flexShrink={0}
       marginTop={props.entry()?.margin ?? 0}
-      backgroundColor={cursorFill(selected(), theme)}
     >
-      <Gutter gutter={glyphs.gutter.meta} token="muted" selected={selected()} ctx={ctx} clickId={key}>
+      <Gutter gutter={glyphs.gutter.meta} token="muted" ctx={ctx} clickId={key}>
         <Segments segments={segments()} theme={theme} />
       </Gutter>
-      <Show when={selected() && !theme.flat}>
-        <CursorBar ctx={ctx} />
-      </Show>
     </box>
   );
 }

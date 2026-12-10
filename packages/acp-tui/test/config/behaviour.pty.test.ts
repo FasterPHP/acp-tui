@@ -255,7 +255,7 @@ describe("density (tasks 4.5 and 3.3)", () => {
     expect(rows.some((row) => /#\d+$/.test(row))).toBe(false);
   }, 30000);
 
-  test("Compact from the file: tool calls one line each and no density mark; v marks the switch to another density", async () => {
+  test("Compact from the file: tool calls one line each and no density mark; Ctrl+G marks the switch to another density", async () => {
     const cfg = configHome({ density: "compact" });
     const r = start(cfg.home, { scenario: "tool-content", cols: 80, rows: 40 });
     const s = r.session;
@@ -264,24 +264,20 @@ describe("density (tasks 4.5 and 3.3)", () => {
     await settle(s);
     expect(statusRow(s)).not.toContain("density");
     expect(conversationRows(s).some((row) => /#\d+$/.test(row))).toBe(true);
-    s.sendKeys("Tab");
-    await Bun.sleep(100);
-    // The `v` cycle is compact, verbose, focus.
-    s.sendKeys({ text: "v" }, { text: "v" });
+    // The Ctrl+G cycle is compact, verbose, focus.
+    s.write("\x07\x07");
     await s.waitFor((p) => /density: focus/.test(statusRow(p)), 3000);
   }, 30000);
 
-  test("Density chosen by key survives an unrelated reload: v to verbose, then a theme-only save keeps verbose; a changed density setting switches it", async () => {
+  test("Density chosen by key survives an unrelated reload: Ctrl+G to verbose, then a theme-only save keeps verbose; a changed density setting switches it", async () => {
     const cfg = configHome({});
     const r = start(cfg.home, { scenario: "tool-content", cols: 80, rows: 40 });
     const s = r.session;
     await sendPrompt(s, "go");
     await s.waitFor(/end turn/, 20000);
     await settle(s);
-    s.sendKeys("Tab");
-    await Bun.sleep(100);
     // From focus, the cycle goes compact, then verbose.
-    s.sendKeys({ text: "v" }, { text: "v" });
+    s.write("\x07\x07");
     await s.waitFor((p) => /density: verbose/.test(statusRow(p)), 3000);
     cfg.write({ theme: { flat: true } });
     expect((await reloaded(r))["changed"]).toEqual(["theme"]);
@@ -423,15 +419,13 @@ describe("rendering settings (task 4.8)", () => {
     await sendPrompt(s, "go");
     await s.waitFor(/end turn/, 20000);
     await settle(s);
-    for (const keys of [["Tab"], [{ text: "[" }], [{ text: "[" }], ["Enter"]] as Parameters<PtySession["sendKeys"]>[]) {
-      s.sendKeys(...keys);
-      await settle(s, 60);
-    }
+    // A click on the large-output call's collapsed line expands it.
+    s.mouseClick(10, conversationRows(s).findIndex((row) => /Run the full test suite .*#3$/.test(row)));
     const marker = () => conversationRows(s).findIndex((row) => /\d+ lines hidden/.test(row));
     // Wait for the expanded card's marker row, not for a quiet screen: under load the CLI can pause
     // after Enter for longer than `settle` waits.
     await s.waitFor(() => marker() >= 0, 15000);
-    expect(cardText(conversationRows(s)[marker()]!)).toBe("4980 lines hidden · a or click here to show all");
+    expect(cardText(conversationRows(s)[marker()]!)).toBe("4980 lines hidden · click here to show all");
     const shown = conversationRows(s)
       .slice(marker() + 1, marker() + 21)
       .map((row) => cardText(row).trim());

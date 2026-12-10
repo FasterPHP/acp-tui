@@ -1,11 +1,10 @@
 // Unit tests for the conversation's view model and list (phase-1a tasks 7.1,
-// 7.3 and 7.4; spec tui-conversation "Collapse and expand in place",
-// "Conversation cursor"): collapse defaults and the user's toggle, the cursor
-// moving by item, and the rows shown and mounted.
+// 7.3 and 7.4; spec tui-conversation "Collapse and expand in place"):
+// collapse defaults and the user's toggle, and the rows shown and mounted.
 import { describe, expect, test } from "bun:test";
 import type { Item, ToolCallItem } from "acp-model";
 import { listRows } from "../../src/conversation/list.ts";
-import { collapsible, createConversationViewModel, expandedByDefault, moveCursor } from "../../src/conversation/view-model.ts";
+import { collapsible, createConversationViewModel, expandedByDefault } from "../../src/conversation/view-model.ts";
 
 function tool(overrides: Partial<ToolCallItem> = {}): ToolCallItem {
   return {
@@ -32,19 +31,17 @@ function tool(overrides: Partial<ToolCallItem> = {}): ToolCallItem {
 const message = (id: string, kind: "user_message" | "agent_message", text = "hi"): Item => ({ id, status: "final", origin: "self", kind, text });
 
 describe("collapse state", () => {
-  test("clearChoices forgets every toggle and whole output, keeping the cursor and the reading position (a density switch)", () => {
+  test("clearChoices forgets every toggle and whole output, keeping the reading position (a density switch)", () => {
     const vm = createConversationViewModel();
     const t = tool();
     vm.setExpanded(t, true);
     vm.setOutputShown(t.id, true);
-    vm.setCursor(t.id);
     vm.anchor = { id: t.id, offset: 2 };
     vm.following = false;
     vm.clearChoices();
     expect(vm.toggled(t.id)).toBe(false);
     expect(vm.expanded(t)).toBe(false);
     expect(vm.outputShown(t.id)).toBe(false);
-    expect(vm.cursor()).toBe(t.id);
     expect(vm.anchor).toEqual({ id: t.id, offset: 2 });
     expect(vm.following).toBe(false);
   });
@@ -98,25 +95,6 @@ describe("collapse state", () => {
     const vm = createConversationViewModel();
     expect(vm.toggle(message("m", "agent_message"))).toBe(false);
     expect(vm.toggled("m")).toBe(false);
-  });
-});
-
-describe("cursor", () => {
-  test("starts on the last item, moves by item and stops at the ends", () => {
-    const ids = ["a", "b", "c"];
-    expect(moveCursor(ids, null, -1)).toBe("c");
-    expect(moveCursor(ids, "c", -1)).toBe("b");
-    expect(moveCursor(ids, "a", -1)).toBe("a");
-    expect(moveCursor(ids, "b", 5)).toBe("c");
-    expect(moveCursor(ids, "gone", 1)).toBe("c");
-    expect(moveCursor([], null, 1)).toBeNull();
-  });
-
-  test("the view model keeps the cursor between visits", () => {
-    const vm = createConversationViewModel();
-    expect(vm.cursor()).toBeNull();
-    vm.setCursor("b");
-    expect(vm.cursor()).toBe("b");
   });
 });
 

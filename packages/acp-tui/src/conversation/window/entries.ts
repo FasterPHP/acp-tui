@@ -3,8 +3,8 @@
 // shows for the model's items under a density, with runs grouped. An entry is a
 // model item or a group line; the window (range.ts) mounts a slice of them.
 //
-// Densities (decision 8; design 6.2 "Density"), switched by `v` while the
-// conversation has focus:
+// Densities (decision 8; design 6.2 "Density"), switched by `cycleDensity`
+// (Ctrl+G, and the palette):
 //
 // - `compact`: tool calls, thoughts and plans collapsed to one
 //   line, failed tool calls included, and runs grouped: two or more
@@ -38,7 +38,7 @@ import { isRenderable, spacingBefore, groupOf, type ItemGroup } from "../list.ts
 export type Density = "compact" | "verbose" | "focus";
 export const DENSITIES: readonly Density[] = ["compact", "verbose", "focus"];
 
-/** The density after `density` in the `v` cycle. */
+/** The density after `density` in the density cycle (Ctrl+G). */
 export function nextDensity(density: Density): Density {
   return DENSITIES[(DENSITIES.indexOf(density) + 1) % DENSITIES.length]!;
 }

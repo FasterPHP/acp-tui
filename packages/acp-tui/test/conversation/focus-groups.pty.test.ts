@@ -18,7 +18,7 @@ import { localEnv, osc52Payloads } from "../selection/pty.ts";
 import { WINDOWS } from "../windows.ts";
 import { sendPrompt, settle, startCli, type CliRun } from "./cli.ts";
 import { DARK, formatRow, surfaceNames } from "./gallery-screen.ts";
-import { cursorOnto, cursorRow, density, press } from "./window/density-helpers.ts";
+import { TOP_ROW, density, press, topOnto } from "./window/density-helpers.ts";
 
 let run: CliRun | undefined;
 afterEach(async () => {
@@ -170,13 +170,12 @@ describe("turn 1 in focus (specs Focus lines, Spacing of focus lines)", () => {
 });
 
 describe("densities (spec Turn totals in the turn-end line: `focus`, `compact` and `verbose` alike)", () => {
-  test("v to compact and verbose and back: every item in place, the end line's totals in all three, the focus screen as it was", async () => {
+  test("Ctrl+G to compact and verbose and back: every item in place, the end line's totals in all three, the focus screen as it was", async () => {
     const s = await turn1({ rows: 70 });
     const focus = rowsOf(s).slice(0, rowOf(s, END_LINE) + 1);
     const total = (name: string) => expect(rowsOf(s).filter((r) => END_LINE.test(r)), name).toHaveLength(1);
     total("focus");
 
-    await press(s, "Tab");
     await density(s, "compact");
     total("compact");
     let rows = rowsOf(s);
@@ -199,14 +198,12 @@ describe("densities (spec Turn totals in the turn-end line: `focus`, `compact` a
     expect(rowsOf(s).slice(0, rowOf(s, END_LINE) + 1)).toEqual(focus);
   }, 90000);
 
-  test("the cursor's message keeps its row through compact, verbose and back (a pane the conversation overflows)", async () => {
+  test("the entry on the top row keeps its row through compact, verbose and back (a pane the conversation overflows)", async () => {
     const s = await turn1({ rows: 20 });
-    await press(s, "Tab");
-    const y = await cursorOnto(s, (line) => line === `  ${T1.done}`);
+    const line = await topOnto(s);
     for (const name of ["compact", "verbose", "focus"]) {
       await density(s, name);
-      expect(cursorRow(s), name).toBe(y);
-      expect(rowsOf(s)[y]).toBe(`  ${T1.done}`);
+      expect(rowsOf(s)[TOP_ROW], name).toBe(line);
     }
   }, 60000);
 });
@@ -236,7 +233,7 @@ describe("Ctrl+O puts back what it opened, and a switch resets every entry (expa
     expect(statusRow(s)).not.toMatch(/scrolled/);
   }, 60000);
 
-  test("lines opened by a click and by Ctrl+O are closed again by v through compact and verbose back to focus", async () => {
+  test("lines opened by a click and by Ctrl+O are closed again by Ctrl+G through compact and verbose back to focus", async () => {
     const s = await turn1({ rows: 70 });
     const focus = rowsOf(s).slice(0, rowOf(s, END_LINE) + 1);
     const middle = rowOf(s, /^ {2}▸ 3 tool calls \(1 failed\)$/);
@@ -244,7 +241,6 @@ describe("Ctrl+O puts back what it opened, and a switch resets every entry (expa
     await s.waitFor((p) => rowsOf(p)[middle]?.startsWith("  ▾ ") === true, 5000);
     await press(s, "Ctrl+O");
     await s.waitFor((p) => rowsOf(p).filter((r) => /^ {2}▾ /.test(r)).length === 2, 5000);
-    await press(s, "Tab");
     await density(s, "compact");
     await density(s, "verbose");
     await density(s, "focus");

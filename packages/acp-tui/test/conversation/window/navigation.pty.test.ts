@@ -9,6 +9,7 @@ import { buildEntries, groupLine, jumpTarget, type EntryList, type GroupEntry } 
 import type { PtySession } from "../../pty/harness.ts";
 import { activityRow, promptBox, READY, REQUIRES_ACTION, screenGap, statusRow } from "../../pty/regions.ts";
 import { answerPermission, sendPrompt, settle, startCli, type CliRun } from "../cli.ts";
+import { ctrlG, runPaletteEntry } from "../actions.ts";
 import { longSessionEvents } from "./session.ts";
 
 let run: CliRun | undefined;
@@ -32,12 +33,6 @@ function conversationRows(s: PtySession): string[] {
 
 /** The prompt box's top border, where the `↓ N new` indicator is drawn. */
 const topBorder = (s: PtySession): string => promptBox(s)[0] ?? "";
-
-/** The row of the cursor under the flat theme: its gutter (column 0), or the cell beside a user
- *  card's accent (column 1), in inverse video. */
-function cursorRow(s: PtySession): number {
-  return conversationRows(s).findIndex((_, y) => s.cell(y, 0)!.isInverse() !== 0 || s.cell(y, 1)!.isInverse() !== 0);
-}
 
 async function press(s: PtySession, ...keys: Parameters<PtySession["sendKeys"]>): Promise<void> {
   s.sendKeys(...keys);
@@ -101,13 +96,12 @@ describe("the ↓ N new indicator (task 3.1) and the reading position over a run
     expect(run!.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(1);
   }, 90000);
 
-  test("End from the conversation resumes following and removes the indicator", async () => {
+  test("End in the empty prompt box resumes following and removes the indicator", async () => {
     const s = await scrolledUpAtPermission(5);
     await answerPermission(s, "1");
     await s.waitFor((p) => topBorder(p).includes("↓ 5 new"), 30000);
     await s.waitFor(READY, 5000);
-    // Tab into the conversation, End: the bottom, following, no indicator.
-    await press(s, "Tab");
+    // End in the empty prompt box: the bottom, following, no indicator.
     await press(s, "End");
     await s.waitFor((p) => !topBorder(p).includes("↓"), 5000);
     expect(statusRow(s)).not.toMatch(/scrolled/);
@@ -157,9 +151,10 @@ describe("the ↓ N new indicator (task 3.1) and the reading position over a run
 
     // Opening the group lists the members in start order.
     await settle(s);
-    await press(s, "Tab");
-    await press(s, "Up");
-    await press(s, "Enter");
+    const line = conversationRows(s).findIndex((r) => /^ {2}▸ 3 reads/.test(r));
+    expect(line).toBeGreaterThanOrEqual(0);
+    s.mouseClick(10, line);
+    await settle(s, 100);
     const rows = conversationRows(s);
     const at = rows.findIndex((r) => /^ {2}▾ 3 reads/.test(r));
     expect(at).toBeGreaterThanOrEqual(0);
@@ -189,42 +184,41 @@ describe("jumps between prompts and tool calls (task 3.3)", () => {
     return s;
   }
 
+  /** The row of the conversation (`text` in view), or -1. A jump puts its target at the top row unless
+   *  the end of the content is nearer, so the checks are for the target in view. */
+  const topRowWith = (s: PtySession, text: string): number => s.screenText().slice(1, 21).findIndex((l) => l.includes(text));
+
   // Scenario "Previous prompt far back": the user messages of this session are about six entries
-  // apart, so sixty presses of `{` reach one about 400 entries back, over unmounted entries.
-  test("Previous prompt far back: `{` once, then sixty times, each landing on a user message in view", async () => {
+  // apart, so sixty runs of `Previous prompt` reach one about 400 entries back, over unmounted entries.
+  test("Previous prompt far back: the palette's `Previous prompt` once, then sixty times, each landing on a user message in view", async () => {
     model();
     const users = list.keys.filter((k) => lookup(k)?.kind === "user_message");
     const text = (key: string) => firstLine((lookup(key) as Extract<Item, { kind: "user_message" }>).text).slice(0, 30);
     const s = await open();
-    await press(s, "Tab");
-    await press(s, { text: "{" });
-    let y = cursorRow(s);
-    expect(y).toBeGreaterThanOrEqual(0);
-    expect(s.lineText(y)).toContain(text(users.at(-1)!));
-
-    for (let i = 1; i < 60; i++) s.sendKeys({ text: "{" });
-    const target = users.at(-60)!;
-    // Wait for the cursor on the sixtieth prompt back, not for a quiet screen: under load the CLI
-    // can pause mid-burst for longer than `settle` waits.
-    await s.waitFor((p) => {
-      const row = cursorRow(p);
-      return row >= 0 && p.lineText(row).includes(text(target));
-    }, 15000);
-    expect(list.keys.length - 1 - list.index.get(target)!).toBeGreaterThan(300);
-    y = cursorRow(s);
-    expect(y).toBeGreaterThanOrEqual(0);
-    expect(s.lineText(y)).toContain(text(target));
+    // While the conversation follows, the jumps start from its end, where the last prompt is
+    // already in view: the first one finds it without moving the view.
+    await runPaletteEntry(s, "Previous prompt");
+    expect(topRowWith(s, text(users.at(-1)!))).toBeGreaterThanOrEqual(0);
+    // From a page back they go from the top row, each to the user message before it.
+    await press(s, "PageUp");
+    for (let i = 0; i < 60; i++) {
+      await runPaletteEntry(s, "Previous prompt", true);
+      if (i % 10 === 9) await settle(s, 60);
+    }
+    const hit = [...users].reverse().find((k) => topRowWith(s, text(k)) >= 0 && list.keys.length - 1 - list.index.get(k)! > 300);
+    expect(hit).toBeDefined();
     expect(statusRow(s)).toMatch(/scrolled \d+%/);
 
-    // `}` goes the other way: the next user message.
-    await press(s, { text: "}" });
-    expect(s.lineText(cursorRow(s))).toContain(text(users.at(-59)!));
+    // `Next prompt` goes the other way: the next user message.
+    const before = conversationRows(s);
+    await runPaletteEntry(s, "Next prompt");
+    expect(conversationRows(s)).not.toEqual(before);
     expect(run!.events("console")).toEqual([]);
     expect(run!.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(1);
-  }, 90000);
+  }, 150000);
 
   // Scenario "No next tool call".
-  test("No next tool call: `[` reaches the last tool call or its group line, `]` then leaves the cursor where it is", async () => {
+  test("No next tool call: `Previous tool call` reaches the last tool call or its group line, `Next tool call` then leaves the view where it is", async () => {
     model();
     const last = list.keys.at(-1)!;
     const expected = jumpTarget(list, lookup, last, -1, "tool")!;
@@ -232,20 +226,11 @@ describe("jumps between prompts and tool calls (task 3.3)", () => {
     const entry = list.entries[list.index.get(expected)!]!;
     const rowText = entry.kind === "group" ? groupLine(entry as GroupEntry, lookup).map((seg) => seg.text).join("") : `#${(lookup(expected) as Extract<Item, { kind: "tool_call" }>).index}`;
     const s = await open();
-    await press(s, "Tab");
-    await press(s, { text: "[" });
-    const y = cursorRow(s);
-    expect(y).toBeGreaterThanOrEqual(0);
-    const row = s.lineText(y);
-    expect(row).toContain(rowText);
+    await runPaletteEntry(s, "Previous tool call");
+    expect(topRowWith(s, rowText)).toBeGreaterThanOrEqual(0);
     const before = conversationRows(s);
-    await press(s, { text: "]" });
-    expect(cursorRow(s)).toBe(y);
-    expect(s.lineText(y)).toBe(row);
+    await runPaletteEntry(s, "Next tool call");
     expect(conversationRows(s)).toEqual(before);
-    // `[` from there goes on to the tool call before it.
-    await press(s, { text: "[" });
-    expect(s.lineText(cursorRow(s))).not.toBe(row);
     expect(run!.events("console")).toEqual([]);
   }, 90000);
 
@@ -293,8 +278,8 @@ describe("density from the palette (tasks 4.4 and 4.5)", () => {
     await choose("cycle the density", "Cycle the density");
     expect(statusRow(s)).not.toContain("density");
 
-    // The cycle key (the conversation has focus after a palette command) goes to verbose.
-    await press(s, { text: "v" });
+    // The cycle key, Ctrl+G, goes to verbose.
+    ctrlG(s);
     await s.waitFor((p) => statusRow(p).includes("density: verbose"), 5000);
     expect(run.events("console")).toEqual([]);
   }, 60000);

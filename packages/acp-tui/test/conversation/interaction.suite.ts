@@ -1,31 +1,27 @@
-// Collapse and expand, the conversation cursor, scrolling and following, and
-// the reading position (phase-1a tasks 7.3 to 7.6; spec tui-conversation
-// "Collapse and expand in place", "Conversation cursor", "Scrolling and
-// following", "Reading position kept") through the real CLI against
-// fake-agent under the PTY harness. Focus enters the conversation with Tab
-// (the prompt box's next stop, spec tui-keymap "Focus cycle"). Under the flat
-// theme (no colour replies) the cursor is the inverse-video gutter; with
-// colours it is a `▎` bar in `surface.cursor`'s colour over `surface.cursor.faint` (review C5).
+// Collapse and expand, scrolling and following, and the reading position (phase-1a tasks 7.3 to
+// 7.6; spec tui-conversation "Collapse and expand in place", "Scrolling and following", "Reading
+// position kept") through the real CLI against fake-agent under the PTY harness. The conversation
+// takes no keyboard focus and has no cursor (paseo-skill-and-feedback): a click toggles an item,
+// Ctrl+O the latest call, and the wheel and the page keys scroll.
 //
 // The suite runs against the windowed list (interaction.pty.test.ts).
 import { afterEach, describe, expect, test } from "bun:test";
-import { deriveSurfaces } from "../../src/theme/index.ts";
 import type { OscColours, PtySession } from "../pty/harness.ts";
 import { activityRow, CARD_HEADER, INTERRUPT_ARMED, lineWithoutBar, promptBox, promptText, READY, screenGap, statusRow, withoutBar } from "../pty/regions.ts";
 import { configEnv } from "../pty/config-home.ts";
+import { deriveSurfaces } from "../../src/theme/index.ts";
 import { answerPermission, sendPrompt, settle, startCli, type CliRun, type StartOptions } from "./cli.ts";
 import { WINDOWS } from "../windows.ts";
 
 export interface SuiteOptions {
-  /** Items the cursor moves up (from the end of 200 long-session items) before the resize and
-   *  toggle tests look for a tool line at the top; the list groups runs, so it has fewer entries
-   *  (about 150) and needs smaller counts to stay clear of the first one. */
+  /** Pages (PgUp) scrolled up from the end of 200 long-session items before the resize and toggle
+   *  tests look, a row at a time, for a tool line at the top. */
   readonly back?: { readonly resize: number; readonly toggle: number };
 }
 
 /** Defines the suite. */
 export function interactionSuite(options: SuiteOptions = {}): void {
-  const back = options.back ?? { resize: 160, toggle: 100 };
+  const back = options.back ?? { resize: 5, toggle: 3 };
   const start = (options: StartOptions): CliRun => startCli(options);
 
   let run: CliRun | undefined;
@@ -60,18 +56,6 @@ export function interactionSuite(options: SuiteOptions = {}): void {
     if (cell.isBgDefault()) return "default";
     if (cell.isBgPalette()) return `palette:${cell.getBgColor()}`;
     return `#${cell.getBgColor().toString(16).padStart(6, "0")}`;
-  }
-
-  /** The colour of the cursor's bar when column 0 of row `y` holds it (`▎`), else null. */
-  function barAt(s: PtySession, y: number): string | null {
-    const cell = s.cell(y, 0)!;
-    if (cell.getChars() !== "▎" || !cell.isFgRGB()) return null;
-    return `#${cell.getFgColor().toString(16).padStart(6, "0")}`;
-  }
-
-  /** The row of the cursor under the flat theme: its gutter is in inverse video. */
-  function cursorRow(s: PtySession): number {
-    return conversationRows(s).findIndex((_, y) => s.cell(y, 0)!.isInverse() !== 0);
   }
 
   /** Waits until the screen stops changing after `keys`. */
@@ -215,50 +199,40 @@ export function interactionSuite(options: SuiteOptions = {}): void {
     }, 30000);
   });
 
-  describe("conversation cursor (task 7.4)", () => {
+  describe("a click toggles an older item (task 7.4)", () => {
     // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
-    test.skipIf(WINDOWS)("Keyboard toggle of an older item: Tab, up five items onto a collapsed tool call, Enter", async () => {
+    test.skipIf(WINDOWS)("Click toggle of an older item: a click on a collapsed tool call expands it on the card fill, a second click collapses it; no row is marked as a cursor", async () => {
       run = start({ scenario: "five-tools", colours: DARK });
       const s = run.session;
       await sendPrompt(s, "five tools");
       await s.waitFor(/end turn/, 10000);
       await settle(s);
-      // The cursor (review C5): a `▎` bar in surface.cursor's colour in column 0 of every row of the
-      // item, over the faint surface.cursor.faint fill.
-      const surfaces = deriveSurfaces(DARK);
-      const highlighted = () => conversationRows(s).flatMap((row, y) => (barAt(s, y) === surfaces["surface.cursor"] ? [row] : []));
-      expect(highlighted()).toEqual([]);
+      const header = () => conversationRows(s).findIndex((r) => /Run check 1 +#1$/.test(r));
+      expect(header()).toBeGreaterThanOrEqual(0);
+      // The conversation draws no cursor: no row has the bar in column 0.
+      expect(conversationRows(s).some((_, y) => s.cell(y, 0)!.getChars() === "▎")).toBe(false);
 
-      // The cursor starts on the last item, the turn end.
-      await press(s, "Tab");
-      expect(highlighted()).toEqual([expect.stringMatching(/^▎ end turn/)]);
-      for (let i = 0; i < 5; i++) await press(s, "Up");
-      expect(highlighted()).toEqual([expect.stringMatching(/^▎ \$ ✓ execute {2}Run check 1 +#1$/)]);
-      const header = conversationRows(s).findIndex((r) => /Run check 1 +#1$/.test(r));
-      expect(bgAt(s, header, 0)).toBe(surfaces["surface.cursor.faint"]);
-      expect(bgAt(s, header, 5)).toBe(surfaces["surface.cursor.faint"]);
-
-      await press(s, "Enter");
+      s.mouseClick(10, header());
+      await s.waitFor((p) => conversationRows(p).some((r) => r.includes("check 1 passed")), 5000);
+      await settle(s, 60);
       const rows = conversationRows(s);
-      const one = rows.findIndex((r) => /Run check 1 +#1$/.test(r));
-      // Expanded on the card fill; the cursor stays on it, its bar beside the card's rows too.
-      // mvp-rendering (task 9.1; review C13 and C14): the title fits on the line, so a padding row,
-      // the output, a padding row.
-      expect(rows[one + 1]).toBe("▎");
-      expect(rows[one + 2]).toBe("▎   check 1 passed");
-      expect(rows[one + 3]).toBe("▎");
-      expect(bgAt(s, one + 1, 5)).toBe(surfaces["surface.card"]);
-      expect(bgAt(s, one + 1, 1)).toBe(surfaces["surface.cursor.faint"]);
-      expect(highlighted()).toEqual([expect.stringMatching(/Run check 1 +#1$/), "▎", "▎   check 1 passed", "▎"]);
+      const one = header();
+      // Expanded on the card fill. mvp-rendering (task 9.1; review C13 and C14): the title fits on
+      // the line, so a padding row, the output, a padding row.
+      // (Under the truecolour theme the card is a fill, with no rule.)
+      expect(rows[one + 1]).toBe("");
+      expect(rows[one + 2]).toBe("    check 1 passed");
+      expect(rows[one + 3]).toBe("");
+      expect(bgAt(s, one + 1, 5)).toBe(deriveSurfaces(DARK)["surface.card"]);
+      expect(conversationRows(s).some((_, y) => s.cell(y, 0)!.getChars() === "▎")).toBe(false);
       // Nothing was sent to the agent, and the prompt box is untouched.
       expect(run.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(1);
       expect(promptText(s)).toEqual([""]);
 
-      // Leaving the conversation hides the highlight; the next visit finds the cursor where it was.
-      await press(s, "Esc");
-      expect(highlighted()).toEqual([]);
-      await press(s, "Tab");
-      expect(highlighted()).toEqual([expect.stringMatching(/Run check 1 +#1$/), "▎", "▎   check 1 passed", "▎"]);
+      // A second click (spaced, so it is not a double click) collapses it.
+      await Bun.sleep(450);
+      s.mouseClick(10, header());
+      await s.waitFor((p) => !conversationRows(p).some((r) => r.includes("check 1 passed")), 5000);
     }, 30000);
   });
 
@@ -338,21 +312,22 @@ export function interactionSuite(options: SuiteOptions = {}): void {
   });
 
   describe("reading position kept (task 7.6)", () => {
-    /** Tab into the conversation, then Up until the top row is a tool line under the cursor, about
-     *  `back` items from the end (moving up, each item comes into view at the top row). */
-    async function toolAtTop(s: PtySession, back: number): Promise<string> {
-      await press(s, "Tab");
-      for (let i = 0; i < back; i++) s.sendKeys("Up");
+    /** Scrolls up by pages, then a row at a time (`wheel_lines` 1), until the top row is a tool line;
+     *  returns its index. */
+    async function toolAtTop(s: PtySession, pages: number): Promise<string> {
+      for (let i = 0; i < pages; i++) s.sendKeys("PageUp");
       await settle(s);
-      for (let i = 0; i < 40 && !(TOOL_LINE.test(lineWithoutBar(s, TOP)) && cursorRow(s) === TOP); i++) await press(s, "Up");
-      expect(cursorRow(s)).toBe(TOP);
+      for (let i = 0; i < 80 && !TOOL_LINE.test(lineWithoutBar(s, TOP)); i++) {
+        s.mouseWheel(10, 8, 64);
+        await settle(s, 30);
+      }
       const index = TOOL_LINE.exec(lineWithoutBar(s, TOP))?.[0];
       expect(index).toBeDefined();
       return index!;
     }
 
     test("Resize while scrolled up: 100x30 to 63x21 keeps the top item (about item 40 of 200)", async () => {
-      run = start({ scenario: "long-session", cols: 100, rows: 30 });
+      run = start({ scenario: "long-session", cols: 100, rows: 30, env: configEnv({ density: "compact", wheel_lines: 1 }) });
       const s = run.session;
       await sendPrompt(s, "history");
       await s.waitFor(/end turn/, 20000);
@@ -386,30 +361,33 @@ export function interactionSuite(options: SuiteOptions = {}): void {
     test("a toggle keeps the item's first row on the same screen row, expanding and collapsing", async () => {
       // 34 rows: with the code blocks' padding rows (day-one-feedback task group 13) a 30-row pane
       // can hold a single tool line among long answers, which the search below cannot leave room under.
-      run = start({ scenario: "long-session", cols: 100, rows: 34 });
+      run = start({ scenario: "long-session", cols: 100, rows: 34, env: configEnv({ density: "compact", wheel_lines: 1 }) });
       const s = run.session;
       await sendPrompt(s, "history");
       await s.waitFor(/end turn/, 20000);
       await settle(s);
       await toolAtTop(s, back.toggle);
-      // Down onto a collapsed tool call in the middle of the view (moving down reveals new items on
-      // the last row, so if none is found, back up through the rows now on screen).
-      for (let i = 0; i < 65; i++) {
-        await press(s, i < 40 ? "Down" : "Up");
-        const y = cursorRow(s);
-        // Not on the last row, so the expanded card's first row shows below the line.
-        if (y >= 5 && y < conversationRows(s).length - 1 && TOOL_LINE.test(lineWithoutBar(s, y)) && !/^ {2}┃/.test(lineWithoutBar(s, y + 1))) break;
+      // A collapsed tool call in the middle of the view, not on the last row, so the expanded card's
+      // first row shows below the line.
+      const find = (): number => {
+        const rows = conversationRows(s);
+        return rows.findIndex((r, i) => i >= 5 && i < rows.length - 1 && TOOL_LINE.test(r) && !/^ {2}┃/.test(rows[i + 1]!));
+      };
+      for (let i = 0; i < 80 && find() < 0; i++) {
+        s.mouseWheel(10, 8, 64);
+        await settle(s, 30);
       }
-      const y = cursorRow(s);
+      const y = find();
       expect(y).toBeGreaterThanOrEqual(5);
       const line = lineWithoutBar(s, y);
       expect(line).toMatch(TOOL_LINE);
 
-      await press(s, "Enter");
-      expect(lineWithoutBar(s, y + 1)).toMatch(/^ {2}┃/);
+      s.mouseClick(10, y);
+      await s.waitFor((p) => /^ {2}┃/.test(lineWithoutBar(p, y + 1)), 5000);
       expect(lineWithoutBar(s, y)).toBe(line);
-      await press(s, "Enter");
-      expect(lineWithoutBar(s, y + 1)).not.toMatch(/^ {2}┃/);
+      await Bun.sleep(450);
+      s.mouseClick(10, y);
+      await s.waitFor((p) => !/^ {2}┃/.test(lineWithoutBar(p, y + 1)), 5000);
       expect(lineWithoutBar(s, y)).toBe(line);
       expect(run.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(1);
     }, 60000);

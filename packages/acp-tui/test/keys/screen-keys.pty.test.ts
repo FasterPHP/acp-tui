@@ -4,8 +4,8 @@
 // harness. Repaint: cells overwritten in the headless terminal behind the
 // app's back are put right by Ctrl+L, which also re-queries the terminal's
 // colours, and the screen then equals a fresh render brought to the same
-// state (draft, scroll position, focus). Ctrl+O and F2 act whichever region
-// has focus. Timings in the conversation (`0.0s`) are masked in comparisons.
+// state (draft, scroll position). Ctrl+O and F2 act from the prompt box (the conversation takes
+// no keyboard focus). Timings in the conversation (`0.0s`) are masked in comparisons.
 import { afterEach, describe, expect, test } from "bun:test";
 import { dirname } from "node:path";
 import { compactEnv } from "../pty/config-home.ts";
@@ -35,13 +35,6 @@ function conversationRows(s: PtySession): string[] {
   return lines.slice(TOP, end < 0 ? lines.length : end);
 }
 
-/** The row of the conversation cursor under the flat theme: its gutter (or, on a user card, the
- *  cell beside the accent) is in inverse video. */
-function cursorRow(s: PtySession): number {
-  const base = s.term.buffer.active.baseY;
-  return conversationRows(s).findIndex((_, y) => s.cell(base + TOP + y, 0)!.isInverse() !== 0 || s.cell(base + TOP + y, 1)!.isInverse() !== 0);
-}
-
 /** Compared cell by cell, and the cursor too when it is shown. */
 function diff(a: ScreenSnapshot, s: PtySession): string[] {
   const core = (s.term as unknown as { _core: { coreService: { isCursorHidden: boolean } } })._core;
@@ -62,10 +55,10 @@ async function history(items: number, cols = 63, rows = 21): Promise<CliRun> {
 
 describe("screen keys (phase-1a task 8.4)", () => {
   // Skipped on Windows: it disturbs the emulator behind ConPTY's back, and ConPTY redraws only what changed in its own copy of the screen.
-  test.skipIf(WINDOWS)("Repaint: overwritten cells are redrawn by Ctrl+L with the conversation cursor focused; draft, scroll position and content unchanged; colours re-queried", async () => {
+  test.skipIf(WINDOWS)("Repaint: overwritten cells are redrawn by Ctrl+L with the reader scrolled up a page; draft, scroll position and content unchanged; colours re-queried", async () => {
     const r = await history(30, 80, 24);
     const s = r.session;
-    // A draft, the reader scrolled up a page, and focus in the conversation (Ctrl+L from any focus).
+    // A draft and the reader scrolled up a page.
     const drive = async (p: PtySession) => {
       if (p !== s) {
         await sendPrompt(p, "history");
@@ -76,8 +69,6 @@ describe("screen keys (phase-1a task 8.4)", () => {
       await p.waitFor((q) => promptText(q)[0] === "a draft", 5000);
       p.sendKeys("PageUp");
       await p.waitFor((q) => /scrolled/.test(statusRow(q)), 5000);
-      p.sendKeys("Tab");
-      await p.waitFor((q) => cursorRow(q) >= 0, 5000);
       await settle(p);
     };
     await drive(s);
@@ -96,43 +87,38 @@ describe("screen keys (phase-1a task 8.4)", () => {
     expect(s.oscQueries.slice(queries)).toEqual(expect.arrayContaining([10, 11]));
 
     const command = ["bun", CLI, "--", "--", "bun", FAKE_AGENT, "--scenario", "long-session", "--items", "30", "--delay-scale", "0"];
-    const fresh = await freshRender(command, 80, 24, { cwd: dirname(r.logPath), env: compactEnv(), drive, ready: (p) => cursorRow(p) >= 0 });
+    const fresh = await freshRender(command, 80, 24, { cwd: dirname(r.logPath), env: compactEnv(), drive, ready: (p) => /scrolled/.test(statusRow(p)) });
     expect(diff(fresh, s)).toEqual([]);
   }, 60000);
 
-  test("Ctrl+O and F2 act with the conversation focused, which keeps focus", async () => {
+  test("Ctrl+O and F2 act from the prompt box, which keeps focus", async () => {
     const r = await history(30);
     const s = r.session;
-    s.sendKeys("Tab");
-    await s.waitFor((p) => cursorRow(p) >= 0, 5000);
-    // Ctrl+O with the conversation focused toggles the latest tool call (expanded: a card row).
+    // Ctrl+O toggles the latest tool call (expanded: a card row).
     s.sendKeys("Ctrl+O");
     await s.waitFor((p) => p.screenText().some((l) => /^ {2}┃/.test(l)), 5000);
     s.sendKeys("F2");
     await s.waitFor((p) => statusRow(p).includes("mouse off"), 5000);
     s.sendKeys("F2");
     await s.waitFor((p) => !statusRow(p).includes("mouse off"), 5000);
-    // Still in the conversation: End brings its cursor back to the last item.
-    s.sendKeys("End");
-    await s.waitFor((p) => cursorRow(p) === conversationRows(p).length - 1, 5000);
+    // Still in the prompt box: typing goes into it.
+    s.sendKeys({ text: "typed" });
+    await s.waitFor((p) => promptText(p)[0] === "typed", 5000);
   }, 60000);
 });
 
 describe("conversation keys (phase-1a task 8.4)", () => {
-  test("First and last: with 200 items, Home puts the cursor on the first item in view, End on the last with the conversation following", async () => {
+  test("First and last: with 200 items, Home in the empty prompt box scrolls to the first item, End to the last with the conversation following", async () => {
     const r = await history(200);
     const s = r.session;
-    s.sendKeys("Tab");
-    await s.waitFor((p) => cursorRow(p) >= 0, 5000);
     s.sendKeys("Home");
-    await s.waitFor((p) => cursorRow(p) === 1 && lineWithoutBar(p, p.term.buffer.active.baseY + TOP + 1) === "   history", 5000);
+    await s.waitFor((p) => lineWithoutBar(p, p.term.buffer.active.baseY + TOP + 1) === "   history", 5000);
     expect(statusRow(s)).toMatch(/scrolled \d+%/);
     s.sendKeys("End");
     await s.waitFor((p) => !/scrolled/.test(statusRow(p)), 5000);
     await settle(s);
     const rows = conversationRows(s);
     expect(rows.at(-1)).toMatch(/^ {2}end turn · /);
-    expect(cursorRow(s)).toBe(rows.length - 1);
   }, 60000);
 
   test("Page keys from the prompt box: PgUp scrolls by the conversation's height less two rows, the draft unchanged", async () => {
@@ -152,6 +138,5 @@ describe("conversation keys (phase-1a task 8.4)", () => {
     expect(after.slice(height - 2)).toEqual(before.slice(0, 2));
     expect(after.slice(0, height - 2)).not.toEqual(before.slice(0, height - 2));
     expect(promptText(s)).toEqual(["keep me"]);
-    expect(cursorRow(s)).toBe(-1);
   }, 60000);
 });

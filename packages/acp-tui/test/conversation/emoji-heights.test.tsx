@@ -59,7 +59,6 @@ async function measure(width: number, emoji: readonly EmojiClass[]): Promise<{ r
     vm,
     spinner: createSpinner(),
     width: () => width,
-    selected: () => false,
     register() {},
     mouse: { pressItem() {}, pressHeader() {}, releaseHeader() {} },
   });

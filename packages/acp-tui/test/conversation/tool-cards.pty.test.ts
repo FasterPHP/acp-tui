@@ -7,7 +7,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
 import { sendPrompt, startCli, type CliRun } from "./cli.ts";
-import { lineWithoutBar, withoutBar } from "../pty/regions.ts";
+import { withoutBar } from "../pty/regions.ts";
 
 // Imported by a computed path: acp-tui does not depend on the fake-agent package.
 const FAKE_AGENT = join(import.meta.dir, "../../../fake-agent/src");
@@ -34,25 +34,6 @@ function conversationRows(s: PtySession): string[] {
 /** The card's text on a row: the gutter and the flat card rule taken off. */
 // The card's rule and its two columns of padding (`cards.padding.columns`, day-one-feedback).
 const cardText = (row: string) => row.replace(/^ {2}┃(?: {2})?/, "");
-
-/** The row of the cursor under the flat theme (its gutter in inverse video), or -1. */
-function cursorRow(s: PtySession): number {
-  return conversationRows(s).findIndex((_, y) => s.cell(y, 0)!.isInverse() !== 0);
-}
-
-/** The cursor's row and the text on it: what a cursor key changes. */
-function cursorAt(s: PtySession): string {
-  const y = cursorRow(s);
-  return y < 0 ? "" : `${y}:${lineWithoutBar(s, y)}`;
-}
-
-/** A key that moves the cursor (Tab into the conversation, `[` to the previous tool call), then
- *  the cursor drawn somewhere else: each key's outcome is waited for before the next is sent. */
-async function move(s: PtySession, key: Parameters<PtySession["sendKeys"]>[0]): Promise<void> {
-  const before = cursorAt(s);
-  s.sendKeys(key);
-  await s.waitFor((p) => cursorAt(p) !== "" && cursorAt(p) !== before, 5000);
-}
 
 /** A key, then `outcome` on screen. */
 async function press(s: PtySession, key: Parameters<PtySession["sendKeys"]>[0], outcome: (s: PtySession) => boolean): Promise<void> {
@@ -81,14 +62,13 @@ describe("tool cards (tasks 9.1 to 9.3)", () => {
     await press(s, "Ctrl+O", (p) => screen(p).includes(TOOL_CONTENT_REFUSAL));
     expect(screen(s)).not.toContain("```");
     await press(s, "Ctrl+O", (p) => !screen(p).includes(TOOL_CONTENT_REFUSAL));
-    // The cursor onto #1 (from the turn end: four tool calls back) and Enter.
-    await move(s, "Tab");
-    for (let i = 0; i < 4; i++) await move(s, { text: "[" });
-    expect(lineWithoutBar(s, cursorRow(s))).toMatch(/#1$/);
+    // A click on #1's collapsed line expands it.
     const headerOf = (p: PtySession) => conversationRows(p).findIndex((r) => /\$ ✓ execute .*#1$/.test(r));
     // Expanded: the fence's last line in the card below the header.
     const last = TOOL_CONTENT_OUTPUT_LINES.at(-1)!;
-    await press(s, "Enter", (p) => headerOf(p) >= 0 && conversationRows(p).slice(headerOf(p) + 1).some((r) => cardText(r).trimEnd() === last));
+    expect(headerOf(s)).toBeGreaterThanOrEqual(0);
+    s.mouseClick(10, headerOf(s));
+    await s.waitFor((p) => headerOf(p) >= 0 && conversationRows(p).slice(headerOf(p) + 1).some((r) => cardText(r).trimEnd() === last), 5000);
     const rows = conversationRows(s);
     const header = headerOf(s);
     expect(header).toBeGreaterThanOrEqual(0);
@@ -108,21 +88,19 @@ describe("tool cards (tasks 9.1 to 9.3)", () => {
     expect(rows.join("\n")).not.toContain("```");
   }, 40000);
 
-  test("Large output, Show all and Collapse restores the snippet: the marker names 4990 hidden lines and the key; `a` shows all 5000 lines and back; a click on the marker too", async () => {
+  test("Large output, Show all and Collapse restores the snippet: the marker names 4990 hidden lines; a click on the marker shows all 5000 lines", async () => {
     const s = await toolContent();
-    await move(s, "Tab");
-    await move(s, { text: "[" });
-    await move(s, { text: "[" });
-    expect(lineWithoutBar(s, cursorRow(s))).toMatch(/#3$/);
     const header = () => conversationRows(s).findIndex((r) => /Run the full test suite .*#3$/.test(r));
     const marker = () => conversationRows(s).findIndex((r) => r.includes("4990 lines hidden"));
     // Expanded: the snippet's marker, then its last line, below the header.
     const snippet = () => header() >= 0 && marker() > header() && screen(s).includes("test 5000 ... ok");
-    await press(s, "Enter", snippet);
+    // A click on #3's collapsed line expands it.
+    s.mouseClick(10, header());
+    await s.waitFor(snippet, 5000);
     let rows = conversationRows(s);
     expect(header()).toBeGreaterThanOrEqual(0);
     expect(marker()).toBeGreaterThan(header());
-    expect(cardText(rows[marker()]!)).toBe("4990 lines hidden · a or click here to show all");
+    expect(cardText(rows[marker()]!)).toBe("4990 lines hidden · click here to show all");
     // Only `here` is underlined (review C18).
     const base = s.term.buffer.active.baseY;
     const markerLine = rows[marker()]!;
@@ -132,33 +110,30 @@ describe("tool cards (tasks 9.1 to 9.3)", () => {
     const shown = rows.slice(marker() + 1, marker() + 11).map((r) => cardText(r).trim());
     expect(shown).toEqual(Array.from({ length: 10 }, (_, i) => `test ${4991 + i} ... ok`));
 
-    // Show all: the marker is gone and the output starts at its first line, under the header.
-    await press(s, { text: "a" }, (p) => marker() === -1 && screen(p).includes("test 1 ... ok"));
+    // Show all, by a click on the marker row: the marker is gone and the output starts at its first
+    // line, under the header.
+    s.mouseClick(10, marker());
+    await s.waitFor((p) => marker() === -1 && screen(p).includes("test 1 ... ok"), 5000);
     rows = conversationRows(s);
     expect(marker()).toBe(-1);
     const first = rows.findIndex((r) => r.includes("test 1 ... ok"));
     expect(first).toBeGreaterThan(header());
     // The first row also carries the fence's label at its right.
     expect(rows.slice(first, first + 3).map((r) => cardText(r).trim())).toEqual([expect.stringMatching(/^test 1 \.\.\. ok +console$/), "test 2 ... ok", "test 3 ... ok"]);
-    // Again: the snippet.
-    await press(s, { text: "a" }, snippet);
-    expect(marker()).toBeGreaterThan(header());
-    expect(s.screenText().join("\n")).not.toContain("test 1 ... ok");
-
-    // A click on the marker row shows it all too; nothing was sent to the agent.
-    s.mouseClick(10, marker());
-    await s.waitFor((p) => marker() === -1 && screen(p).includes("test 1 ... ok"), 5000);
-    expect(marker()).toBe(-1);
-    expect(s.screenText().join("\n")).toContain("test 1 ... ok");
+    // Nothing was sent to the agent.
     expect(run!.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(1);
 
     // Collapse restores the snippet (review C19): collapsed and expanded again, the card shows the
     // snippet and its marker row.
     // Collapsed: the card and all its output gone, the header kept.
-    await press(s, "Enter", (p) => !screen(p).includes("test 1 ... ok") && !screen(p).includes("test 5000 ... ok"));
+    await Bun.sleep(450);
+    s.mouseClick(10, header());
+    await s.waitFor((p) => !screen(p).includes("test 1 ... ok") && !screen(p).includes("test 5000 ... ok"), 5000);
     expect(header()).toBeGreaterThanOrEqual(0);
     expect(screen(s)).not.toContain("test 4991 ... ok");
-    await press(s, "Enter", snippet);
+    await Bun.sleep(450);
+    s.mouseClick(10, header());
+    await s.waitFor(snippet, 5000);
     expect(marker()).toBeGreaterThan(header());
     expect(screen(s)).not.toContain("test 1 ... ok");
   }, 40000);

@@ -40,10 +40,10 @@ export const SURFACE_STEP_L: Readonly<
     number
   >
 > = {
-  // The faint fill across the item under the conversation cursor (review C5, Marcus, 9 October
-  // 2026: option C of docs/mvp-notes/rendering-choices.md, a `▎` bar in `surface.cursor`'s colour
-  // over this fill): a neutral step quieter than the status row, so a long message under the
-  // cursor keeps its contrast. Exempt from the highlights' 5 L* rule.
+  // The faint fill that was drawn across the item under the conversation cursor (review C5,
+  // Marcus, 9 October 2026), which no longer exists (paseo-skill-and-feedback design D10); still
+  // derived so that a theme naming it loads. A neutral step quieter than the status row. Exempt
+  // from the highlights' 5 L* rule.
   "surface.cursor.faint": 3.5,
   "status.bg": 4.5,
   "surface.card": 5.5,
@@ -244,9 +244,8 @@ const rounded = (c: Rgb): Rgb => parseHex(toHex(c));
  * Each level is measured from the previous one after rounding, so the gaps survive the 8-bit fill.
  * When the four levels would take the default foreground below `HIGHLIGHT_MIN_CONTRAST`, as on
  * PhpStorm's Islands Dark, `find.other` takes the cursor's lightness instead, and the others move
- * down a level: the cursor is drawn only while the conversation has focus and the find hits only
- * while the find bar has it, so those two are never on screen together, and their hues still
- * differ. Every level stays within `HIGHLIGHT_MAX_STEP_SHARE` of the way to the foreground.
+ * down a level: the cursor fill marks an overlay list's row or the pointer's hover and the find
+ * hits show while the find bar is open, so the two seldom meet, and their hues still differ. Every level stays within `HIGHLIGHT_MAX_STEP_SHARE` of the way to the foreground.
  */
 function deriveHighlights(base: Rgb, fg: Rgb, under: readonly Rgb[]): Record<"surface.cursor" | "find.other" | "find.current" | "surface.selection", Rgb> {
   const baseL = lightness(base);

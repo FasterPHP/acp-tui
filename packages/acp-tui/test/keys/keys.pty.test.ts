@@ -2,13 +2,13 @@
 // against fake-agent under the PTY harness (spec tui-keymap): Shift+Enter in
 // every encoding and Ctrl+J insert a newline without sending, Enter sends, Up
 // and Down move between prompt lines; Esc arms interrupt and a second Esc
-// within 2 s cancels, a single Esc lapses; from the conversation or the
-// permission card the first Esc also returns focus, the palette closes first,
+// within 2 s cancels, a single Esc lapses; from the permission card the first
+// Esc also returns focus, the palette closes first,
 // and `interrupt: single` cancels on one press (mvp-chrome-and-keys task 3.4);
 // Ctrl+C with nothing selected does nothing (no exit, no cancel, draft kept;
 // task 3.1), another key disarms;
-// Ctrl+D during a turn (with a draft: detach.pty.test.ts); the Tab focus cycle with a card
-// open; the card's keys; a rebound detach key named in the status row.
+// Ctrl+D during a turn (with a draft: detach.pty.test.ts); the Tab focus cycle (a card only; the conversation takes
+// no keyboard focus) with a card open; the card's keys; a rebound detach key named in the status row.
 // Cancellation and detach are read from fake-agent's --log: detach sends
 // neither session/close nor session/cancel. Runs on the alternate screen
 // since phase-1a task 3.2; since task 6.2 the armed states show in the status
@@ -41,8 +41,7 @@ async function runningTurn(run: CliRun): Promise<void> {
 }
 
 // Focus, read from the screen under the flat theme (no colour replies): the prompt box's frame
-// is in the accent colour (ANSI 4) only while it has focus; the conversation cursor is the
-// inverse-video gutter in column 0; the card's option numbers are in the accent colour only
+// is in the accent colour (ANSI 4) only while it has focus; the card's option numbers are in the accent colour only
 // while it has focus (muted otherwise).
 const ACCENT_FG = 4;
 function lastRowStarting(s: PtySession, prefix: string): number {
@@ -56,12 +55,6 @@ function promptFocused(s: PtySession): boolean {
 }
 function cardTop(s: PtySession): number {
   return s.screenText().findIndex((r) => r.includes(CARD_HEADER));
-}
-function conversationFocused(s: PtySession): boolean {
-  const base = s.term.buffer.active.baseY;
-  const end = cardTop(s) >= 0 ? cardTop(s) : s.screenText().findIndex((r) => r.startsWith("╭"));
-  for (let y = 0; y < end; y++) if (s.cell(base + y, 0)?.isInverse()) return true;
-  return false;
 }
 function cardFocused(s: PtySession): boolean {
   const rows = s.screenText();
@@ -194,24 +187,8 @@ describe("Escape (phase-1a task 8.2)", () => {
   }, 20000);
 
   // mvp-chrome-and-keys task 3.4 (design D6 "Interrupt from the card"): two presses interrupt from
-  // the prompt box, the conversation or the permission card; from the conversation or the card the
-  // first press also returns focus to the prompt box.
-  test("Esc leaves the conversation first: the first press returns focus to the prompt box and arms interrupt, the second cancels", async () => {
-    const run = startCli("basic", 1000);
-    session = run.s;
-    await runningTurn(run);
-    await run.s.waitFor((p) => promptFocused(p), 5000);
-    run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => conversationFocused(p) && !promptFocused(p), 5000);
-    run.s.sendKeys("Esc");
-    await run.s.waitFor((p) => promptFocused(p) && !conversationFocused(p) && statusRow(p).includes(INTERRUPT_ARMED), 5000);
-    expect(run.methods()).not.toContain("session/cancel");
-    run.s.sendKeys("Esc");
-    await run.s.waitFor(() => run.methods().includes("session/cancel"), 5000);
-    await run.s.waitFor(READY, 5000);
-    expect(run.s.exitCode).toBeNull();
-  }, 20000);
-
+  // the prompt box or the permission card; from the card the first press also returns focus to the
+  // prompt box. (The conversation takes no keyboard focus, so there is no such press from it.)
   test("Two presses from a focused card: the first returns focus to the prompt box and arms interrupt, the second cancels the turn and answers the request cancelled", async () => {
     // delay-scale 100: about 2 s from the prompt being sent to the permission request.
     const run = startCli("basic", 100, { cols: 63, rows: 21 });
@@ -249,20 +226,22 @@ describe("Escape (phase-1a task 8.2)", () => {
     expect(run.s.exitCode).toBeNull();
   }, 20000);
 
-  test("Idle Esc from the conversation: focus returns to the prompt box and nothing is armed", async () => {
-    // A finished turn, so the conversation has items and a cursor to show its focus.
+  test("Tab with no card: focus stays in the prompt box, the draft is unchanged, nothing is armed and no hint names the conversation", async () => {
+    // A finished turn, so the conversation has items; no card is open.
     const run = startCli("short-answer");
     session = run.s;
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "go" }, "Enter");
     await run.s.waitFor(() => run.methods().includes("session/prompt"), 5000);
     await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "draft" });
+    await run.s.waitFor((p) => promptText(p)[0] === "draft", 5000);
     run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => conversationFocused(p) && !promptFocused(p), 5000);
-    run.s.sendKeys("Esc");
-    await run.s.waitFor((p) => promptFocused(p) && !conversationFocused(p), 5000);
     await Bun.sleep(300);
     await run.s.flush();
+    expect(promptFocused(run.s)).toBe(true);
+    expect(promptText(run.s)).toEqual(["draft"]);
+    expect(statusRow(run.s)).not.toMatch(/tab (twice|conversation)/);
     expect(statusRow(run.s)).not.toContain("again to");
     expect(run.methods()).toEqual(["initialize", "session/new", "session/prompt"]);
     expect(run.s.exitCode).toBeNull();
@@ -463,7 +442,7 @@ describe("Ctrl+O and Ctrl+L hooks (task 8.4; phase-1a task 3.2)", () => {
 });
 
 describe("focus cycle and card keys (phase-1a task 8.3)", () => {
-  test("Cycle with a card open: Tab three times goes to the conversation, the card, and back to the prompt box with the draft unchanged", async () => {
+  test("Cycle with a card open: one Tab goes to the card and a second back to the prompt box with the draft unchanged", async () => {
     // delay-scale 100: about 2 s from the prompt being sent to the permission request.
     const run = startCli("basic", 100, { cols: 63, rows: 21 });
     session = run.s;
@@ -477,11 +456,9 @@ describe("focus cycle and card keys (phase-1a task 8.3)", () => {
     expect(promptFocused(run.s)).toBe(true);
 
     run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => conversationFocused(p) && !promptFocused(p) && !cardFocused(p), 5000);
+    await run.s.waitFor((p) => cardFocused(p) && !promptFocused(p), 5000);
     run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => cardFocused(p) && !conversationFocused(p) && !promptFocused(p), 5000);
-    run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => promptFocused(p) && !cardFocused(p) && !conversationFocused(p), 5000);
+    await run.s.waitFor((p) => promptFocused(p) && !cardFocused(p), 5000);
     expect(promptText(run.s)).toEqual(["my draft"]);
     expect(responses(run)).toEqual([]);
   }, 30000);
@@ -516,7 +493,7 @@ describe("focus cycle and card keys (phase-1a task 8.3)", () => {
     await Bun.sleep(200);
     expect(responses(run)).toEqual([]);
     // No option was selected: at the card, Enter answers with the first option.
-    run.s.sendKeys("Tab", "Tab");
+    run.s.sendKeys("Tab");
     await run.s.waitFor((p) => cardFocused(p), 5000);
     run.s.sendKeys("Enter");
     await run.s.waitFor(() => responses(run).length === 1, 5000);
@@ -524,8 +501,7 @@ describe("focus cycle and card keys (phase-1a task 8.3)", () => {
     expect(promptText(run.s)).toEqual(["n2"]);
   }, 30000);
 
-  test("Digit from the conversation: with a card open and the conversation focused, 3 selects reject_once and moves focus to the answer row; Enter answers", async () => {
-    // mvp-chrome-and-keys task 12.4 (Marcus, 11 October 2026): the card need not be focused first.
+  test("Digit from the conversation: with a card open and text in the conversation selected, 3 clears the selection and is typed into the prompt box; no option is selected", async () => {
     const run = startCli("basic", 100, { cols: 63, rows: 21 });
     session = run.s;
     await run.s.waitFor(READY, 10000);
@@ -536,22 +512,24 @@ describe("focus cycle and card keys (phase-1a task 8.3)", () => {
     await run.s.waitFor((p) => promptText(p)[0] === "n", 5000);
     await run.s.waitFor(CARD_HEADER, 10000);
     await Bun.sleep(400); // past the card's 300 ms guard
-    run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => conversationFocused(p) && !promptFocused(p) && !cardFocused(p), 5000);
+    // Drag over the first conversation row holding text.
+    const rows = run.s.screenText().slice(0, cardTop(run.s));
+    const row = rows.findIndex((r, y) => y > 0 && r.trim().length > 4);
+    expect(row).toBeGreaterThan(0);
+    run.s.mousePress(2, row);
+    run.s.mouseMove(6, row, "left");
+    await Bun.sleep(30);
+    run.s.mouseRelease(6, row);
+    await Bun.sleep(100);
     expect(selectedOptions(run.s)).toEqual([]);
 
     run.s.sendKeys("3");
-    await run.s.waitFor((p) => cardFocused(p) && selectedOptions(p).join() === "3 reject once", 5000);
-    expect(conversationFocused(run.s)).toBe(false);
-    expect(promptFocused(run.s)).toBe(false);
+    await run.s.waitFor((p) => promptText(p)[0] === "n3", 5000);
     await Bun.sleep(100);
+    expect(selectedOptions(run.s)).toEqual([]);
     expect(responses(run)).toEqual([]);
-    run.s.sendKeys("Enter");
-    await run.s.waitFor(() => responses(run).length === 1, 5000);
-    expect(responses(run)).toEqual([{ outcome: { outcome: "selected", optionId: "reject-once" } }]);
-    // The digit was not typed anywhere: the draft is as it was.
-    await run.s.waitFor((p) => promptFocused(p), 5000);
-    expect(promptText(run.s)).toEqual(["n"]);
+    expect(cardFocused(run.s)).toBe(false);
+    expect(promptFocused(run.s)).toBe(true);
   }, 30000);
 });
 

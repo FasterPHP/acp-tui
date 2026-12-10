@@ -292,22 +292,20 @@ describe("hints", () => {
   });
   test("permission open while the prompt box keeps focus", () => {
     const v = view({ turnState: "requires_action" }, { focus: "prompt", permissionOpen: true, promptEmpty: false });
-    expect(text("hints", v)).toBe("tab tab permission  esc esc interrupt");
-  });
-  test("permission open with the conversation focused: the card is one Tab away", () => {
-    const v = view({ turnState: "requires_action" }, { focus: "conversation", permissionOpen: true });
-    expect(text("hints", v)).toBe("enter toggle  esc prompt  tab permission");
-  });
-  test("conversation focused with no card open: no card hint", () => {
-    expect(text("hints", view({}, { focus: "conversation" }))).toBe("enter toggle  esc prompt");
+    expect(text("hints", v)).toBe("tab permission  esc esc interrupt");
   });
   test("the card hint follows a rebound focus key", () => {
     const hints = hintsForKeyMap(loadKeyMap({ global: { "ctrl+k": "toggleFocus", tab: "repaint" } }));
     const v = view({ turnState: "requires_action" }, { focus: "prompt", permissionOpen: true });
-    expect(text("hints", v, { hints })).toContain("ctrl+k ctrl+k permission");
+    expect(text("hints", v, { hints })).toContain("ctrl+k permission");
   });
-  test("conversation focused: only its own keys, even while a turn runs (Esc returns to the prompt box)", () => {
-    expect(text("hints", view({ turnState: "running" }, { focus: "conversation" }))).toBe("enter toggle  esc prompt");
+  test("No hint names the conversation: with no card open, no hint offers a way into it", () => {
+    for (const turnState of ["idle", "running"] as const) {
+      const shown = text("hints", view({ turnState }, { focus: "prompt" })) ?? "";
+      expect(shown).not.toMatch(/(^|  )tab /);
+      expect(shown).not.toContain("toggle");
+      expect(shown).not.toContain("conversation");
+    }
   });
   test("hidden while a two-press state is armed (turn-state names the key)", () => {
     expect(run("hints", view({}, { armed: { kind: "detach", key: "ctrl+d" } }))).toBeNull();

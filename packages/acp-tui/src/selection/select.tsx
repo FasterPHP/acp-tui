@@ -10,8 +10,8 @@
 //   in the conversation's scroll box (a `ConversationScrollBox`) by their
 //   `item:<id>` boxes, so the conversation component knows nothing of this
 //   module.
-// - Mouse: a primary press in the conversation is handed on (the cursor,
-//   focus and the header toggle keep working), then OpenTUI's own renderer
+// - Mouse: a primary press in the conversation is handed on (the header
+//   toggle, a link and the snippet's marker row keep working), then OpenTUI's own renderer
 //   selection, which a press on any text starts, is cleared at once, so it
 //   never draws or fights this one. Drag reports after the press are
 //   consumed: the first that leaves the pressed cell starts the selection,
@@ -23,32 +23,34 @@
 //   40 ms at the edge, up to 5 further out) and the focus end follows.
 // - Highlight: a post-process function (OpenTUI's public `addPostProcessFn`)
 //   repaints the selected cells of the mounted items in the viewport after
-//   each frame: the background becomes `surface.selection` (its own fill, so
-//   it stays distinct inside the item under the conversation cursor), or,
-//   under the flat theme, inverse video. Decoration cells (gutters, card
+//   each frame: the background becomes `surface.selection`, or, under the
+//   flat theme, inverse video. A closed group line is one unit: its text is
+//   highlighted while the range holds every item it hides. Decoration cells (gutters, card
 //   padding, diff numbers, header glyphs) and cells under anything drawn over
 //   the conversation (an overlay; cells.ts `coveringRects`) are never
 //   painted, and a press there is not the conversation's. OpenTUI's
 //   renderer selection was not used for this; the reasons are in the Phase 1a
 //   report (S4, task 14.2).
 // - Copy (clipboard.ts): on release (`selection.copy_on_release`; a drag in the prompt box too, below), and with Ctrl+C (the
-//   `selection` key context, a global layer above the others): the selection;
-//   else, with the conversation focused, the item under its cursor; else
-//   nothing, and the key is consumed all the same, so it never clears the
+//   `selection` key context, a global layer above the others): the selection,
+//   else nothing, and the key is consumed all the same, so it never clears the
 //   prompt box, cancels a turn or arms exit (design D7). Ctrl+Shift+C
-//   (`copyRich`) is the same with the cursor item's Markdown. `y` and `Y`
-//   copy the item under the conversation cursor (projection and Markdown),
-//   with the conversation focused. All four are palette commands. A notice in
-//   the prompt box's top border names the path or says nothing was copied.
-//   Esc clears the selection (again through the `selection` context).
-// - Keys (paseo-skill-and-feedback design D2; spec tui-selection "Selection extended from the
-//   keyboard"): with the conversation focused, Shift+Up and Shift+Down move the selection's free
-//   end by one screen row, Shift+PgUp and Shift+PgDn by the conversation's height less two rows,
-//   Shift+Home and Shift+End to the start of the first item and the end of the last. The free end
-//   is put on a screen cell (keeping its column from key to key) and hit as a drag's would be, the
-//   conversation scrolling first when that cell is outside the viewport; with no selection, the
-//   first key starts one at the cursor's item (from its start going down, its end going up). The
-//   keys never copy; Ctrl+C does.
+//   (`copyRich`) is the same. `copyItem` and `copyItemMarkdown` (global, no
+//   default key: the palette's `Copy the last answer` and `... as Markdown`)
+//   copy the last agent message as plain text and as its Markdown source. A
+//   notice in the prompt box's top border names the path or says nothing was
+//   copied. Esc clears the selection (again through the `selection` context).
+// - Keys (paseo-skill-and-feedback designs D2 and D10; spec tui-keymap "Keys follow a conversation
+//   selection"): the conversation takes no keyboard focus, so its keys follow a selection in it.
+//   While one exists, Shift+Up and Shift+Down move its free end by one screen row (passing the
+//   rows that map no text: margins, an open group's line), Shift+PgUp and Shift+PgDn by the
+//   conversation's height less two rows, Shift+Home and Shift+End to the start of the first item
+//   and the end of the last; with none, they reach the prompt box. The free end is put on a screen
+//   cell (keeping its column from key to key) and hit as a drag's would be, the conversation
+//   scrolling first when that cell is outside the viewport. The keys never copy; Ctrl+C does. A
+//   printable key clears the conversation's selection and reaches the prompt box as text
+//   (tui-keymap "Printable keys return to the prompt box"). Find's Tab selects its hit through
+//   `controller.selectInConversation`.
 // - The prompt box's selection (day-two-feedback; the textarea owns it, src/app/prompt-selection.ts):
 //   Ctrl+C and Ctrl+Shift+C copy it first while the prompt box has focus, Esc clears it first,
 //   Ctrl+X cuts it (a global layer on the `prompt` context's `cut`, which acts only with the prompt
@@ -61,6 +63,7 @@ import type { Item, Session } from "acp-model";
 import { useApp, useConfig } from "../app/context.ts";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
 import { collapsible } from "../conversation/view-model.ts";
+import { typedText } from "../card/elicitation.tsx";
 import { useKeys } from "../keys/context.ts";
 import { registerContext } from "../keys/register.ts";
 import type { MouseIntercept, MouseReport } from "../renderer/mouse.ts";
@@ -154,12 +157,10 @@ function SelectionLayer(props: {
   // Keyboard extension: the screen cell the last key put the free end on, valid while the focus
   // and the scroll position are what that key left (so a row that ends where the next one starts
   // is not taken for the next one, and the column is kept over short rows); the rows still to move
-  // once the frame's layout is known; the cell to hit after a scroll; where a fresh selection's
-  // first key starts (the left edge going down, the right edge going up).
+  // once the frame's layout is known; the cell to hit after a scroll.
   let caret: { x: number; y: number; focus: TextPosition; scrollTop: number } | null = null;
   let pendingRows: number | null = null;
   let pendingHit: { x: number; y: number; dir: 1 | -1 } | null = null;
-  let freshEdge: "left" | "right" | null = null;
   let revealing: string | null = null;
 
   // -- The model, read from the reducer's plain snapshot (not the store's proxies) ------------
@@ -308,14 +309,16 @@ function SelectionLayer(props: {
     return true;
   }
 
-  /** The item under the conversation cursor, as plain text or its Markdown; false (the key is
-   *  not ours) unless the conversation has focus. */
-  function copyItem(markdown: boolean, trigger: string): boolean {
-    if (store.ui.focus !== "conversation") return false;
-    const id = vm.cursor();
-    const item = id ? itemOf(id) : undefined;
+  /** The last agent message, as plain text or its Markdown source (`Copy the last answer`). */
+  function copyLastAnswer(markdown: boolean, trigger: string): boolean {
+    const snap = snapshot();
+    let item: Item | undefined;
+    for (let i = snap.order.length - 1; i >= 0 && !item; i--) {
+      const candidate = snap.items.get(snap.order[i]!);
+      if (candidate?.kind === "agent_message") item = candidate;
+    }
     const text = item ? (markdown ? itemMarkdown(item) : itemText(item, projections)) : "";
-    if (text === "") controller.notify("nothing copied: no text under the cursor", "warning");
+    if (text === "") controller.notify("nothing copied: no answer yet", "muted");
     else void copyText(text, trigger);
     return true;
   }
@@ -326,7 +329,6 @@ function SelectionLayer(props: {
     caret = null;
     pendingRows = null;
     pendingHit = null;
-    freshEdge = null;
     revealing = null;
   }
 
@@ -337,27 +339,18 @@ function SelectionLayer(props: {
     return null;
   }
 
-  /** With no selection, one at the cursor's item: from its start (`down`) or its end; false when
-   *  there is no cursor item. */
-  function startAtCursor(down: boolean): boolean {
-    // One selection at a time: the prompt box's (left there when focus moved) gives way.
-    controller.composer()?.clearSelection?.();
-    if (selection) return true;
-    const id = vm.cursor();
-    const item = id ? itemOf(id) : undefined;
-    if (!id || !item) return false;
-    const offset = down ? 0 : projections.get(item).text.length;
-    selection = { anchor: { itemId: id, offset }, focus: { itemId: id, offset } };
-    resetKeyboard();
-    freshEdge = down ? "left" : "right";
-    return true;
+  /** Whether the Shift keys act on the conversation: it holds a selection, and an overlay or the
+   *  find bar does not have focus (their lists and fields keep their keys). With none, the key
+   *  reaches the prompt box (tui-keymap "Keys follow a conversation selection"). */
+  function keysFollowSelection(): boolean {
+    const focus = store.ui.focus;
+    return selection !== null && !isEmptyRange(selection) && (focus === "prompt" || focus === "card");
   }
 
   /** Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn: the free end moves `rows` screen rows (or a
    *  page, `rows` of 0 with `page` set), resolved in the next frame's post-process pass. */
   function extendRows(rows: number, page = false): boolean {
-    if (store.ui.focus !== "conversation") return false;
-    if (!startAtCursor(rows > 0)) return true;
+    if (!keysFollowSelection()) return false;
     const b = conversationBox();
     const step = page ? Math.max(1, (b?.viewport.height ?? 3) - 2) * Math.sign(rows) : rows;
     pendingRows = (pendingRows ?? 0) + step;
@@ -368,11 +361,11 @@ function SelectionLayer(props: {
   /** Shift+Home and Shift+End: the free end to the start of the first item or the end of the
    *  last, shown. */
   function extendTo(end: "first" | "last"): boolean {
-    if (store.ui.focus !== "conversation") return false;
+    if (!keysFollowSelection()) return false;
     const order = snapshot().order;
     const id = end === "first" ? order[0] : order.at(-1);
     const item = id ? itemOf(id) : undefined;
-    if (!id || !item || !startAtCursor(end === "last")) return true;
+    if (!id || !item) return true;
     resetKeyboard();
     selection = { anchor: selection!.anchor, focus: { itemId: id, offset: end === "first" ? 0 : projections.get(item).text.length } };
     logger?.log({ event: "selection_extend", itemId: id, offset: selection.focus.offset });
@@ -416,6 +409,21 @@ function SelectionLayer(props: {
     return y;
   }
 
+  /** Whether `hit` leaves the selection's text as `focus` does: the same character, or, across the
+   *  boundary between two items, the start of the next one (moving down) or the end of the one
+   *  before (moving up), such as a code block's header row below a message. */
+  function samePlace(hit: SelectionEnd, focus: { itemId: string; offset: number }, dir: 1 | -1): boolean {
+    if (hit.itemId === focus.itemId) return hit.from === focus.offset;
+    const order = snapshot().order;
+    const at = order.indexOf(focus.itemId);
+    const end = (id: string) => {
+      const item = itemOf(id);
+      return item ? projections.get(item).text.length : -1;
+    };
+    if (dir > 0) return hit.from === 0 && focus.offset === end(focus.itemId) && order[at + 1] === hit.itemId;
+    return focus.offset === 0 && order[at - 1] === hit.itemId && hit.from === end(hit.itemId);
+  }
+
   /** Moves the free end by the pending rows, after this frame's layout. */
   function resolveKeys(): void {
     const b = conversationBox();
@@ -455,11 +463,8 @@ function SelectionLayer(props: {
       const cell = cellOfOffset(rowMaps.rowsFor(item, node), focus.offset) ?? { x: 0, y: 0 };
       x = node.x + cell.x;
       y = node.y + cell.y;
-      if (freshEdge === "left") x = vp.x;
-      else if (freshEdge === "right") x = vp.x + vp.width;
     }
     revealing = null;
-    freshEdge = null;
     const dir: 1 | -1 = pendingRows < 0 ? -1 : 1;
     let target = skipBlankRows(b, y + pendingRows, dir);
     pendingRows = null;
@@ -472,6 +477,15 @@ function SelectionLayer(props: {
       target = bottom;
     }
     if (scroll === 0) {
+      // A row that maps to where the free end already is (a card's padding row) is passed in the
+      // same press, so that every press moves the selection.
+      for (let k = 0; k < MAX_BLANK_ROWS; k++) {
+        const hit = hitAt(x, target, dir);
+        if (!hit || !samePlace(hit, focus, dir)) break;
+        const next = skipBlankRows(b, target + dir, dir);
+        if (next < top || next > bottom || !rowHasText(b, next)) break;
+        target = next;
+      }
       hitCaret(x, target, dir);
       return;
     }
@@ -649,17 +663,16 @@ function SelectionLayer(props: {
     "selection",
     {
       // Ctrl+C (design D7): the prompt box's selection while it has focus and holds one
-      // (day-two-feedback); else the conversation's selection; else, with the conversation
-      // focused, the item under the cursor; else nothing. Always consumed, so it never reaches
-      // clear, cancel or exit.
+      // (day-two-feedback); else the conversation's selection; else nothing (the conversation has
+      // no cursor item). Always consumed, so it never reaches clear, cancel or exit.
       copy: () => {
-        if (!copyMessage("ctrl+c") && !copyPromptSelection("ctrl+c") && !copySelection("ctrl+c")) copyItem(false, "ctrl+c");
+        if (!copyMessage("ctrl+c") && !copyPromptSelection("ctrl+c")) copySelection("ctrl+c");
         return true;
       },
       // Ctrl+Shift+C (design D7): a selection as plain text (a slice of Markdown source could cut
-      // a fence or a table in half), else the cursor item's Markdown; always consumed.
+      // a fence or a table in half), else nothing; always consumed.
       copyRich: () => {
-        if (!copyMessage("ctrl+shift+c") && !copyPromptSelection("ctrl+shift+c") && !copySelection("ctrl+shift+c")) copyItem(true, "ctrl+shift+c");
+        if (!copyMessage("ctrl+shift+c") && !copyPromptSelection("ctrl+shift+c")) copySelection("ctrl+shift+c");
         return true;
       },
       // Esc clears a selection and does nothing else: the prompt box's (tui-selection "Esc clears
@@ -674,9 +687,25 @@ function SelectionLayer(props: {
         setSelection(null);
         return true;
       },
+      extendUp: () => extendRows(-1),
+      extendDown: () => extendRows(1),
+      extendPageUp: () => extendRows(-1, true),
+      extendPageDown: () => extendRows(1, true),
+      extendFirst: () => extendTo("first"),
+      extendLast: () => extendTo("last"),
     },
     { priority: SELECTION_PRIORITY },
   );
+  // A printable key while the conversation holds a selection (tui-keymap "Printable keys return to
+  // the prompt box"): the selection is cleared and the key goes on, unconsumed, to whatever has
+  // focus, so typed text is never lost. Only from the prompt box or a card: a filter typed in an
+  // overlay or the find bar leaves the selection as it is.
+  const removeTypedKey = keymap.intercept("key", ({ event }) => {
+    if (!selection || typedText(event) === null) return;
+    if (store.ui.focus !== "prompt" && store.ui.focus !== "card") return;
+    resetKeyboard();
+    setSelection(null);
+  });
   // Ctrl+X (tui-keymap "Prompt box selection keys"): copies the prompt box's selection through the
   // copy paths above, with their toast, and removes it from the draft (undo brings it back). A
   // global layer that acts only while the prompt box has focus, so the clipboard stays here; with
@@ -689,17 +718,17 @@ function SelectionLayer(props: {
       return true;
     },
   });
-  // A global layer that acts only while the conversation has focus, so it keeps working if the
-  // conversation remounts (the `conversation` context's own layer is on its focus box).
-  const removeItemKeys = registerContext(keymap, keyMap, "conversation", {
-    copyItem: () => copyItem(false, "y"),
-    copyItemMarkdown: () => copyItem(true, "Y"),
-    extendUp: () => extendRows(-1),
-    extendDown: () => extendRows(1),
-    extendPageUp: () => extendRows(-1, true),
-    extendPageDown: () => extendRows(1, true),
-    extendFirst: () => extendTo("first"),
-    extendLast: () => extendTo("last"),
+  // `Copy the last answer` and its Markdown form: global, with no default key (the palette).
+  const removeAnswerKeys = registerContext(keymap, keyMap, "global", {
+    copyItem: () => copyLastAnswer(false, "copyItem"),
+    copyItemMarkdown: () => copyLastAnswer(true, "copyItemMarkdown"),
+  });
+  // Find's Tab selects its hit (tui-find "Closing find").
+  controller.setSelector(({ itemId, from, to }) => {
+    if (index(itemId) < 0) return;
+    controller.composer()?.clearSelection?.();
+    resetKeyboard();
+    setSelection({ anchor: { itemId, offset: from }, focus: { itemId, offset: to } });
   });
 
   onCleanup(() => {
@@ -707,9 +736,11 @@ function SelectionLayer(props: {
     controller.setSelectionProbe(null);
     stopAutoScroll();
     renderer.removePostProcessFn(paint);
+    controller.setSelector(null);
     removeSelectionKeys();
+    removeTypedKey();
     removeCutKey();
-    removeItemKeys();
+    removeAnswerKeys();
     void copier.dispose();
   });
   return null;

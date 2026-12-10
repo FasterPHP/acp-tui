@@ -155,7 +155,13 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     await ask(s);
     await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `◊ ${name}`, 5000);
     await answer(s);
-    await s.waitFor((p) => titles(p.rawOutput()).at(-1) === name, 10000);
+    // The plain title follows the marked one once answered. The turn's end may then mark the
+    // unfocused title again (`● name`, attention.title_marker_seconds 0), so the wait looks at the
+    // titles written after the last marked one rather than at the newest title alone.
+    await s.waitFor((p) => {
+      const all = titles(p.rawOutput());
+      return all.slice(all.lastIndexOf(`◊ ${name}`) + 1).includes(name);
+    }, 10000);
     await s.waitFor(READY, 10000);
   }, TIMEOUT);
 

@@ -55,9 +55,9 @@ export interface ConversationHandle {
   page(direction: -1 | 1): void;
   /** Scrolls to the bottom and resumes following (a prompt was sent). */
   toBottom(): void;
-  /** Home in an empty prompt box: the cursor to the first item, shown at the top. */
+  /** Home in an empty prompt box: the first item, shown at the top. */
   first(): void;
-  /** End in an empty prompt box: the cursor to the last item, at the bottom and following. */
+  /** End in an empty prompt box: the last item, at the bottom and following. */
   last(): void;
   /** Ctrl+O: toggles the target tool call in place and brings it into view; false when the
    *  session has no tool call. */
@@ -114,7 +114,17 @@ export type ModuleGlobalAction =
   | "keyHelp"
   | "configProblems"
   | "addDirectory"
-  | "moveToPaseo";
+  | "moveToPaseo"
+  // The conversation's own (src/conversation/window/WindowedConversation.tsx), the last answer's
+  // copies (src/selection/select.tsx) and export (src/find/).
+  | "cycleDensity"
+  | "previousPrompt"
+  | "nextPrompt"
+  | "previousTool"
+  | "nextTool"
+  | "copyItem"
+  | "copyItemMarkdown"
+  | "export";
 
 export type GlobalHandlers = Record<Exclude<KeyAction<"global">, ModuleGlobalAction>, () => boolean>;
 
@@ -123,9 +133,9 @@ export interface KeyController {
   /** Called for every key press before dispatch; disarms unless the key is an Esc or detach
    *  key. */
   otherKey(): void;
-  /** Esc in the conversation or the permission card (their `back` action): focus returns to the
-   *  prompt box and, while a turn runs, interrupt is armed (or the turn cancelled) in the same
-   *  press (spec tui-keymap "Escape"). */
+  /** Esc in the permission card (its `back` action): focus returns to the prompt box and, while a
+   *  turn runs, interrupt is armed (or the turn cancelled) in the same press (spec tui-keymap
+   *  "Escape"). */
   back(): void;
   /** The `interrupt` setting in use, read at each Esc (the palette shows `Interrupt the turn`'s route from
    *  it: Esc twice, or once under `single`). */
@@ -143,7 +153,7 @@ export interface KeyController {
   /** Runs `text` as an acp-tui slash command when it is exactly one that can run now (and the agent
    *  does not advertise it); false when it is to be sent as a prompt. */
   runSlash(text: string): boolean;
-  /** Another docked card (the elicitation card) is open, so Tab from the conversation goes to the
+  /** Another docked card (the elicitation card) is open, so Tab from the prompt box goes to the
    *  card, as for a permission request. */
   setCardProbe(probe: (() => boolean) | null): void;
   /** The conversation's selection module says whether it holds a selection (the palette mutes the
@@ -151,6 +161,12 @@ export interface KeyController {
   setSelectionProbe(probe: (() => boolean) | null): void;
   /** Whether the conversation holds a selection now. */
   hasConversationSelection(): boolean;
+  /** The selection module sets how a range is selected from outside it (find's Tab selects the
+   *  hit); null once it unmounts. */
+  setSelector(select: ((range: { readonly itemId: string; readonly from: number; readonly to: number }) => void) | null): void;
+  /** Selects `to - from` characters of item `itemId`'s plain-text projection in the conversation,
+   *  as a drag over them would. */
+  selectInConversation(range: { readonly itemId: string; readonly from: number; readonly to: number }): void;
   /** The session list says what its footer's message is, so the copy key copies it (spec
    *  tui-sessions "Session list messages can be copied"); null once the list closes. */
   setMessageSource(source: (() => string | null) | null): void;
@@ -222,6 +238,7 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
   let conversation: ConversationHandle | null = null;
   let cardProbe: (() => boolean) | null = null;
   let selectionProbe: (() => boolean) | null = null;
+  let selector: ((range: { readonly itemId: string; readonly from: number; readonly to: number }) => void) | null = null;
   let messageSource: (() => string | null) | null = null;
   let cardStops: CardStops | null = null;
   const noticeTimers = new Set<unknown>();
@@ -274,10 +291,9 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
   }
 
   const baseHandlers: GlobalHandlers = {
-    // Esc (spec tui-keymap "Escape"): in the conversation or the card, focus returns to the
-    // prompt box; while a turn runs the first press (from any of the three) arms interrupt and a
-    // second within 2 s cancels, or the first cancels under `interrupt: single`; idle, in the
-    // prompt box, the key is not ours.
+    // Esc (spec tui-keymap "Escape"): in the card, focus returns to the prompt box; while a turn
+    // runs the first press (from either) arms interrupt and a second within 2 s cancels, or the
+    // first cancels under `interrupt: single`; idle, in the prompt box, the key is not ours.
     escape: () => escape(store.ui.focus === "prompt"),
 
     // `interrupt` (no default key; the palette's `Interrupt the turn`, tui-palette): cancels a
@@ -297,27 +313,24 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
       return effect !== "pass";
     },
 
-    // The focus cycle (spec tui-keymap "Focus cycle"): prompt box, conversation, the card's stops
-    // when one is open (its preview while that does not fit, then its answer row; otherwise the
-    // prompt box again), prompt box.
+    // The focus cycle (spec tui-keymap "Focus cycle"): the prompt box, then the open card's stops
+    // (its preview while that does not fit, then its answer row), then the prompt box again. The
+    // conversation is never a stop; with no card open the key is consumed and does nothing.
     toggleFocus() {
       const card = store.session.openPermissionId !== null || (cardProbe?.() ?? false);
       switch (store.ui.focus) {
         case "prompt":
-          store.setFocus("conversation");
-          break;
-        case "conversation":
           if (card) {
             cardStops?.enter();
             store.setFocus("card");
-          } else store.setFocus("prompt");
+          }
           break;
         case "card":
           if (!cardStops?.advance()) store.setFocus("prompt");
           break;
         // An overlay (the palette, the session list) keeps focus until Esc or a choice.
         case "overlay":
-        // The find bar handles Tab itself (to the conversation at the hit).
+        // The find bar handles Tab itself (it closes and selects the hit).
         case "find":
           break;
       }
@@ -402,6 +415,12 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
       selectionProbe = probe;
     },
     hasConversationSelection: () => selectionProbe?.() ?? false,
+    setSelector(select) {
+      selector = select;
+    },
+    selectInConversation(range) {
+      selector?.(range);
+    },
     setMessageSource(source) {
       messageSource = source;
     },

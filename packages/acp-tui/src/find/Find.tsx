@@ -38,9 +38,10 @@
 //   back (the user's own earlier choice, or none). Tab keeps the item
 //   expanded, since the reader went there.
 // - Esc closes the bar, puts that state back and restores the reading
-//   position and focus from when the bar opened. Tab closes it and moves
-//   focus to the conversation with the cursor on the hit's item; a click
-//   elsewhere closes it where it is.
+//   position and focus from when the bar opened. Tab closes it and selects
+//   the hit's text in the conversation (focus returning as for Esc), so
+//   Ctrl+C and the Shift keys act on it (paseo-skill-and-feedback design
+//   D10); a click elsewhere closes it where it is.
 // - Highlight: a post-process pass over the mounted items in the viewport
 //   (src/selection/cells.ts, the same row maps as the selection): the
 //   current hit on `find.current`, bold, every other visible hit on
@@ -61,8 +62,8 @@
 //   projection is computed in idle slices as it arrives or becomes final
 //   (warm.ts), never in a frame, so a search only scans text.
 //
-// Export (task 15.3): `e` with the conversation focused (a new `conversation`
-// action, `export`, so the S6 palette lists it under Conversation) writes
+// Export (task 15.3): the global action `export` (no default key; the palette lists it under
+// Conversation, and `/export`) writes
 // `conversationMarkdown` to a new file (src/find/export-file.ts), shows the
 // path in the prompt box's top border and logs `export` (`path`, `bytes`,
 // `items`, `fallback`, `ms`).
@@ -371,10 +372,8 @@ function FindLayer(props: { state: FindState }): JSX.Element {
     state.setOpen(false);
     setResult(state.result(), -1);
     log({ action: "close", how });
-    if (how === "conversation") {
-      if (hit) vm.setCursor(hit.itemId);
-      store.setFocus("conversation");
-    } else if (how === "escape") {
+    if (how === "conversation" && hit) controller.selectInConversation({ itemId: hit.itemId, from: hit.start, to: hit.end });
+    if (how === "conversation" || how === "escape") {
       let next = returnFocus;
       if (next === "card" && store.session.openPermissionId === null) next = "prompt";
       if (next === "find" || next === "overlay") next = "prompt";
@@ -435,10 +434,9 @@ function FindLayer(props: { state: FindState }): JSX.Element {
     },
     { priority: FIND_PRIORITY },
   );
-  // `e` with the conversation focused (a global layer that acts only then, as the S4 copy keys).
-  const removeExport = registerContext(keymap, keyMap, "conversation", {
+  // Export (a global action with no default key: the palette's entry and `/export`).
+  const removeExport = registerContext(keymap, keyMap, "global", {
     export: () => {
-      if (store.ui.focus !== "conversation") return false;
       void exportConversation();
       return true;
     },

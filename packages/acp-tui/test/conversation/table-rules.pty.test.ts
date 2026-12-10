@@ -1,7 +1,7 @@
 // Rules between table rows in the real CLI (spec tui-rendering "Rules between table rows",
 // scenario "Copy ignores the rules"): fake-agent's `copy-fixtures` table in a narrow pane, where
 // its cells wrap, drawn with the default `auto` (rules between the body rows) and with `never`;
-// the table copied whole (`y` on its item) is the same text either way.
+// the table selected by a drag from its first row to its last and copied on release is the same text either way.
 import { afterEach, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
 import { READY } from "../pty/regions.ts";
@@ -24,14 +24,15 @@ async function copyTable(rules: "never" | undefined): Promise<{ copied: string; 
   await sendPrompt(s, "give me things to copy");
   await s.waitFor((p) => READY.test(p.screenText().join("\n")) && p.screenText().some((l) => /^\s*╰/.test(l)) && p.screenText().some((l) => l.includes("The third paragraph")), 15000);
   const rules0 = ruleRows(s).length;
-  s.sendKeys("Tab"); // the conversation, cursor on the last item
-  await Bun.sleep(100);
-  s.sendKeys("Home"); // the user's prompt
-  for (let k = 0; k < 2; k++) {
-    s.sendKeys({ text: "j" });
-    await Bun.sleep(50);
-  }
-  s.sendKeys({ text: "y" }); // the table
+  // Drag from the start of the header row to the end of the table's last row (copy on release).
+  const rows = s.screenText();
+  const top = rows.findIndex((l) => l.includes("Field"));
+  const bottom = rows.findIndex((l, y) => y > top && /^\s*╰/.test(l)) - 1;
+  expect(top).toBeGreaterThan(0);
+  s.mousePress(3, top);
+  s.mouseMove(20, Math.floor((top + bottom) / 2), "left");
+  s.mouseMove(s.cols - 4, bottom, "left");
+  s.mouseRelease(s.cols - 4, bottom);
   await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 0, 5000);
   return { copied: osc52Payloads(s.rawOutput())[0]!, rules: rules0 };
 }

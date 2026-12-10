@@ -271,7 +271,7 @@ describe("Adding a directory during a session", () => {
     expect(methods(w, "auggie", "session/prompt")).toHaveLength(0);
   }, 60000);
 
-  test("Failure drawn in the conversation: the whole message wraps at 63x21 and Ctrl+C on the cursor item copies it whole", async () => {
+  test("Failure drawn in the conversation: the whole message wraps at 63x21 and a triple click on it copies it whole", async () => {
     const w = listWorld();
     Object.assign(w.env, localEnv() as Record<string, string>);
     const app = w.dir("app");
@@ -283,9 +283,12 @@ describe("Adding a directory during a session", () => {
     // The message is in the conversation, not (only) the border notice: it wraps over rows.
     await s.waitFor((p) => screen(p).includes("(-32002)"), 20000);
     expect(s.screenText().filter((r) => r.includes("error: cannot open") || r.includes("'fake': the harness")).length).toBe(2);
-    s.sendKeys("Tab");
-    await Bun.sleep(300);
-    s.sendKeys("Ctrl+C");
+    // A triple click on its first row selects the message and copies it on release.
+    const row = s.screenText().findIndex((r) => r.includes("error: cannot open") || r.includes("'fake': the harness"));
+    expect(row).toBeGreaterThanOrEqual(0);
+    s.mouseClick(8, row);
+    s.mouseClick(8, row);
+    s.mouseClick(8, row);
     await s.waitFor((p) => osc52Payloads(p.rawOutput()).length > 0, 5000);
     const copied = osc52Payloads(s.rawOutput()).at(-1)!;
     expect(copied).toContain("cannot open session fake-session-1");

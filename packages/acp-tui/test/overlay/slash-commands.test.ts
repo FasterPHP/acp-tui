@@ -79,7 +79,7 @@ describe("acp-tui commands in the slash menu (task 10.1)", () => {
   test("each entry runs the catalogue command the table names, with its context", () => {
     const items = slashItems(fullCatalogue(), state({ configOptions: [select("model")] }));
     expect(items.find((i) => i.title === "/model")?.action).toEqual({ kind: "command", name: "global.pickModel", context: "global" });
-    expect(items.find((i) => i.title === "/export")?.action).toEqual({ kind: "command", name: "conversation.export", context: "conversation" });
+    expect(items.find((i) => i.title === "/export")?.action).toEqual({ kind: "command", name: "global.export", context: "global" });
     expect(items.find((i) => i.title === "/exit")?.action).toEqual({ kind: "command", name: "global.detach", context: "global" });
   });
 });

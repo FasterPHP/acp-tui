@@ -30,7 +30,7 @@ export interface Margins {
 export const DEFAULT_MARGINS: Readonly<Margins> = { top: 1, bottom: 1 };
 
 /** Rows below an overlay anchored above the status row in the default layout (the palette, the
- *  session list, the link chooser): the status row and the bottom margin. */
+ *  session list): the status row and the bottom margin. */
 export const OVERLAY_BOTTOM = DEFAULT_MARGINS.bottom + 1;
 
 export type ModuleEntry = ModuleId | ({ id: ModuleId } & ModuleSettings);

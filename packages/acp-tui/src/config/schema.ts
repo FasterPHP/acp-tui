@@ -495,7 +495,7 @@ export const SECTIONS = {
       ["verbose", "everything expanded, nothing grouped"],
       ["focus", "each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages"],
     ],
-    note: "From most shown to least they are verbose, compact and focus; the v key in the conversation cycles them.",
+    note: "From most shown to least they are verbose, compact and focus; ctrl+g (and the palette's Cycle the density) cycles them.",
   }),
   interrupt: listed(z.enum(INTERRUPT_MODES).default("double"), {
     heading: "How Esc interrupts a running turn",

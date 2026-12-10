@@ -1,5 +1,5 @@
 // Tasks 8.1 (phase 1a) and 8.3 (Phase 0): the key map object, its contexts
-// (`global`, `prompt`, `conversation`, `card`), normalisation, conflict
+// (`global`, `prompt`, `card` and the rest), normalisation, conflict
 // detection at load (spec tui-keymap "Bindings are data", scenario "Conflict
 // detected"), unbinding, the command catalogue's titles and hint labels taken
 // from the key map.
@@ -89,7 +89,7 @@ describe("conflict detection", () => {
       prompt: { return: "explode", "bogus+x": "submit" },
     } as never);
     expect(error.problems).toEqual([
-      "unknown context 'picker' (expected one of global, prompt, conversation, card, overlay, slash, elicitation, selection, find)",
+      "unknown context 'picker' (expected one of global, prompt, card, overlay, slash, elicitation, selection, find)",
       `prompt: unknown action 'explode' for return (expected one of ${KEY_ACTIONS.prompt.join(", ")})`,
       "prompt: 'bogus+x': 'bogus' is not a modifier",
     ]);
@@ -119,6 +119,9 @@ describe("loadKeyMap", () => {
       "shift+tab": "cycleMode",
       "ctrl+t": "cycleThoughtLevel",
       f1: "keyHelp",
+      // paseo-skill-and-feedback (round 2): the density cycle is global, since the conversation
+      // takes no focus.
+      "ctrl+g": "cycleDensity",
     });
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "newline")).toEqual(["shift+return", "meta+return", "ctrl+return", "linefeed", "ctrl+j"]);
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "submit")).toEqual(["return"]);
@@ -147,34 +150,21 @@ describe("loadKeyMap", () => {
       end: "bottom",
       "ctrl+o": "grow",
     });
-    // The conversation (task 7.4, spec tui-keymap "Conversation keys"): shift+g is `G`.
-    expect(DEFAULT_KEY_MAP.conversation).toEqual({
-      up: "up",
-      k: "up",
-      down: "down",
-      j: "down",
-      home: "first",
-      g: "first",
-      end: "last",
-      "shift+g": "last",
-      return: "toggle",
-      escape: "back",
-      // SPIKE (phase-1a, S4): copy the item under the cursor (design 6.6), bound only under
-      // `--spike select`.
-      y: "copyItem",
-      "shift+y": "copyItemMarkdown",
-      // SPIKE (phase-1a, S5): export the conversation as Markdown, bound only under `--spike find`.
-      e: "export",
-      // mvp-conversation: the density key (task 4.4) and the jumps (task 3.3).
-      v: "cycleDensity",
-      "{": "previousPrompt",
-      "}": "nextPrompt",
-      "[": "previousTool",
-      "]": "nextTool",
-      o: "openLink",
-      // mvp-rendering (task 9.3, design open question 6): `a` ("all") shows a tool's whole output.
-      a: "expandOutput",
-      // paseo-skill-and-feedback (design D2): the Shift keys extend the selection.
+    // The conversation has no key context (paseo-skill-and-feedback, round 2): it takes no focus.
+    expect((KEY_CONTEXTS as readonly string[]).includes("conversation")).toBe(false);
+    // The three single-density actions are gone (day-two-feedback task 13.7): only the cycle remains.
+    for (const action of ["densityCompact", "densityVerbose", "densityFocus"]) {
+      expect([action, (KEY_ACTIONS.global as readonly string[]).includes(action)]).toEqual([action, false]);
+      expect(Object.keys(COMMAND_TITLES.global)).not.toContain(action);
+    }
+    expect(commandName("global", "cycleDensity")).toBe("global.cycleDensity");
+    // The selection layer (always mounted): Ctrl+C and Ctrl+Shift+C copy, Esc clears, and the
+    // Shift keys extend a selection made with the mouse.
+    expect(DEFAULT_KEY_MAP.selection).toEqual({
+      "ctrl+c": "copy",
+      "super+c": "copy",
+      "ctrl+shift+c": "copyRich",
+      escape: "clear",
       "shift+up": "extendUp",
       "shift+down": "extendDown",
       "shift+pageup": "extendPageUp",
@@ -182,14 +172,6 @@ describe("loadKeyMap", () => {
       "shift+home": "extendFirst",
       "shift+end": "extendLast",
     });
-    // The three single-density actions are gone (day-two-feedback task 13.7): only the cycle remains.
-    for (const action of ["densityCompact", "densityVerbose", "densityFocus"]) {
-      expect([action, (KEY_ACTIONS.conversation as readonly string[]).includes(action)]).toEqual([action, false]);
-      expect(Object.keys(COMMAND_TITLES.conversation)).not.toContain(action);
-    }
-    expect(commandName("conversation", "cycleDensity")).toBe("conversation.cycleDensity");
-    // The selection layer (always mounted): Ctrl+C and Ctrl+Shift+C copy, Esc clears.
-    expect(DEFAULT_KEY_MAP.selection).toEqual({ "ctrl+c": "copy", "super+c": "copy", "ctrl+shift+c": "copyRich", escape: "clear" });
     // SPIKE (phase-1a, S5): the find bar, bound only under `--spike find`.
     expect(DEFAULT_KEY_MAP.find).toEqual({
       return: "next",
@@ -257,16 +239,16 @@ const D16_CATALOGUE: readonly { context: (typeof KEY_CONTEXTS)[number]; action: 
   { context: "selection", action: "copy", keys: ["ctrl+c", "super+c"] },
   { context: "selection", action: "copyRich", keys: ["ctrl+shift+c"] },
   { context: "selection", action: "clear", keys: ["escape"] },
-  { context: "conversation", action: "copyItem", keys: ["y"] },
-  { context: "conversation", action: "copyItemMarkdown", keys: ["shift+y"] },
-  { context: "conversation", action: "export", keys: ["e"] },
-  { context: "conversation", action: "cycleDensity", keys: ["v"] },
-  { context: "conversation", action: "previousPrompt", keys: ["{"] },
-  { context: "conversation", action: "nextPrompt", keys: ["}"] },
-  { context: "conversation", action: "previousTool", keys: ["["] },
-  { context: "conversation", action: "nextTool", keys: ["]"] },
-  { context: "conversation", action: "openLink", keys: ["o"] },
-  { context: "conversation", action: "expandOutput", keys: ["a"] },
+  // paseo-skill-and-feedback (round 2): the conversation's actions are global, reached from the
+  // palette; only the density cycle keeps a key.
+  { context: "global", action: "copyItem", keys: [] },
+  { context: "global", action: "copyItemMarkdown", keys: [] },
+  { context: "global", action: "export", keys: [] },
+  { context: "global", action: "cycleDensity", keys: ["ctrl+g"] },
+  { context: "global", action: "previousPrompt", keys: [] },
+  { context: "global", action: "nextPrompt", keys: [] },
+  { context: "global", action: "previousTool", keys: [] },
+  { context: "global", action: "nextTool", keys: [] },
   { context: "overlay", action: "toggleScope", keys: ["tab"] },
   { context: "slash", action: "complete", keys: ["tab"] },
 ];
@@ -279,20 +261,6 @@ describe("the action catalogue (mvp-chrome-and-keys task 3.7, design D16)", () =
       expect([context, action, (KEY_ACTIONS[context] as readonly string[]).includes(action)]).toEqual([context, action, true]);
       expect([context, action, keysFor(DEFAULT_KEY_MAP, context, action as never)]).toEqual([context, action, [...keys]]);
     }
-    // The scenario's own list.
-    const c = DEFAULT_KEY_MAP.conversation;
-    expect([c["v"], c["y"], c["shift+y"], c["e"], c["{"], c["}"], c["["], c["]"], c["o"], c["a"]]).toEqual([
-      "cycleDensity",
-      "copyItem",
-      "copyItemMarkdown",
-      "export",
-      "previousPrompt",
-      "nextPrompt",
-      "previousTool",
-      "nextTool",
-      "openLink",
-      "expandOutput",
-    ]);
     expect([DEFAULT_KEY_MAP.selection["ctrl+c"], DEFAULT_KEY_MAP.selection["ctrl+shift+c"]]).toEqual(["copy", "copyRich"]);
     expect([DEFAULT_KEY_MAP.prompt["ctrl+v"], DEFAULT_KEY_MAP.prompt["ctrl+shift+v"], DEFAULT_KEY_MAP.prompt["meta+v"]]).toEqual(["paste", "paste", "paste"]);
     // Ctrl+V stays the label hints and notices use.
@@ -350,7 +318,7 @@ describe("labels and hints", () => {
     expect(actionLabel(DEFAULT_KEY_MAP, "global", "escape")).toBe("esc");
     expect(actionLabel(DEFAULT_KEY_MAP, "global", "pageUp")).toBe("pgup");
     expect(actionLabel(DEFAULT_KEY_MAP, "global", "keyHelp")).toBe("f1");
-    expect(actionLabel(DEFAULT_KEY_MAP, "conversation", "copyItemMarkdown")).toBe("shift+y");
+    expect(actionLabel(DEFAULT_KEY_MAP, "global", "cycleDensity")).toBe("ctrl+g");
   });
 
   test("Ctrl+D is bound by the global context alone, so no other context can swallow it", () => {
@@ -363,15 +331,11 @@ describe("labels and hints", () => {
 
   test("the default hints read their keys from the default key map", () => {
     expect(DEFAULT_HINTS.map((h) => `${h.key} ${h.label}`)).toEqual([
-      "tab tab permission",
-      "tab tab question",
+      "tab permission",
+      "tab question",
       "1-9 select",
       "enter answer",
       "tab prompt",
-      "enter toggle",
-      "esc prompt",
-      "tab permission",
-      "tab question",
       "esc esc interrupt",
       "shift+tab mode",
       "/ commands",
@@ -402,10 +366,8 @@ describe("labels and hints", () => {
     const map = loadKeyMap({ global: { "ctrl+k": "toggleFocus", "ctrl+g": "escape", tab: "findNext", escape: "findPrevious" } });
     const hints = hintsForKeyMap(map);
     const toCard = hints.filter((h) => h.label === "permission");
-    expect(toCard.map((h) => [h.key, h.when?.focus])).toEqual([
-      ["ctrl+k ctrl+k", "prompt"],
-      ["ctrl+k", "conversation"],
-    ]);
+    // One press reaches the card from the prompt box: the conversation is no longer a stop.
+    expect(toCard.map((h) => [h.key, h.when?.focus])).toEqual([["ctrl+k", "prompt"]]);
     expect(hints.find((h) => h.label === "interrupt")?.key).toBe("ctrl+g ctrl+g");
     // Under `interrupt: single` one press interrupts, and the hint says so (mvp-configuration D13).
     expect(hintsForKeyMap(map, "single").find((h) => h.label === "interrupt")?.key).toBe("ctrl+g");

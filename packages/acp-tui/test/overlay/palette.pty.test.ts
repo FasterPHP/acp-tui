@@ -86,7 +86,7 @@ async function allRows(s: PtySession, title: string | RegExp): Promise<string[]>
 }
 
 /** A palette group heading: the group's name, with its hint when its keys work in one place (task 13.11). */
-const isPaletteHeading = (row: string): boolean => /^(Session|Selection|(Conversation|Prompt) \(shortcuts apply while selected\)|Permission \(shortcuts apply while it is open\))$/.test(row);
+const isPaletteHeading = (row: string): boolean => /^(Session|Selection|Conversation|Prompt \(shortcuts apply while selected\)|Permission \(shortcuts apply while it is open\))$/.test(row);
 
 describe("palette (task 6.1)", () => {
   test("Twelve entries at IDE-pane size: at 63x21 against config-options, at least 12 entries with their group headers; the model entry shows the current model", async () => {
@@ -432,24 +432,6 @@ describe("mode and effort keys (task 3.6)", () => {
     expect(run.agent().some((e) => e.method === "session/set_config_option" || e.method === "session/set_mode")).toBe(false);
   }, 20000);
 
-  for (const [terminal, env] of [
-    ["JediTerm", { TERMINAL_EMULATOR: "JetBrains-JediTerm" }],
-    ["Zed", { TERM_PROGRAM: "zed" }],
-  ] as const) {
-    test(`Shift+Tab from the conversation cycles the mode and leaves focus in the conversation (${terminal}; task 11.2, declined focus-back key)`, async () => {
-      const run = start({ scenario: "config-options", cols: 100, env });
-      await run.s.waitFor(READY, 10000);
-      run.s.sendKeys({ text: "hello" }, "Enter");
-      await run.s.waitFor(READY, 5000);
-      run.s.sendKeys("Tab");
-      await run.s.waitFor(() => statusRow(run.s).includes("toggle"), 3000);
-      run.s.sendKeys("ShiftTab");
-      await run.s.waitFor(() => bottomBorder(run.s).includes("Mode Plan"), 5000);
-      // Still the conversation's hints: focus did not move.
-      expect(statusRow(run.s)).toContain("toggle");
-    }, 20000);
-  }
-
   test("Effort in Zed: the effort pill's click and the palette's effort picker both change the effort, and key help names them as the routes", async () => {
     const run = start({ scenario: "config-options", cols: 100, rows: 30, env: { TERM_PROGRAM: "zed" } });
     await run.s.waitFor(READY, 10000);
@@ -494,7 +476,7 @@ describe("key help (task 6.8)", () => {
     // The headings of the groups whose keys work in one place carry the hint (task 13.11).
     const group = rows.indexOf("Prompt box (shortcuts apply while selected)");
     expect(group).toBeGreaterThan(0);
-    const next = rows.indexOf("Conversation (shortcuts apply while selected)");
+    const next = rows.indexOf("Conversation");
     const prompt = rows.slice(group, next);
     expect(prompt).toContainEqual(expect.stringMatching(/^Send the prompt +enter$/));
     expect(prompt).toContainEqual(expect.stringMatching(/^Insert a newline +shift\+enter\b/));
@@ -676,7 +658,7 @@ describe("the lists after Marcus's look (task 12.7)", () => {
     expect(fg(list.bottom, hint + 3)).not.toBe(frameFg);
   }, 20000);
 
-  test("Routes for keyless entries (day-two-feedback task 13.7): `Interrupt the turn` shows esc esc and the three pickers `click the pill`, the cycle keys stay on their own entries, the density cycle says where `v` works, and there are no single-density entries; `Open the session list` nothing", async () => {
+  test("Routes for keyless entries (day-two-feedback task 13.7): `Interrupt the turn` shows esc esc and the three pickers `click the pill`, the cycle keys stay on their own entries, the density cycle shows ctrl+g, and there are no single-density entries; `Open the session list` nothing", async () => {
     const run = start({ scenario: "config-options" });
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys("Ctrl+P");
@@ -689,7 +671,7 @@ describe("the lists after Marcus's look (task 12.7)", () => {
       /^Choose the model +Fake Aurora {2}click the pill$/,
       /^Next mode +shift\+tab$/,
       /^Next thinking level +ctrl\+t$/,
-      /^Cycle the density +v$/,
+      /^Cycle the density +ctrl\+g$/,
     ]) {
       expect(all).toContainEqual(expect.stringMatching(entry));
     }
@@ -836,25 +818,26 @@ describe("Cut, Undo and Redo as palette entries (day-two-feedback task 12.3)", (
     await run.s.waitFor(() => !paletteOpen(run.s), 3000);
   }
 
-  test("The Prompt group lists Cut, Undo and Redo, from the prompt box and from the conversation, with their keys and the IDE-proof alternative for redo", async () => {
+  test("The Prompt group lists Cut, Undo and Redo, with their keys and the IDE-proof alternative for redo", async () => {
     const run = start({ scenario: "config-options", cols: 80, rows: 40 });
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "hello world" });
     await run.s.waitFor((p) => promptText(p)[0] === "hello world", 5000);
-    for (const focus of ["prompt", "conversation"]) {
-      if (focus === "conversation") {
-        run.s.sendKeys("Tab");
-        await Bun.sleep(300);
-      }
-      run.s.sendKeys("Ctrl+P");
-      await run.s.waitFor(/Commands \d+/, 3000);
-      const all = await allRows(run.s, "Commands");
-      expect(all).toContainEqual(expect.stringMatching(/^Cut the selection +ctrl\+x super\+x$/));
-      expect(all).toContainEqual(expect.stringMatching(/^Undo the last edit +ctrl\+z super\+z$/));
-      expect(all).toContainEqual(expect.stringMatching(/^Redo the edit +ctrl\+y ctrl\+shift\+z shift\+super\+z$/));
-      run.s.sendKeys("Esc");
-      await run.s.waitFor(() => !paletteOpen(run.s), 3000);
+    // Filtered one entry at a time: with an empty conversation the Conversation group's entries
+    // are muted, which PgDn passes over, so the whole list cannot be paged through here.
+    run.s.sendKeys("Ctrl+P");
+    await run.s.waitFor(/Commands \d+/, 3000);
+    for (const [filter, entry] of [
+      ["cut the", /^Cut the selection +ctrl\+x super\+x$/],
+      ["undo the", /^Undo the last edit +ctrl\+z super\+z$/],
+      ["redo the", /^Redo the edit +ctrl\+y ctrl\+shift\+z shift\+super\+z$/],
+    ] as const) {
+      run.s.write("\x15");
+      run.s.sendKeys({ text: filter });
+      await run.s.waitFor(() => listRows(run.s, "Commands").some((r) => entry.test(r)), 3000);
     }
+    run.s.sendKeys("Esc");
+    await run.s.waitFor(() => !paletteOpen(run.s), 3000);
   }, 40000);
 
   test("Running them from the palette acts on the prompt box: Undo takes the typing back, Redo restores it, Cut removes the selection (and says that no clipboard took it)", async () => {

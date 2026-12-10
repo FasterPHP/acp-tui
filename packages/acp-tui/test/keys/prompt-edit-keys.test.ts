@@ -32,7 +32,7 @@ describe("prompt box editing keys", () => {
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "selectAll")).toEqual(["ctrl+a", "super+a"]);
     expect(isPaletteAction("prompt", "selectAll")).toBe(true);
     expect(KEY_ACTIONS.prompt).toContain("selectAll");
-    for (const context of ["global", "selection", "conversation"] as const) {
+    for (const context of ["global", "selection"] as const) {
       expect(DEFAULT_KEY_MAP[context][normaliseKey("ctrl+a")]).toBeUndefined();
       expect(DEFAULT_KEY_MAP[context][normaliseKey("super+a")]).toBeUndefined();
     }

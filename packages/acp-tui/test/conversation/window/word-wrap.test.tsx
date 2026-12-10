@@ -80,7 +80,6 @@ async function mount(items: readonly UserMessageItem[], width: number, height = 
     vm,
     spinner: createSpinner(),
     width: () => width,
-    selected: () => false,
     register() {},
     mouse: { pressItem() {}, pressHeader() {}, releaseHeader() {} },
   });

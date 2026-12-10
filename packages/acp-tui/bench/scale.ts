@@ -12,8 +12,8 @@
 //   large   long-session --items 5000:  the same
 //   wheel   long-session --items 5000:  wheel-up reports at 60/s; frame times
 //   stream  stream-long at ~30 chunks/s: frame times over a fixed window
-//   budget  long-session --items 1000:  the cursor 150 entries back, a toggle, three density
-//           switches; the maximum mounted count
+//   budget  long-session --items 1000:  150 wheel notches back, a click toggling a tool call,
+//           three density switches (Ctrl+G); the maximum mounted count
 //   drag    long-session --items 5000:  the scroll bar's thumb dragged up and down the track for
 //           10 s, mixing slow and fast travel; frame times, the longest stall, the mounted count
 //
@@ -54,14 +54,16 @@
 //   chunks; 3.3 gives about 30 chunks per second), measured for --stream-seconds from the first
 //   chunk; the achieved chunk rate is reported. The 3000-line answer takes minutes at that
 //   rate, so only the start of it (the first few hundred lines) is in the window.
-// - budget (mvp-conversation task 8.1, spec "Mounted budget"): a 1000-item session with the
-//   conversation focused (Tab), Up --budget-up times (default 150) as fast as the PTY takes
-//   them, then Enter (the toggle), then `v` three times (cycleDensity: verbose, focus,
-//   compact), the app idle (1.5 s) and the mounted sampler (500 ms) given time to see the tree
-//   after each step. The figure is the largest `mounted` count logged from the start of the
-//   Up keys (the log has a count only when it changed, sampled every 500 ms, so a peak that
-//   lasts under that can be missed) and must not exceed 1500. The mounted count of the
-//   following state (before the Up keys) is reported for information.
+// - budget (mvp-conversation task 8.1, spec "Mounted budget"): a 1000-item session, wheel-up
+//   reports --budget-up times (default 150, 3 rows a notch) as fast as the PTY takes them, then
+//   a click on a tool call's line on screen (the toggle), then Ctrl+G three times
+//   (cycleDensity: verbose, focus, compact), the app idle (1.5 s) and the mounted sampler
+//   (500 ms) given time to see the tree after each step. The figure is the largest `mounted`
+//   count logged from the first wheel report (the log has a count only when it changed, sampled
+//   every 500 ms, so a peak that lasts under that can be missed) and must not exceed 1500. The
+//   mounted count of the following state (before the wheel) is reported for information. Before
+//   the conversation lost keyboard focus this walked an item cursor 150 entries back, so figures
+//   from before and after are not strictly comparable.
 // - drag (mvp-chrome-and-keys task 10.7, spec tui-layout "Scrollbar drag", scenario "Smooth to
 //   draw"): a 5000-item session following the bottom, the scroll bar on (the default; the theme
 //   is flat here, so the thumb is found by its glyph), a primary press on the thumb, then drag
@@ -84,7 +86,7 @@
 //   --wheel-rate <n>      wheel reports per second (default 60);  --wheel-seconds <n>  default 3
 //   --stream-scale <n>    fake-agent --delay-scale for stream-long (default 3.3)
 //   --stream-seconds <n>  default 10
-//   --items-budget <n>    items of the budget phase, default 1000;  --budget-up <n>  Up keys, default 150
+//   --items-budget <n>    items of the budget phase, default 1000;  --budget-up <n>  wheel notches, default 150
 //   --drag-seconds <n>    the drag phase's length (default 10)
 //   --shown-timeout <s>   the longest wait for the last item (default 300); a run also counts it
 //                         as never shown once the app has been idle for 2 s without it
@@ -566,11 +568,11 @@ async function streamPhase(o: Options): Promise<StreamRun> {
 }
 
 interface BudgetRun {
-  /** Mounted renderables while following, before the Up keys. */
+  /** Mounted renderables while following, before the wheel notches. */
   following: number;
-  /** The largest count logged from the first Up key to the end (see the header). */
+  /** The largest count logged from the first wheel notch to the end (see the header). */
   max: number;
-  /** The count after each step: the Up keys, the toggle, then the three density switches. */
+  /** The count after each step: the wheel notches, the toggle, then the three density switches. */
   steps: number[];
   errors: number;
 }
@@ -592,13 +594,15 @@ async function budgetPhase(o: Options): Promise<BudgetRun> {
     };
     const following = await step();
     const from = Date.now();
-    s.sendKeys("Tab");
-    for (let i = 0; i < o.budgetUp; i++) s.sendKeys("Up");
+    // The conversation takes no keys: the wheel scrolls back, a click toggles a tool call's line
+    // and Ctrl+G (BEL) cycles the density.
+    for (let i = 0; i < o.budgetUp; i++) s.mouseWheel(10, 5, 64);
     const steps = [await step()];
-    s.sendKeys("Enter");
+    const call = s.screenText().findIndex((l, y) => y > 0 && /#\d+\s*$/.test(l) && !l.includes("\u256d"));
+    if (call >= 0) s.mouseClick(10, call);
     steps.push(await step());
     for (let i = 0; i < 3; i++) {
-      s.sendKeys({ text: "v" });
+      s.write("\x07");
       steps.push(await step());
     }
     const counts = tail.of("mounted", from).map((e) => Number(e["count"]));

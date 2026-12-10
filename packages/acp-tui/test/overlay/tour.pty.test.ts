@@ -1,8 +1,8 @@
 // Phase-1a S6 task 13.5, a keyboard-only tour at 63x21 with
 // `--mouse off` (no `--spike` since mvp-chrome-and-keys task 7.5) against fake-agent's `basic` scenario: with the
-// permission card open, Tab into the conversation, first and last item,
-// expand and collapse a thought, pick `First item` from the palette, then Tab
-// to the card and answer it with `3` then Enter. No mouse report is sent.
+// permission card open, Esc to the prompt box, Home and End to the first and last item,
+// Ctrl+O to expand and collapse the latest tool call, pick `Previous prompt` from the palette,
+// then Tab to the card and answer it with `3` then Enter. No mouse report is sent.
 import { afterEach, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
 import { cardRows, READY, statusRow, withoutBar } from "../pty/regions.ts";
@@ -15,7 +15,6 @@ afterEach(async () => {
   session = undefined;
 });
 
-const THOUGHT_TEXT = "Considering the safest way";
 const ACCENT_FG = 4; // the `accent` token: ANSI blue
 
 /** The card has focus: its option numbers are drawn in the accent colour (muted without focus). */
@@ -25,7 +24,7 @@ function cardFocused(s: PtySession): boolean {
   return s.cell(s.term.buffer.active.baseY + y, s.screenText()[y]!.indexOf("1 allow once"))?.getFgColor() === ACCENT_FG;
 }
 
-test("keyboard-only tour with --mouse off: expand, collapse, first and last, palette pick, answer with 3 then Enter", async () => {
+test("keyboard-only tour with --mouse off: Home and End, Ctrl+O, palette pick, answer with 3 then Enter", async () => {
   const run = startChrome({ scenario: "basic", args: ["--mouse", "off"] });
   session = run.s;
   const s = run.s;
@@ -38,24 +37,25 @@ test("keyboard-only tour with --mouse off: expand, collapse, first and last, pal
   // Row 3: the user card's text, below the top margin and its padding row.
   const conversationTop = () => withoutBar(s.screenText())[2] ?? "";
 
-  // The card took focus (the prompt box was empty). Tab to the prompt box, Tab to the conversation.
-  s.sendKeys("Tab", "Tab");
+  // The card took focus (the prompt box was empty). Tab to the prompt box (the conversation takes
+  // no keyboard focus; Home and End scroll it from an empty prompt box).
+  s.sendKeys("Tab");
+  await s.waitFor(() => !cardFocused(s), 3000);
   // First item: the user's prompt at the top; last item: the edit's tool line at the bottom.
   s.sendKeys("Home");
   await s.waitFor(() => conversationTop() === "   go", 3000);
-  expect(statusRow(s)).toMatch(/scrolled/);
   s.sendKeys("End");
   // The edit's line is the conversation's last, above the activity bar's blank row (kept at 63x21
   // with this card, which has no preview; day-one-feedback task group 13).
   await s.waitFor(() => rowOf(s, /^ {2}← \S edit {5}Edit src\/index\.ts/) === rowOf(s, /^ {4}(?:\w+ )?Edit src\/index\.ts · awaiting permission +running \d+s$/) - 2, 3000);
 
-  // Up twice reaches the thought; Enter expands it in place, Enter again collapses it.
-  s.sendKeys("Up", "Up", "Enter");
-  await s.waitFor(THOUGHT_TEXT, 3000);
-  s.sendKeys("Enter");
-  await s.waitFor(() => rowOf(s, THOUGHT_TEXT) < 0, 3000);
+  // Ctrl+O expands the latest tool call in place (its diff has not arrived: no content) and again collapses it.
+  s.sendKeys("Ctrl+O");
+  await s.waitFor("(no content)", 3000);
+  s.sendKeys("Ctrl+O");
+  await s.waitFor(() => rowOf(s, "(no content)") < 0, 3000);
 
-  // The palette: pick `First item`; it runs in the conversation, which keeps focus.
+  // The palette: pick `Previous prompt`; it scrolls the conversation and focus stays in the prompt box.
   s.sendKeys("Ctrl+P");
   await s.waitFor(/Commands \d+/, 3000);
   // The permission card is open, so its commands are listed too (below the first page here).
@@ -63,16 +63,15 @@ test("keyboard-only tour with --mouse off: expand, collapse, first and last, pal
   await s.waitFor(() => boxRows(s, "Commands").some((r) => r.includes("Select reject once")), 3000);
   s.write("\x15"); // Ctrl+U clears the filter
   await s.waitFor(() => boxRows(s, "Commands").some((r) => r.includes("type to filter commands")), 3000);
-  s.sendKeys({ text: "first item" });
-  // `First item` (the conversation) and `First item of the conversation` (the prompt box), in that order.
-  await s.waitFor(/Commands 2 /, 3000);
+  s.sendKeys({ text: "previous prompt" });
+  await s.waitFor(/Commands 1 /, 3000);
   s.sendKeys("Enter");
   await s.waitFor(() => boxRows(s, "Commands").length === 0 && conversationTop() === "   go", 3000);
-  // Still in the conversation: End goes back to the last item.
+  // Still in the prompt box (empty): End goes back to the last item.
   s.sendKeys("End");
-  await s.waitFor(() => conversationTop() !== "  go", 3000);
+  await s.waitFor(() => conversationTop() !== "   go", 3000);
 
-  // Tab from the conversation to the card; 3 then Enter answers option 3. All three in one write:
+  // Tab from the prompt box to the card; 3 then Enter answers option 3. All three in one write:
   // each key reaches the focus the one before it left (mvp-chrome-and-keys task 3.5).
   // The tour runs faster than a person: wait out the card's 300 ms typing guard, which would
   // (rightly) swallow a digit typed this soon after the card appeared.

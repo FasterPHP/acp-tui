@@ -442,7 +442,7 @@
     },
     "density": {
       "default": "focus",
-      "description": "How much of the conversation a session starts by showing: \"compact\" - one line per tool call, thought or plan, runs of reads and searches grouped, failures included; \"verbose\" - everything expanded, nothing grouped; \"focus\" - each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages. From most shown to least they are verbose, compact and focus; the v key in the conversation cycles them.",
+      "description": "How much of the conversation a session starts by showing: \"compact\" - one line per tool call, thought or plan, runs of reads and searches grouped, failures included; \"verbose\" - everything expanded, nothing grouped; \"focus\" - each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages. From most shown to least they are verbose, compact and focus; ctrl+g (and the palette's Cycle the density) cycles them.",
       "type": "string",
       "enum": [
         "compact",
@@ -703,11 +703,11 @@
                   "$ref": "#/$defs/textTokenValue"
                 },
                 "user": {
-                  "description": "the user card's bar; under the flat style also the conversation cursor's inverse block on a user message (defaults to accent's colour)",
+                  "description": "the user card's bar (defaults to accent's colour)",
                   "$ref": "#/$defs/textTokenValue"
                 },
                 "agent": {
-                  "description": "the agent message's gutter glyph, blank unless glyphs.overrides sets gutter.agent; under the flat style, the conversation cursor's inverse gutter on an agent message",
+                  "description": "the agent message's gutter glyph, blank unless glyphs.overrides sets gutter.agent",
                   "$ref": "#/$defs/textTokenValue"
                 },
                 "thought": {
@@ -967,15 +967,15 @@
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.overlay": {
-                  "description": "overlays: the session list, the link chooser and the @ file picker (the palette, pickers and key help are on the default background); derived at surface.card's step",
+                  "description": "overlays: the session list and the @ file picker (the palette, pickers and key help are on the default background); derived at surface.card's step",
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.cursor": {
-                  "description": "the conversation cursor's gutter bar (its colour), and the highlighted row of an overlay list (a fill)",
+                  "description": "the highlighted row of an overlay list, and the hover mark in the conversation (a fill)",
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.cursor.faint": {
-                  "description": "the faint fill across the item under the conversation cursor, beside its bar",
+                  "description": "no longer drawn (the conversation has no item cursor); kept so that a theme setting it still loads",
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.selection": {
@@ -1619,7 +1619,15 @@
                   "keyHelp",
                   "configProblems",
                   "addDirectory",
-                  "moveToPaseo"
+                  "moveToPaseo",
+                  "cycleDensity",
+                  "previousPrompt",
+                  "nextPrompt",
+                  "previousTool",
+                  "nextTool",
+                  "copyItem",
+                  "copyItemMarkdown",
+                  "export"
                 ]
               },
               {
@@ -1627,7 +1635,7 @@
               }
             ]
           },
-          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo."
+          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, copyItem, copyItemMarkdown, export."
         },
         "prompt": {
           "type": "object",
@@ -1668,47 +1676,6 @@
             ]
           },
           "description": "Keys of the prompt context, each mapped to one of its actions or to null to remove the binding. Its actions: submit, newline, lineUp, lineDown, palette, agentCommands, first, last, paste, selectLeft, selectRight, selectUp, selectDown, selectHome, selectEnd, selectWordLeft, selectWordRight, selectAll, cut, undo, redo."
-        },
-        "conversation": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "up",
-                  "down",
-                  "first",
-                  "last",
-                  "toggle",
-                  "back",
-                  "copyItem",
-                  "copyItemMarkdown",
-                  "export",
-                  "cycleDensity",
-                  "previousPrompt",
-                  "nextPrompt",
-                  "previousTool",
-                  "nextTool",
-                  "openLink",
-                  "expandOutput",
-                  "extendUp",
-                  "extendDown",
-                  "extendPageUp",
-                  "extendPageDown",
-                  "extendFirst",
-                  "extendLast"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": "Keys of the conversation context, each mapped to one of its actions or to null to remove the binding. Its actions: up, down, first, last, toggle, back, copyItem, copyItemMarkdown, export, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, openLink, expandOutput, extendUp, extendDown, extendPageUp, extendPageDown, extendFirst, extendLast."
         },
         "card": {
           "type": "object",
@@ -1843,7 +1810,13 @@
                 "enum": [
                   "copy",
                   "copyRich",
-                  "clear"
+                  "clear",
+                  "extendUp",
+                  "extendDown",
+                  "extendPageUp",
+                  "extendPageDown",
+                  "extendFirst",
+                  "extendLast"
                 ]
               },
               {
@@ -1851,7 +1824,7 @@
               }
             ]
           },
-          "description": "Keys of the selection context, each mapped to one of its actions or to null to remove the binding. Its actions: copy, copyRich, clear."
+          "description": "Keys of the selection context, each mapped to one of its actions or to null to remove the binding. Its actions: copy, copyRich, clear, extendUp, extendDown, extendPageUp, extendPageDown, extendFirst, extendLast."
         },
         "find": {
           "type": "object",

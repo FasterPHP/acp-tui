@@ -48,27 +48,25 @@ async function allRows(s: PtySession, title: string | RegExp): Promise<string[]>
   return seen;
 }
 
-const HINTS = [
-  "Conversation (shortcuts apply while selected)",
-  "Prompt (shortcuts apply while selected)",
-];
+const HINTS = ["Prompt (shortcuts apply while selected)"];
 
 describe("group headings carry the hint (task 13.11)", () => {
   for (const [cols, rows] of [
     [63, 21],
     [100, 110],
   ] as const) {
-    test(`Palette and key help at ${cols}x${rows}: the key column holds the key alone, the Conversation and Prompt headings say where their keys work, and Session and Selection say nothing`, async () => {
+    test(`Palette and key help at ${cols}x${rows}: the key column holds the key alone, the Prompt heading says where its keys work, and Conversation, Session and Selection say nothing`, async () => {
       const run = start({ scenario: "config-options", cols, rows });
       await run.s.waitFor(READY, 10000);
       run.s.sendKeys("Ctrl+P");
       await run.s.waitFor(/Commands \d+/, 3000);
       const palette = await allRows(run.s, "Commands");
       for (const heading of HINTS) expect(palette).toContain(heading);
+      expect(palette).toContain("Conversation");
       expect(palette).toContain("Session");
       expect(palette).toContain("Selection");
       expect(palette.filter((r) => r.includes(" · "))).toEqual([]);
-      expect(palette).toContainEqual(expect.stringMatching(/^Cycle the density +v$/));
+      expect(palette).toContainEqual(expect.stringMatching(/^Cycle the density +ctrl\+g$/));
       expect(palette).toContainEqual(expect.stringMatching(/^Cut the selection +ctrl\+x super\+x$/));
       run.s.sendKeys("Esc");
       await run.s.waitFor(() => !paletteOpen(run.s), 3000);
@@ -78,17 +76,17 @@ describe("group headings carry the hint (task 13.11)", () => {
       const help = await allRows(run.s, /Keys \d+/);
       for (const heading of [
         "Prompt box (shortcuts apply while selected)",
-        "Conversation (shortcuts apply while selected)",
         "Permission card (shortcuts apply while it is open)",
         "Find bar (shortcuts apply while it is open)",
         "Lists (shortcuts apply while one is open)",
       ]) {
         expect(help).toContain(heading);
       }
+      expect(help).toContain("Conversation");
       expect(help).toContain("Anywhere");
       expect(help).toContain("Selection");
       expect(help.filter((r) => r.includes(" · "))).toEqual([]);
-      expect(help).toContainEqual(expect.stringMatching(/^Cycle the density +v$/));
+      expect(help).toContainEqual(expect.stringMatching(/^Cycle the density +ctrl\+g$/));
       expect(help).toContainEqual(expect.stringMatching(/^Send the prompt +enter$/));
     }, 60000);
   }

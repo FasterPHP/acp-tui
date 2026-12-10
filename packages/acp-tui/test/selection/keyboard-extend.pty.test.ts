@@ -1,7 +1,7 @@
-// paseo-skill-and-feedback (design D2; specs tui-selection "Selection extended from the keyboard",
-// "Keyboard selection starts at the cursor", tui-keymap "Conversation keys" "Shift keys by
-// focus"): Shift with Up, Down, PgUp, PgDn, Home and End extends the conversation's selection, in
-// the real CLI under a PTY. The copy is read back from OSC 52 (./pty.ts); the keys never copy by
+// paseo-skill-and-feedback (design D2 and round 2; specs tui-selection "Selection extended from the
+// keyboard", tui-keymap "Keys follow a conversation selection" and "Shift keys by selection"): Shift
+// with Up, Down, PgUp, PgDn, Home and End extends a conversation selection made with the mouse,
+// while the prompt box keeps focus, in the real CLI under a PTY. The copy is read back from OSC 52 (./pty.ts); the keys never copy by
 // themselves, so each test copies with Ctrl+C, once the debug log's `selection_extend` event says
 // the free end has moved (a key that scrolls places it a frame later). The twelve Shift+PgDn
 // presses' frame budget is in keyboard-extend.pty.timing.test.ts.
@@ -35,50 +35,98 @@ async function shift(r: CliRun, key: keyof typeof SHIFT): Promise<void> {
 }
 
 const PROMPT = "give me things to copy";
-const PHP_END = "    }\n}";
 
-/** copy-fixtures at 60x20, answered, with the conversation focused and its cursor on the first
- *  item (the prompt, shown at the top). */
+/** copy-fixtures at 60x20, answered, scrolled to the first item (Home in the empty prompt box; the
+ *  prompt is shown at the top). The prompt box keeps focus throughout: the conversation takes none. */
 async function fixtures(): Promise<CliRun> {
   const r = startCli({ scenario: "copy-fixtures", cols: 60, rows: 20, env: localEnv() });
   run = r;
   const s = r.session;
   await sendPrompt(s, PROMPT);
   await s.waitFor((p) => p.screenText().some((l) => l.startsWith("  ● third item")) && READY.test(p.screenText().join("\n")), 15000);
-  s.sendKeys("Tab");
   s.sendKeys("Home");
   await s.waitFor((p) => p.screenText()[2]!.startsWith(`   ${PROMPT}`), 5000);
   return r;
 }
 
-describe("Keyboard selection starts at the cursor", () => {
-  test("Start downwards: Shift+Down on the user message selects from its start to one row further", async () => {
+/** Drags along one row from column `from` to column `to` (either way round) and waits for the
+ *  copy on release, the `n`th; returns its text. */
+async function drag(s: PtySession, row: number, from: number, to: number, n: number): Promise<string> {
+  s.mousePress(from, row);
+  s.mouseMove(to, row, "left");
+  s.mouseRelease(to, row);
+  return copied(s, n);
+}
+
+/** Selects the prompt (the first item, on row 2) with a drag from its start: copy 1. */
+async function selectPrompt(r: CliRun): Promise<void> {
+  expect(await drag(r.session, 2, 3, 3 + PROMPT.length - 1, 1)).toBe(PROMPT);
+}
+
+/** Selects the last item, `● third item`, with a drag from its end back to its start, so the
+ *  selection's fixed end is at its end: copy 1. */
+async function selectLast(r: CliRun): Promise<void> {
+  const s = r.session;
+  s.sendKeys("End");
+  await s.waitFor((p) => p.screenText().some((l) => l.startsWith("  ● third item")), 5000);
+  const row = s.screenText().findIndex((l) => l.startsWith("  ● third item"));
+  expect(await drag(s, row, "  ● third item".length - 1, 4, 1)).toBe("third item");
+}
+
+describe("Keyboard selection needs a conversation selection", () => {
+  test("No selection to extend: with `hello` in the prompt box and nothing selected in the conversation, Shift+Up is the prompt box's", async () => {
     const r = await fixtures();
-    await shift(r, "down");
-    r.session.sendKeys("Ctrl+C");
-    expect(await copied(r.session, 1)).toBe(PROMPT);
+    const s = r.session;
+    s.sendKeys({ text: "hello" });
+    await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("hello"), 5000);
+    s.write(SHIFT.up);
+    s.sendKeys("Ctrl+C");
+    // The prompt box handled it (on its only line, Shift+Up selects nothing there): the next
+    // character is typed after the draft, and the conversation moved and copied nothing.
+    s.sendKeys({ text: "!" });
+    await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("hello!"), 5000);
+    expect(r.events("selection_extend")).toHaveLength(0);
+    expect(osc52Payloads(s.rawOutput())).toEqual([]);
   }, 40000);
 
-  test("Start upwards: Shift+Up on an agent message selects from its end to one row above", async () => {
+  test("Start with the mouse: a drag over the prompt, then Shift+Down, keeps the drag's start and moves its end a row", async () => {
     const r = await fixtures();
-    r.session.sendKeys("Down");
-    await shift(r, "up");
+    await selectPrompt(r);
+    await shift(r, "down");
     r.session.sendKeys("Ctrl+C");
-    // The PHP block's last two rows are `    }` and `}`: from the end of the row above the last.
-    expect(await copied(r.session, 1)).toBe("\n}");
+    // One press reaches the next row with text: the card's padding and the code block's header
+    // row, which add nothing to the copy, are passed in the same press.
+    expect(await copied(r.session, 2)).toBe(`${PROMPT}\n\n<?php`);
+  }, 40000);
+
+  test("Typing after a selection: the selection is cleared and the character reaches the prompt box", async () => {
+    const r = await fixtures();
+    const s = r.session;
+    await selectPrompt(r);
+    s.sendKeys({ text: "v" });
+    await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("v"), 5000);
+    // Nothing is selected any more: Ctrl+C copies nothing, and a Shift key extends nothing.
+    s.write(SHIFT.down);
+    s.sendKeys("Ctrl+C");
+    s.sendKeys({ text: "w" });
+    await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("vw"), 5000);
+    expect(osc52Payloads(s.rawOutput())).toHaveLength(1);
+    expect(r.events("selection_extend")).toHaveLength(0);
   }, 40000);
 });
 
 describe("Selection extended from the keyboard", () => {
   test("Shift+Down keeps going: each press moves the free end one more row, and nothing is copied until Ctrl+C", async () => {
     const r = await fixtures();
-    r.session.sendKeys("Down");
+    await selectPrompt(r);
     await shift(r, "down");
     await shift(r, "down");
     await shift(r, "down");
-    expect(osc52Payloads(r.session.rawOutput())).toEqual([]);
+    expect(osc52Payloads(r.session.rawOutput())).toHaveLength(1);
     r.session.sendKeys("Ctrl+C");
-    expect(await copied(r.session, 1)).toBe("<?php\n\ndeclare(strict_types=1);\n");
+    const text = await copied(r.session, 2);
+    expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
+    expect(text.split("\n").length).toBeGreaterThanOrEqual(4);
   }, 40000);
 
   test("Extend a drag: two dragged lines and three Shift+Down presses, starting where the drag started", async () => {
@@ -92,7 +140,7 @@ describe("Selection extended from the keyboard", () => {
     s.mouseRelease(6, row + 2);
     const dragged = await copied(s, 1);
     expect(dragged).toBe("declare(strict_types=1);\n\nfin");
-    // A click keeps the keyboard focus where it was: the conversation.
+    // The prompt box kept focus; the Shift keys follow the conversation's selection.
     await shift(r, "down");
     await shift(r, "down");
     await shift(r, "down");
@@ -104,22 +152,22 @@ describe("Selection extended from the keyboard", () => {
 
   test("To the end: from the first item, Shift+End selects to the end of the last item and shows it", async () => {
     const r = await fixtures();
-    await shift(r, "down");
+    await selectPrompt(r);
     await shift(r, "end");
     await r.session.waitFor((p) => p.screenText().some((l) => l.startsWith("  ● third item")), 5000);
     r.session.sendKeys("Ctrl+C");
-    const text = await copied(r.session, 1);
+    const text = await copied(r.session, 2);
     expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
     expect(text.endsWith("● third item")).toBe(true);
   }, 40000);
 
   test("Shift+Home from the last item selects back to the start of the first, scrolled into view", async () => {
     const r = await fixtures();
-    r.session.sendKeys("End");
+    await selectLast(r);
     await shift(r, "home");
     await r.session.waitFor((p) => p.screenText()[2]!.startsWith(`   ${PROMPT}`), 5000);
     r.session.sendKeys("Ctrl+C");
-    const text = await copied(r.session, 1);
+    const text = await copied(r.session, 2);
     expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
     expect(text.endsWith("● third item")).toBe(true);
   }, 40000);
@@ -127,19 +175,20 @@ describe("Selection extended from the keyboard", () => {
   test("Shift+PgDn scrolls the conversation and moves the free end by a page, and Shift+PgUp back", async () => {
     const r = await fixtures();
     const s = r.session;
+    await selectPrompt(r);
     await shift(r, "pageDown");
     await shift(r, "pageDown");
     // Off the top: the prompt's row has scrolled away.
     await s.waitFor((p) => !p.screenText()[2]!.startsWith(`   ${PROMPT}`), 5000);
     s.sendKeys("Ctrl+C");
-    const text = await copied(s, 1);
+    const text = await copied(s, 2);
     expect(text.startsWith(`${PROMPT}\n\n<?php\n\ndeclare`)).toBe(true);
     expect(text.split("\n").length).toBeGreaterThanOrEqual(12);
     // Shift+PgUp twice brings the free end back up: the selection shrinks to the prompt's rows.
     await shift(r, "pageUp");
     await shift(r, "pageUp");
     s.sendKeys("Ctrl+C");
-    const back = await copied(s, 2);
+    const back = await copied(s, 3);
     expect(back.length).toBeLessThan(text.length);
     expect(PROMPT.startsWith(back) || back.startsWith(PROMPT)).toBe(true);
   }, 40000);
@@ -148,40 +197,38 @@ describe("Selection extended from the keyboard", () => {
 describe("The ends of the conversation", () => {
   test("Shift+PgDn past the end reaches the end of the last item", async () => {
     const r = await fixtures();
+    await selectPrompt(r);
     for (let i = 0; i < 8; i++) await shift(r, "pageDown");
     r.session.sendKeys("Ctrl+C");
-    const text = await copied(r.session, 1);
+    const text = await copied(r.session, 2);
     expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
     expect(text.endsWith("● third item")).toBe(true);
   }, 40000);
 
   test("Shift+PgUp past the top reaches the start of the first item", async () => {
     const r = await fixtures();
-    r.session.sendKeys("End");
-    await r.session.waitFor((p) => p.screenText().some((l) => l.startsWith("  ● third item")), 5000);
+    await selectLast(r);
     for (let i = 0; i < 8; i++) await shift(r, "pageUp");
     r.session.sendKeys("Ctrl+C");
-    const text = await copied(r.session, 1);
+    const text = await copied(r.session, 2);
     expect(text.startsWith(`${PROMPT}\n\n<?php\n`)).toBe(true);
     expect(text.endsWith("● third item")).toBe(true);
   }, 40000);
 });
 
-describe("Shift keys by focus", () => {
-  test("Shift+Home in the prompt box selects its text; after Tab, Shift+Up starts a selection in the conversation and the draft is unchanged", async () => {
+describe("Shift keys by selection", () => {
+  test("Shift+Home in the prompt box selects its text; after a drag in the conversation, Shift+Down extends that selection and the draft is unchanged", async () => {
     const r = await fixtures();
     const s = r.session;
-    s.sendKeys("Tab");
     s.sendKeys({ text: "hello" });
     await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("hello"), 5000);
     s.write(SHIFT.home);
     s.sendKeys("Ctrl+C");
     expect(await copied(s, 1)).toBe("hello");
-    s.sendKeys("Tab");
-    await shift(r, "up");
+    expect(await drag(s, 2, 3, 3 + PROMPT.length - 1, 2)).toBe(PROMPT);
+    await shift(r, "down");
     s.sendKeys("Ctrl+C");
-    // The cursor is on the prompt (the first item): from its end, one row up, is all of it.
-    expect(await copied(s, 2)).toBe(PROMPT);
+    expect((await copied(s, 3)).startsWith(`${PROMPT}\n`)).toBe(true);
     expect(promptText(s)[0]).toStartWith("hello");
   }, 40000);
 });
@@ -211,7 +258,6 @@ describe("A collapsed line under Shift+Down", () => {
     s.mouseMove(x + "Task 1 started".length, row, "left");
     s.mouseRelease(x + "Task 1 started".length, row);
     expect(await copied(s, 1)).toBe("Task 1 started.");
-    s.sendKeys("Tab");
     return r;
   }
 

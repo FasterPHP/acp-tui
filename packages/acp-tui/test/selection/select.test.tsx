@@ -69,9 +69,11 @@ async function mount(height = 70, options: { copyOnRelease?: boolean } = {}) {
   });
   const spike = createSelection({ copier, ...options });
   let catalogue: () => CatalogueEntry[] = () => [];
+  let run: (name: string) => unknown = () => null;
   const Catalogue = () => {
     const { keymap, keyMap } = useKeys();
     catalogue = () => commandCatalogue(keymap, keyMap);
+    run = (name) => keymap.runCommand(name);
     return null;
   };
   const overlay = () => (
@@ -114,7 +116,7 @@ async function mount(height = 70, options: { copyOnRelease?: boolean } = {}) {
     }
     return false;
   };
-  return { copied, frame, row, selected, mouse: setup.mockMouse, keys: setup.mockInput, tool, catalogue: () => catalogue() };
+  return { copied, frame, row, selected, mouse: setup.mockMouse, keys: setup.mockInput, tool, catalogue: () => catalogue(), run: (name: string) => run(name) };
 }
 
 function message(source: string): AgentMessageItem {
@@ -233,30 +235,39 @@ describe("selection (phase-1a task 14.2)", () => {
     expect(store!.ui.armed).toBeNull();
   });
 
-  test("y and Y copy the item under the conversation cursor as plain text and as Markdown", async () => {
+  test("Copy the last answer, from the palette: the last agent message as plain text and as Markdown, whatever is clicked", async () => {
     const app = await mount();
     const row = await app.row("  │ Field ");
-    // Tab focuses the conversation; the click puts the cursor on the table and keeps that focus (a
-    // click never moves keyboard focus, mvp-chrome-and-keys task 3.3).
-    store!.setFocus("conversation");
+    // A click on another item changes nothing: there is no item cursor, and focus stays in the prompt box.
     await app.mouse.click(4, row);
     await app.frame();
-    expect(store!.ui.focus).toBe("conversation");
-    app.keys.pressKey("y");
+    expect(store!.ui.focus).toBe("prompt");
+    app.run("global.copyItem");
     await app.frame();
-    expect(app.copied.at(-1)).toEqual({ text: golden("table.txt"), trigger: "y" });
-    app.keys.pressKey("Y", { shift: true });
+    expect(app.copied.at(-1)).toEqual({ text: golden("list.txt"), trigger: "copyItem" });
+    app.run("global.copyItemMarkdown");
     await app.frame();
-    expect(app.copied.at(-1)).toEqual({ text: itemMarkdown(message(COPY_FIXTURES.table)), trigger: "Y" });
+    expect(app.copied.at(-1)).toEqual({ text: itemMarkdown(message(COPY_FIXTURES.list)), trigger: "copyItemMarkdown" });
+  });
+
+  test("Ctrl+C after a click copies nothing: a click selects no text and there is no item to fall back on", async () => {
+    const app = await mount();
+    const row = await app.row("  │ Field ");
+    await app.mouse.click(4, row);
+    await app.frame();
+    const before = app.copied.length;
+    app.keys.pressCtrlC();
+    await app.frame();
+    expect(app.copied).toHaveLength(before);
   });
 
   test("the command palette lists the new commands with their keys", async () => {
     const app = await mount();
     const items = paletteItems(app.catalogue(), { configOptions: [], mouse: "full", permissionOptions: [] });
     const find = (id: string) => items.find((i) => i.id === id);
-    expect(find("conversation.copyItem")).toMatchObject({ group: "Conversation", title: "Copy the item as plain text", keys: ["y"] });
-    expect(find("conversation.copyItemMarkdown")).toMatchObject({ group: "Conversation", keys: ["shift+y"] });
-    expect(find("selection.copy")).toMatchObject({ group: "Selection", title: "Copy the selection, or the item under the cursor", keys: ["ctrl+c", "super+c"] });
+    expect(find("global.copyItem")).toMatchObject({ group: "Conversation", title: "Copy the last answer", keys: [] });
+    expect(find("global.copyItemMarkdown")).toMatchObject({ group: "Conversation", title: "Copy the last answer as Markdown", keys: [] });
+    expect(find("selection.copy")).toMatchObject({ group: "Selection", title: "Copy the selection", keys: ["ctrl+c", "super+c"] });
     // Rich copy (mvp-conversation task 5.7): copy, copyRich, copyItem and copyItemMarkdown are
     // all palette commands.
     expect(find("selection.copyRich")).toMatchObject({ group: "Selection", keys: ["ctrl+shift+c"] });

@@ -250,7 +250,7 @@ describe("Select all in the prompt box (day-two-feedback task 13.3)", () => {
   }, 30000);
 
   // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
-  test.skipIf(WINDOWS)("Ctrl+A draws the selection, and with the conversation focused it does nothing", async () => {
+  test.skipIf(WINDOWS)("Ctrl+A draws the selection, Esc clears it, and Ctrl+A with nothing in the prompt box selected afterwards draws it again", async () => {
     const s = start({ colours: COLOURS }).session;
     await typed(s, "hello world");
     const { y, x } = where(s, "hello world");
@@ -260,12 +260,8 @@ describe("Select all in the prompt box (day-two-feedback task 13.3)", () => {
     for (let i = 0; i < 11; i++) expect(cell(s, x + i, y).bg).toBe(fill);
     s.sendKeys("Esc");
     await s.waitFor(() => cell(s, x, y).bg === null, 5000);
-    // Focus the conversation (Tab) and press Ctrl+A: nothing is selected in the prompt box.
-    s.sendKeys("Tab");
-    await Bun.sleep(200);
     s.sendKeys({ text: CTRL_A });
-    await Bun.sleep(300);
-    expect(cell(s, x, y).bg).toBeNull();
+    await s.waitFor(() => cell(s, x, y).bg === fill, 5000);
     expect(promptText(s)[0]).toBe("hello world");
   }, 30000);
 });

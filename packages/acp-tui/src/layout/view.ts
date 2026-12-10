@@ -9,9 +9,10 @@ import { profileFor } from "../agent/harness-profiles.ts";
 import type { MousePolicy } from "../renderer/options.ts";
 import type { HintRule } from "./modules.ts";
 
-/** Which region has keyboard focus. Task 8.3 adds Tab into the conversation. `overlay` is the
- *  command palette, a picker, key help or the session list; `find` is the find bar. */
-export type Focus = "prompt" | "conversation" | "card" | "overlay" | "find";
+/** Which region has keyboard focus. The conversation never has it (paseo-skill-and-feedback design
+ *  D10): its keys follow a selection in it. `overlay` is the command palette, a picker, key help
+ *  or the session list; `find` is the find bar. */
+export type Focus = "prompt" | "card" | "overlay" | "find";
 
 /** A two-press state waiting for its second press (design D7: shown by `turn-state`). */
 export interface ArmedState {

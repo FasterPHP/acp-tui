@@ -15,6 +15,8 @@ import type { AppActions, AppContextValue } from "../../../src/app/context.ts";
 import { DEFAULT_LAYOUT, resolveLayout } from "../../../src/layout/layout.ts";
 import { createSessionStore, type SessionSource, type SessionStore } from "../../../src/session/store.ts";
 import { DEFAULT_THEME, resolveTheme } from "../../../src/theme/index.ts";
+import { installMouseInput } from "../../../src/renderer/mouse.ts";
+import { DEFAULT_WHEEL } from "../../../src/renderer/wheel.ts";
 
 type Setup = Awaited<ReturnType<typeof testRender>>;
 let setup: Setup | undefined;
@@ -50,6 +52,7 @@ async function mount() {
     height: 30,
     screenMode: "alternate-screen",
   });
+  installMouseInput(setup.renderer, { policy: () => "full", wheel: DEFAULT_WHEEL });
   const s = source();
   let at = 0;
   s.dispatch({ type: "session_created", at: at++, cwd: "/home/x/proj", agentInfo: { name: "fake-agent", version: "1" }, response: { sessionId: "s" } });
@@ -81,7 +84,16 @@ async function mount() {
     else keys.pressKey(name, modifiers);
     return frame();
   };
-  return { frame, message, call, key };
+  /** Click the first conversation row matching `pattern` (the conversation takes no focus: a click
+   *  toggles the entry under it). */
+  const click = async (pattern: RegExp) => {
+    const rows = (await frame()).split("\n");
+    const y = rows.findIndex((r) => pattern.test(r));
+    if (y < 0) throw new Error(`no row matching ${pattern}:\n${rows.join("\n")}`);
+    await setup!.mockMouse.click(4, y);
+    return frame();
+  };
+  return { frame, message, call, key, click };
 }
 
 const line = (screen: string) => screen.split("\n").find((r) => /^ {2}[▸▾] \d+ tool calls?/.test(r)) ?? null;
@@ -134,9 +146,8 @@ describe("Ctrl+O puts back what it opened (focus)", () => {
     app.call(1, "completed");
     app.call(2, "completed");
     await app.frame();
-    // Tab to the conversation (the cursor on the last entry, the line), Enter opens it.
-    await app.key("tab");
-    let screen = await app.key("return");
+    // A click on the line opens it.
+    let screen = await app.click(/^ {2}▸ 2 tool calls/);
     expect(line(screen)).toMatch(/▾ 2 tool calls/);
     const opened = screen;
     screen = await app.key("o", { ctrl: true });
@@ -154,9 +165,8 @@ describe("Ctrl+O puts back what it opened (focus)", () => {
     app.call(2, "completed");
     const pristine = await app.frame();
     await app.key("o", { ctrl: true });
-    // Tab: the cursor on the last entry, the call the press expanded; Enter collapses it.
-    await app.key("tab");
-    let screen = await app.key("return");
+    // A click on the call the press expanded collapses it.
+    let screen = await app.click(/Run step 2/);
     expect(screen).not.toContain("output of step 2");
     expect(line(screen)).toMatch(/▾ 2 tool calls/);
     // Ctrl+O expands the call again, and the next one closes the call and the line the first
@@ -172,7 +182,7 @@ describe("Ctrl+O puts back what it opened (focus)", () => {
 });
 
 describe("a density switch resets every entry", () => {
-  test("v twice and back to focus: the screen as it was before any toggle", async () => {
+  test("ctrl+g twice and back to focus: the screen as it was before any toggle", async () => {
     const app = await mount();
     app.message("m1", "Working on it.");
     app.call(1, "completed");
@@ -180,24 +190,22 @@ describe("a density switch resets every entry", () => {
     app.message("m2", "Done.");
     app.call(3, "completed");
     const pristine = await app.frame();
-    // Ctrl+O opens the last line; Enter on the first line opens it too.
+    // Ctrl+O opens the last line; a click on the first line opens it too.
     await app.key("o", { ctrl: true });
-    await app.key("tab");
-    for (let i = 0; i < 3; i++) await app.key("up");
-    let screen = await app.key("return");
+    let screen = await app.click(/^ {2}▸ 2 tool calls/);
     expect(screen.split("\n").filter((r) => /^ {2}▾ /.test(r))).toHaveLength(2);
 
     // compact: every call collapsed, step 3 included.
-    screen = await app.key("v");
+    screen = await app.key("g", { ctrl: true });
     expect(screen).toContain("Run step 3");
     expect(screen).not.toContain("output of step");
     // verbose: every call expanded; Ctrl+O collapses the latest.
-    screen = await app.key("v");
+    screen = await app.key("g", { ctrl: true });
     expect(screen).toContain("output of step 1");
     screen = await app.key("o", { ctrl: true });
     expect(screen).not.toContain("output of step 3");
     // focus: every line closed, as before any toggle.
-    screen = await app.key("v");
+    screen = await app.key("g", { ctrl: true });
     expect(screen.split("\n").filter((r) => /^ {2}▾ /.test(r))).toHaveLength(0);
     expect(screen).not.toContain("Run step");
     // The conversation's rows (the chrome differs: the notice, the focus's hints).
@@ -205,8 +213,8 @@ describe("a density switch resets every entry", () => {
     expect(conversation(screen)).toEqual(conversation(pristine));
     // On round through compact to verbose: step 3, collapsed there before, is expanded with the
     // others (spec "The user's toggle wins").
-    await app.key("v");
-    screen = await app.key("v");
+    await app.key("g", { ctrl: true });
+    screen = await app.key("g", { ctrl: true });
     expect(screen).toContain("output of step 3");
   });
 });

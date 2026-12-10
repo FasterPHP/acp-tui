@@ -2,8 +2,7 @@
 // is harmless"), active only with `TERMINAL_EMULATOR=JetBrains-JediTerm`
 // (both PhpStorm terminals). JediTerm has been seen to send cursor-key
 // sequences along with wheel reports (JediTerm PR #1210's symptom); reaching
-// the prompt box they would move its cursor, and in the conversation they
-// would move the conversation cursor. The filter drops a cursor-key sequence
+// the prompt box they would move its cursor. The filter drops a cursor-key sequence
 // (`CSI A` to `CSI D`, or their SS3 forms) that arrives within
 // JEDITERM_WINDOW_MS of a wheel report.
 //

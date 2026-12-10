@@ -3,14 +3,16 @@
 // normalised (case, modifier order and aliases) so that two spellings of one
 // key in one context are caught as a conflict when the map is loaded.
 
-// Contexts (spec tui-keymap "Bindings are data"): `global` works from any focus; `prompt`,
-// `conversation` and `card` are scoped to the region that has focus and outrank `global`.
+// Contexts (spec tui-keymap "Bindings are data"): `global` works from any focus; `prompt` and
+// `card` are scoped to the region that has focus and outrank `global`. The conversation takes no
+// keyboard focus and has no context of its own (paseo-skill-and-feedback design D10): its keys are
+// global, palette entries, or the `selection` context's while text in it is selected.
 // `overlay` (the command palette, pickers, key help and the session list) and `elicitation` (the
 // elicitation card) are scoped to their component; `selection` (a global layer above the others
 // while text is selected) and `find` (the find bar) are always mounted. `slash` (the slash menu's
 // completion key) is a layer above `overlay` on the same box, acting only while the slash menu is
 // open, so one key (Tab) can mean one thing there and another in the other lists.
-export const KEY_CONTEXTS = ["global", "prompt", "conversation", "card", "overlay", "slash", "elicitation", "selection", "find"] as const;
+export const KEY_CONTEXTS = ["global", "prompt", "card", "overlay", "slash", "elicitation", "selection", "find"] as const;
 export type KeyContext = (typeof KEY_CONTEXTS)[number];
 
 /**
@@ -24,7 +26,6 @@ export type KeyContext = (typeof KEY_CONTEXTS)[number];
 export const KEY_SCOPES: { readonly [C in KeyContext]: string | null } = {
   global: null,
   prompt: "shortcuts apply while selected",
-  conversation: "shortcuts apply while selected",
   card: "shortcuts apply while it is open",
   overlay: "shortcuts apply while one is open",
   slash: "shortcuts apply while it is open",
@@ -52,6 +53,13 @@ export const KEY_ACTIONS = {
   // path (the palette's `Add a directory…` and `/add-dir`, handled by src/overlay/Overlay.tsx).
   // phase-2c (design D10): `moveToPaseo` (no key) moves a direct session to Paseo (the palette's
   // `Move this session to Paseo` and `/move-to-paseo`, handled by src/overlay/Overlay.tsx).
+  // paseo-skill-and-feedback (design D10): the conversation's actions, now that it takes no
+  // keyboard focus. `cycleDensity` (Ctrl+G) switches the density (src/conversation/window/); the
+  // jumps `previousPrompt`, `nextPrompt`, `previousTool` and `nextTool` scroll from the reading
+  // position; `copyItem` and `copyItemMarkdown` copy the last answer as plain text and Markdown
+  // (src/selection/select.tsx); `export` writes the conversation as Markdown to a file
+  // (src/find/). All but `cycleDensity` have no default key: the palette lists them under
+  // `Conversation`.
   global: [
     "escape",
     "interrupt",
@@ -76,6 +84,14 @@ export const KEY_ACTIONS = {
     "configProblems",
     "addDirectory",
     "moveToPaseo",
+    "cycleDensity",
+    "previousPrompt",
+    "nextPrompt",
+    "previousTool",
+    "nextTool",
+    "copyItem",
+    "copyItemMarkdown",
+    "export",
   ],
   // Marcus, 11 October 2026 (mvp-chrome-and-keys task 12.1, design D8): `palette` (`?` at the start
   // of an empty prompt box) opens the command palette, as Ctrl+P does, and `agentCommands` (`/` in an
@@ -115,45 +131,6 @@ export const KEY_ACTIONS = {
     "cut",
     "undo",
     "redo",
-  ],
-  // The conversation while it has focus (spec tui-keymap "Conversation keys"): the cursor moves
-  // by item, `last` also resumes following, Enter toggles the item under the cursor, Esc returns
-  // to the prompt box. `copyItem` (`y`) and `copyItemMarkdown` (`Y`) copy the item under the
-  // cursor; `export` (`e`) writes the conversation as Markdown to a file. mvp-conversation:
-  // `cycleDensity` (`v`) switches the density (day-two-feedback task 13.7: the three single-density
-  // actions are gone, since naming the values in the cycle entry does not scale);
-  // `previousPrompt`, `nextPrompt` (`{`, `}`), `previousTool` and `nextTool` (`[`, `]`) jump the
-  // cursor over the whole session. mvp-rendering (task 6.3): `openLink` (`o`, design open question
-  // 6) opens the link of the item under the cursor, or lists its links (src/links/).
-  // mvp-rendering (task 9.3): `expandOutput` (`a`, "all", design open
-  // question 6) shows the tool call under the cursor's output in full, or as a snippet again.
-  // paseo-skill-and-feedback (design D2; spec tui-selection "Selection extended from the
-  // keyboard"): the `extend*` actions (Shift with Up, Down, PgUp, PgDn, Home and End) move the
-  // selection's free end by a row, a page, or to the start or end of the conversation, starting a
-  // selection at the cursor's item when there is none (src/selection/select.tsx).
-  conversation: [
-    "up",
-    "down",
-    "first",
-    "last",
-    "toggle",
-    "back",
-    "copyItem",
-    "copyItemMarkdown",
-    "export",
-    "cycleDensity",
-    "previousPrompt",
-    "nextPrompt",
-    "previousTool",
-    "nextTool",
-    "openLink",
-    "expandOutput",
-    "extendUp",
-    "extendDown",
-    "extendPageUp",
-    "extendPageDown",
-    "extendFirst",
-    "extendLast",
   ],
   // The permission card: a digit selects an option, Left and Right move the selection, Enter
   // answers with the selected option (decision 1 by Marcus before apply); Esc returns to the
@@ -211,17 +188,19 @@ export const KEY_ACTIONS = {
     "back",
   ],
   // A global layer above the others (src/selection/select.tsx): Ctrl+C (`copy`) copies the
-  // selection, else the item under the conversation cursor while the conversation has focus, else
-  // nothing, and is always consumed (mvp-conversation design D7); Ctrl+Shift+C (`copyRich`)
-  // copies a selection as plain text too, else the cursor item's Markdown (in the legacy encoding
-  // both IDEs send it as Ctrl+C's byte, so it acts as Ctrl+C there); Esc clears a selection, and
-  // with nothing selected goes on to its usual action.
-  selection: ["copy", "copyRich", "clear"],
+  // selection, else nothing, and is always consumed (mvp-conversation design D7); Ctrl+Shift+C
+  // (`copyRich`) copies a selection as plain text too (in the legacy encoding both IDEs send it as
+  // Ctrl+C's byte, so it acts as Ctrl+C there); Esc clears a selection, and with nothing selected
+  // goes on to its usual action. paseo-skill-and-feedback (design D10; spec tui-keymap "Keys follow
+  // a conversation selection"): the `extend*` actions (Shift with Up, Down, PgUp, PgDn, Home and End)
+  // move the conversation selection's free end by a row, a page, or to the start or end of the
+  // conversation; with no conversation selection they let the key through to the prompt box.
+  selection: ["copy", "copyRich", "clear", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
   // The find bar (src/find/). Enter and Shift+Enter go to the next and
   // previous hit (Shift+Enter in all three encodings: `shift+return`, `meta+return` from
   // JetBrains, and `linefeed`, the bare `\n` Zed sends; the layer is scoped to the bar, so the
   // prompt box's `linefeed` newline is untouched), Esc closes it and returns to the previous
-  // position, Tab closes it and moves focus to the conversation at the hit, Ctrl+U clears the
+  // position, Tab closes it and selects the hit (focus in the prompt box), Ctrl+U clears the
   // query; other printable keys type.
   find: ["next", "previous", "close", "conversation", "clear"],
 } as const satisfies Record<KeyContext, readonly string[]>;
@@ -258,6 +237,14 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     configProblems: "Configuration problems",
     addDirectory: "Add a directory…",
     moveToPaseo: "Move this session to Paseo",
+    cycleDensity: "Cycle the density",
+    previousPrompt: "Previous prompt",
+    nextPrompt: "Next prompt",
+    previousTool: "Previous tool call",
+    nextTool: "Next tool call",
+    copyItem: "Copy the last answer",
+    copyItemMarkdown: "Copy the last answer as Markdown",
+    export: "Export the conversation as Markdown to a file",
   },
   prompt: {
     submit: "Send the prompt",
@@ -281,30 +268,6 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     cut: "Cut the selection",
     undo: "Undo the last edit",
     redo: "Redo the edit",
-  },
-  conversation: {
-    up: "Previous item",
-    down: "Next item",
-    first: "First item",
-    last: "Last item, following the conversation",
-    toggle: "Expand or collapse the item",
-    back: "Back to the prompt box",
-    copyItem: "Copy the item as plain text",
-    copyItemMarkdown: "Copy the item as Markdown",
-    export: "Export the conversation as Markdown to a file",
-    cycleDensity: "Cycle the density",
-    previousPrompt: "Previous prompt",
-    nextPrompt: "Next prompt",
-    previousTool: "Previous tool call",
-    nextTool: "Next tool call",
-    openLink: "Open the item's link, or choose one of its links",
-    expandOutput: "Show the tool call's whole output, or its snippet",
-    extendUp: "Extend the selection up a row",
-    extendDown: "Extend the selection down a row",
-    extendPageUp: "Extend the selection up a page",
-    extendPageDown: "Extend the selection down a page",
-    extendFirst: "Extend the selection to the start of the conversation",
-    extendLast: "Extend the selection to the end of the conversation",
   },
   card: {
     choose1: "Select option 1",
@@ -360,15 +323,21 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     back: "Skip the question, or decline",
   },
   selection: {
-    copy: "Copy the selection, or the item under the cursor",
-    copyRich: "Copy the item under the cursor as Markdown (a selection as plain text)",
+    copy: "Copy the selection",
+    copyRich: "Copy the selection as plain text",
     clear: "Clear the selection",
+    extendUp: "Extend the selection up a row",
+    extendDown: "Extend the selection down a row",
+    extendPageUp: "Extend the selection up a page",
+    extendPageDown: "Extend the selection down a page",
+    extendFirst: "Extend the selection to the start of the conversation",
+    extendLast: "Extend the selection to the end of the conversation",
   },
   find: {
     next: "Next hit",
     previous: "Previous hit",
     close: "Close find and return to where you were",
-    conversation: "Close find and move to the conversation at the hit",
+    conversation: "Close find and select the hit",
     clear: "Clear the query",
   },
 };
@@ -407,6 +376,7 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "shift+tab": "cycleMode",
     "ctrl+t": "cycleThoughtLevel",
     f1: "keyHelp",
+    "ctrl+g": "cycleDensity",
   },
   prompt: {
     return: "submit",
@@ -450,34 +420,6 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "ctrl+y": "redo",
     "ctrl+shift+z": "redo",
     "super+shift+z": "redo",
-  },
-  conversation: {
-    up: "up",
-    k: "up",
-    down: "down",
-    j: "down",
-    home: "first",
-    g: "first",
-    end: "last",
-    "shift+g": "last",
-    return: "toggle",
-    escape: "back",
-    y: "copyItem",
-    "shift+y": "copyItemMarkdown",
-    e: "export",
-    v: "cycleDensity",
-    "{": "previousPrompt",
-    "}": "nextPrompt",
-    "[": "previousTool",
-    "]": "nextTool",
-    o: "openLink",
-    a: "expandOutput",
-    "shift+up": "extendUp",
-    "shift+down": "extendDown",
-    "shift+pageup": "extendPageUp",
-    "shift+pagedown": "extendPageDown",
-    "shift+home": "extendFirst",
-    "shift+end": "extendLast",
   },
   card: {
     "1": "choose1",
@@ -538,6 +480,12 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "super+c": "copy",
     "ctrl+shift+c": "copyRich",
     escape: "clear",
+    "shift+up": "extendUp",
+    "shift+down": "extendDown",
+    "shift+pageup": "extendPageUp",
+    "shift+pagedown": "extendPageDown",
+    "shift+home": "extendFirst",
+    "shift+end": "extendLast",
   },
   find: {
     return: "next",

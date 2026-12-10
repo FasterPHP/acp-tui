@@ -94,7 +94,7 @@ describe.skipIf(WINDOWS)("The cursor's colour comes from the terminal's replies"
 });
 
 describe.skipIf(WINDOWS)("The terminal's own colour", () => {
-  test("No colour replies at all: nothing is set, and OSC 112 follows the frames that show the cursor (focus away and back, Ctrl+L, a resize)", async () => {
+  test("No colour replies at all: nothing is set, and OSC 112 follows the frames that show the cursor (Ctrl+L, a resize)", async () => {
     const s = start(undefined);
     await s.waitFor(READY, 15000);
     // The first frame writes OpenTUI's own OSC 12 with the text colour; OSC 112 follows it.
@@ -103,11 +103,6 @@ describe.skipIf(WINDOWS)("The terminal's own colour", () => {
     expect(sequences(s)[0]).toBe("query");
 
     let n = count(s, "reset");
-    s.sendKeys("Tab"); // the conversation
-    s.sendKeys("Tab"); // the prompt box again
-    await s.waitFor((p) => count(p, "reset") > n && idle(p), 5000);
-
-    n = count(s, "reset");
     s.sendKeys("Ctrl+L");
     await s.waitFor((p) => count(p, "reset") > n && idle(p), 5000);
 
@@ -124,7 +119,7 @@ describe.skipIf(WINDOWS)("The terminal's own colour", () => {
     const s = start(light());
     await s.waitFor(READY, 15000);
     await s.waitFor((p) => sets(p).length > 0, 5000);
-    s.sendKeys("Tab", "Tab", "Ctrl+L");
+    s.sendKeys("Ctrl+L");
     s.resize(90, 40);
     s.sendKeys("Ctrl+L");
     await s.waitFor(() => run!.events("repaint").length > 1, 5000);

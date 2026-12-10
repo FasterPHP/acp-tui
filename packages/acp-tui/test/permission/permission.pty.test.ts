@@ -317,12 +317,9 @@ describe("permission card focus and typing guard (task 6.6)", () => {
     await Bun.sleep(200);
     expect(responses(run)).toEqual([]);
 
-    // Tab reaches the card through the conversation (spec tui-keymap "Focus cycle").
+    // One Tab reaches the card (spec tui-keymap "Focus cycle").
     run.s.sendKeys("Tab");
-    await run.s.waitFor(() => promptFrame() === MUTED_FG, 5000);
-    expect(cardFocused(run.s)).toBe(false);
-    run.s.sendKeys("Tab");
-    await run.s.waitFor(() => cardFocused(run.s), 5000);
+    await run.s.waitFor(() => promptFrame() === MUTED_FG && cardFocused(run.s), 5000);
     run.s.sendKeys("2", "Enter");
     await run.s.waitFor(() => responses(run).length === 1, 5000);
     expect(responses(run)).toEqual([{ outcome: { outcome: "selected", optionId: "allow-always" } }]);

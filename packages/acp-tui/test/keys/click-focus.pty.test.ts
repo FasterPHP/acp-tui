@@ -37,11 +37,6 @@ function conversationRows(s: PtySession): string[] {
   const end = card >= 0 ? card : rows.findIndex((r) => r.startsWith("╭"));
   return rows.slice(0, end < 0 ? rows.length : end);
 }
-/** The conversation cursor's row (the inverse-video gutter, drawn only while it has focus), or -1. */
-function cursorRow(s: PtySession): number {
-  const base = s.term.buffer.active.baseY;
-  return conversationRows(s).findIndex((_, y) => s.cell(base + y, 0)?.isInverse() || s.cell(base + y, 1)?.isInverse());
-}
 function cardOption(s: PtySession): { x: number; y: number } | null {
   const rows = s.screenText();
   for (let y = 0; y < rows.length; y++) {
@@ -55,8 +50,8 @@ function cardFocused(s: PtySession): boolean {
   return at !== null && s.cell(s.term.buffer.active.baseY + at.y, at.x)?.getFgColor() === ACCENT_FG;
 }
 
-describe("A click keeps keyboard focus (task 3.3)", () => {
-  test("Typing after a click: the clicked tool call expands and takes the conversation cursor, and the typed key lands in the draft", async () => {
+describe("A click keeps keyboard focus (task 3.3; the conversation takes no keyboard focus)", () => {
+  test("Click then type: the clicked tool call expands and the typed key lands in the draft; `j` is typed, not a motion", async () => {
     const run = startCli("short-answer", 0, { cols: 80, rows: 30, env: PLAIN_TERMINAL });
     session = run.s;
     await run.s.waitFor(READY, 10000);
@@ -69,19 +64,13 @@ describe("A click keeps keyboard focus (task 3.3)", () => {
     const rows = conversationRows(run.s);
     const y = rows.findIndex((r, i) => TOOL_LINE.test(r) && !EXPANDED.test(rows[i + 1] ?? ""));
     expect(y).toBeGreaterThanOrEqual(0);
-    const line = rows[y]!;
     run.s.mouseClick(20, y);
     await run.s.waitFor((p) => EXPANDED.test(conversationRows(p)[y + 1] ?? ""), 5000);
     expect(promptFocused(run.s)).toBe(true);
-    expect(cursorRow(run.s)).toBe(-1);
 
     run.s.sendKeys({ text: "j" });
     await run.s.waitFor((p) => promptText(p)[0] === "abj", 5000);
     expect(promptFocused(run.s)).toBe(true);
-    // The click put the conversation cursor on the tool call: Tab shows it there.
-    run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => cursorRow(p) >= 0, 5000);
-    expect(conversationRows(run.s)[cursorRow(run.s)]).toBe(line);
     expect(promptText(run.s)).toEqual(["abj"]);
   }, 30000);
 

@@ -1,6 +1,6 @@
 // The pointer in a list (day-two-feedback task 13.6, design D11; spec tui-palette "Click to select
 // in lists"). Every list of the overlay family (the command palette, the slash menu, the config
-// pickers, key help and the configuration's problems; the session list; the link chooser; the `@`
+// pickers, key help and the configuration's problems; the session list; the `@`
 // file picker) draws its rows through `overlayLayout`, whose `itemAt` says which item each line
 // shows. A primary click on an item's line does what Enter does on it, and the pointer moving over
 // an item's line selects it as the keyboard would, so the highlighted row is the one a click would

@@ -51,19 +51,21 @@ describe("Every action in the palette (task 6.2)", () => {
       "global.interrupt",
       "global.detach",
       "global.sessions",
-      "conversation.cycleDensity",
+      "global.cycleDensity",
       "global.find",
-      "conversation.export",
+      "global.export",
       "selection.copy",
       "selection.copyRich",
-      "conversation.copyItem",
-      "conversation.copyItemMarkdown",
+      "global.copyItem",
+      "global.copyItemMarkdown",
+      "global.previousPrompt",
+      "global.nextPrompt",
+      "global.previousTool",
+      "global.nextTool",
       "prompt.paste",
       "global.toggleMouse",
       "global.repaint",
       "global.toggleTool",
-      "conversation.openLink",
-      "conversation.expandOutput",
       "global.keyHelp",
     ]) {
       expect(listed.has(name)).toBe(true);
@@ -100,7 +102,6 @@ describe("Every action in the palette (task 6.2)", () => {
       ["global", "palette"],
       ["prompt", "palette"],
       ["prompt", "agentCommands"],
-      ["conversation", "back"],
       ["card", "back"],
       ["card", "scrollUp"],
       ["card", "bottom"],
@@ -154,7 +155,7 @@ describe("Key help (task 6.8)", () => {
     const items = helpItems(DEFAULT_KEY_MAP, 59).filter((i) => i.group === ALTERNATIVES_GROUP);
     expect(items.map((i) => [i.title, (i.keys ?? []).join(" ")])).toContainEqual(["Kept by Zed: the effort pill, the palette", "ctrl+t"]);
     expect(items.map((i) => [i.title, (i.keys ?? []).join(" ")])).toContainEqual(["Kept by PhpStorm: f3, the palette", "ctrl+f"]);
-    expect(items.map((i) => [i.title, (i.keys ?? []).join(" ")])).toContainEqual(["Kept by Zed, or sent as ctrl+c: shift+y, the palette", "ctrl+shift+c"]);
+    expect(items.map((i) => [i.title, (i.keys ?? []).join(" ")])).toContainEqual(["Kept by Zed, or sent as ctrl+c: ctrl+c, the palette's Copy the last answer as Markdown", "ctrl+shift+c"]);
     // Paste (task 12.2): Alt+V where PhpStorm keeps Ctrl+V, and where both IDEs keep Ctrl+Shift+V.
     expect(items.map((i) => [i.title, (i.keys ?? []).join(" ")])).toContainEqual(["Kept by PhpStorm: its own paste for text, alt+v, the palette", "ctrl+v"]);
     expect(items.map((i) => [i.title, (i.keys ?? []).join(" ")])).toContainEqual(["Kept by PhpStorm and Zed: alt+v, the palette", "ctrl+shift+v"]);
@@ -222,20 +223,22 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     const items = palette();
     for (const item of items) expect(Object.keys(item)).not.toContain("where");
     const note = (group: string) => items.find((i) => i.group === group)?.groupNote ?? null;
-    expect(note("Conversation")).toBe("shortcuts apply while selected");
+    // The conversation takes no focus (round 2): its entries are global, so its heading says nothing.
+    expect(note("Conversation")).toBeNull();
     expect(note("Prompt")).toBe("shortcuts apply while selected");
     expect(note("Permission")).toBe("shortcuts apply while it is open");
     expect(note("Session")).toBeNull();
     expect(note("Selection")).toBeNull();
     const listed = rows(items, 100).map(inner);
-    expect(listed).toContain("Conversation (shortcuts apply while selected)");
+    // The conversation takes no focus, so its group has no place hint.
+    expect(listed).toContain("Conversation");
     expect(listed).toContain("Prompt (shortcuts apply while selected)");
     expect(listed).toContain("Permission (shortcuts apply while it is open)");
     expect(listed).toContain("Session");
     expect(listed).toContain("Selection");
     // The entries show the key and nothing after it.
     const row = (title: string) => rows(items, 100).find((l) => l.includes(title))!;
-    expect(row("Cycle the density")).toMatch(/Cycle the density +v │$/);
+    expect(row("Cycle the density")).toMatch(/Cycle the density +ctrl\+g │$/);
     expect(row("Cut the selection")).toMatch(/Cut the selection +ctrl\+x super\+x │$/);
     expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f │$/);
     expect(row("Paste from the clipboard")).toMatch(/Paste from the clipboard +ctrl\+v ctrl\+shift\+v alt\+v super\+v │$/);
@@ -249,7 +252,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     for (const width of [63, 100]) {
       for (const items of [palette(), help]) {
         const headings = rows(items, width).map(inner).filter((r) => /\(shortcuts apply/.test(r));
-        expect(headings.length).toBeGreaterThanOrEqual(3);
+        expect(headings.length).toBeGreaterThanOrEqual(2);
         for (const heading of headings) expect(heading.endsWith(")")).toBe(true);
       }
     }
@@ -260,7 +263,6 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     const listed = rows(items, 63).map(inner);
     for (const heading of [
       "Prompt box (shortcuts apply while selected)",
-      "Conversation (shortcuts apply while selected)",
       "Permission card (shortcuts apply while it is open)",
       "Find bar (shortcuts apply while it is open)",
       "Question card (shortcuts apply while it is open)",
@@ -269,12 +271,13 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     }
     expect(listed).toContain("Lists (shortcuts apply while one is open)");
     expect(listed).toContain("Anywhere");
+    expect(listed).toContain("Conversation");
     expect(listed).toContain("Selection");
     const row = (title: string) => rows(items, 63).find((l) => l.includes(title))!;
-    expect(row("Cycle the density")).toMatch(/Cycle the density +v │$/);
+    expect(row("Cycle the density")).toMatch(/Cycle the density +ctrl\+g │$/);
     expect(row("Send the prompt")).toMatch(/Send the prompt +enter │$/);
     for (const item of items) expect(Object.keys(item)).not.toContain("where");
-    expect(items.some((i) => i.id.includes("density") && i.id !== "help:conversation.cycleDensity")).toBe(false);
+    expect(items.some((i) => i.id.includes("density") && i.id !== "help:global.cycleDensity")).toBe(false);
   });
 
   test("the slash menu has one group for several contexts: it shows only the keys that work from any focus", () => {
@@ -296,7 +299,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     expect(next("Next mode").keys).toEqual(["shift+tab"]);
     expect(next("Next thinking level").keys).toEqual(["ctrl+t"]);
     expect(items.map((i) => i.title).filter((t) => t.startsWith("Density"))).toEqual([]);
-    expect(items.filter((i) => i.id.startsWith("conversation.density") && i.id !== "conversation.cycleDensity")).toEqual([]);
+    expect(items.filter((i) => i.id.startsWith("global.density"))).toEqual([]);
     // Without clicks (`mouse` wheel or off) there is nothing to say for the pickers.
     const quiet = paletteItems(fullCatalogue(), { ...state, mouse: "wheel", routes: paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "wheel" }) });
     expect(quiet.find((i) => i.title === "Choose the mode")?.route ?? null).toBeNull();
@@ -319,16 +322,16 @@ describe("Only entries that can run now are active (day-two-feedback task 13.12)
     expect([muted({}, "global.moveToPaseo"), muted({ idle: false }, "global.moveToPaseo")]).toEqual([false, true]);
     expect([muted({}, "selection.clear"), muted({ selection: true }, "selection.clear")]).toEqual([true, false]);
     for (const copy of ["selection.copy", "selection.copyRich"]) {
-      expect([muted({}, copy), muted({ selection: true }, copy), muted({ fromConversation: true }, copy)]).toEqual([true, false, false]);
+      expect([muted({}, copy), muted({ selection: true }, copy)]).toEqual([true, false]);
     }
     expect([muted({}, "prompt.cut"), muted({ promptSelection: true }, "prompt.cut"), muted({ selection: true }, "prompt.cut")]).toEqual([true, false, true]);
   });
 
   test("a conversation, card or prompt command is never muted for want of focus: the palette gives it its region", () => {
     const all = items({});
-    const withFocusOnly = all.filter((i) => i.action.kind === "command" && ["conversation", "card", "prompt"].includes(i.action.context) && i.muted);
+    const withFocusOnly = all.filter((i) => i.action.kind === "command" && ["card", "prompt"].includes(i.action.context) && i.muted);
     expect(withFocusOnly.map((i) => i.id)).toEqual(["prompt.cut"]);
-    expect(all.filter((i) => i.action.kind === "command" && i.action.context === "conversation").some((i) => i.muted)).toBe(false);
+    expect(all.filter((i) => i.group === "Conversation").some((i) => i.muted)).toBe(false);
   });
 
   test("without facts every entry is active, and key help (which runs nothing) mutes none", () => {
