@@ -23,12 +23,12 @@ afterEach(async () => {
 const bottom = (s: PtySession): string => promptBox(s).at(-1) ?? "";
 
 describe("config option pills (task 4.5)", () => {
-  test("effort shown: the bottom border reads Mode Ask, Model Fake Aurora and Thinking Medium in that order (120 columns)", async () => {
+  test("effort shown: the bottom border reads Mode Ask, Model Fake Aurora and Effort Medium in that order (120 columns)", async () => {
     const run = startCli("config-options", 0, { cols: 120, rows: 21 });
     session = run.s;
     await run.s.waitFor(READY, 10000);
     await run.s.waitFor((p) => bottom(p).includes("Medium"), 5000);
-    expect(bottom(run.s)).toStartWith("╰─ Mode Ask ─ Model Fake Aurora ─ Thinking Medium ─");
+    expect(bottom(run.s)).toStartWith("╰─ Mode Ask ─ Model Fake Aurora ─ Effort Medium ─");
   }, 20000);
 
   test("narrow pane: at 61 columns the three values are visible", async () => {

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The context gauge is no longer shown twice: it stays in the prompt box's bottom border, and the status row's default keeps the cost only. Add `usage` to the status row's bar in `layout.screen` to have it there too.
+- The pills in the prompt box's bottom border are named `Mode`, `Model` and `Effort`, whatever the harness calls the option (Claude Code's `Reasoning effort` and `Permission mode` no longer crowd the border). The pickers and notices still use the harness's own name.
+
 ## 0.10.0
 
 The conversation no longer takes keyboard focus: select in it with the mouse, then extend the selection with the Shift keys, and only what is drawn is copied. Line breaks keep punctuation with its word, URLs in your own messages are links, the prompt box keeps its cursor under the wheel, every finished turn marks the terminal title, and `acp-tui setup paseo` offers the bridge's `move-to-paseo` skill.

@@ -100,11 +100,11 @@ describe("Module settings from the configuration (task 6.2)", () => {
   });
 
   test("priority and hide_when_empty apply wherever the module appears", () => {
-    const layout = layoutOf(`{ "layout": { "modules": { "usage": { "priority": 99, "hide_when_empty": false } } } }`);
-    const usage = statusBar(layout).right.find((m) => m.id === "usage")!;
-    expect(usage.priority).toBe(99);
-    expect(usage.hideWhenEmpty).toBe(false);
-    expect(layout.prompt.right.right[0]).toMatchObject({ id: "usage", priority: 99, format: "{used}/{size}" });
+    const layout = layoutOf(`{ "layout": { "modules": { "usage": { "priority": 99, "hide_when_empty": false }, "cost": { "priority": 98 } } } }`);
+    // `usage` is in the prompt box's border only by default; `cost` in the status row.
+    expect(statusBar(layout).right.find((m) => m.id === "usage")).toBeUndefined();
+    expect(layout.prompt.right.right[0]).toMatchObject({ id: "usage", priority: 99, hideWhenEmpty: false, format: "{used}/{size}" });
+    expect(statusBar(layout).right.find((m) => m.id === "cost")!.priority).toBe(98);
   });
 
   test("Unknown field: a problem names {colour} and lists the fields of cost, and cost keeps its previous format", () => {

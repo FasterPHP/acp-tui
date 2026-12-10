@@ -81,7 +81,7 @@ describe("config option pickers (click to select)", () => {
     clickPill(run.s, "Medium");
     await run.s.waitFor((p) => p.screenText().some((r) => /^│ {3}High\b/.test(r)), 3000);
     clickRow(run.s, /^│ {3}High\b/);
-    await run.s.waitFor(() => bottomBorder(run.s).includes("Thinking High"), 5000);
+    await run.s.waitFor(() => bottomBorder(run.s).includes("Effort High"), 5000);
     expect(params(run, "session/set_config_option")).toEqual([expect.objectContaining({ configId: "thought_level", value: "high" })]);
   }, 20000);
 
