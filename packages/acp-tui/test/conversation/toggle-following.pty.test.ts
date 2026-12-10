@@ -1,4 +1,4 @@
-// Toggling an entry while the conversation follows the running turn, and Enter revealing a card
+// Toggling an entry by a click while the conversation follows the running turn, and a click revealing a card
 // that does not fit (spec tui-conversation "Reading position kept", "Collapse and expand in place";
 // design D1) through the real CLI against fake-agent `fast-tools --tools 30`: calls cycle read,
 // search, read, execute, read, edit, so the reads and searches between an edit and the next
@@ -38,9 +38,10 @@ function conversationRows(s: PtySession): string[] {
   return rows;
 }
 
-/** The row of the cursor under the flat theme (its gutter in inverse video). */
-function cursorRow(s: PtySession): number {
-  return s.screenText().findIndex((_, y) => s.cell(y, 0)!.isInverse() !== 0);
+/** The screen row of the first conversation row that `re` matches, or -1 (the conversation rows
+ *  start at the screen's top, so the index is the row). */
+function rowOf(s: PtySession, re: RegExp): number {
+  return conversationRows(s).findIndex((l) => re.test(l));
 }
 
 /** The highest tool call number (`#n` at a row's end) on screen, or 0. */
@@ -63,9 +64,7 @@ describe("toggling while following (design D1)", () => {
         const rows = conversationRows(p);
         return overflowed(p) && newest(p) >= 12 && /^ {2}▸ 1 read\b/.test(rows.at(-1) ?? "");
       }, 60000);
-      s.sendKeys("Tab");
-      await s.waitFor((p) => GROUP.test(lineWithoutBar(p, cursorRow(p))), 5000);
-      s.sendKeys("Enter");
+      s.mouseClick(10, rowOf(s, /^ {2}▸ 1 read\b/));
       await s.waitFor((p) => conversationRows(p).some((l) => /^ {2}▾ /.test(l)), 5000);
       // Each call the turn adds after it: the newest member is the last conversation row and the
       // view has not left the bottom.
@@ -93,9 +92,7 @@ describe("toggling while following (design D1)", () => {
       const s = run.session;
       await sendPrompt(s, "go");
       await s.waitFor((p) => conversationRows(p).some((l) => FOCUS_LINE.test(l)), 15000);
-      s.sendKeys("Tab");
-      await s.waitFor((p) => FOCUS_LINE.test(lineWithoutBar(p, cursorRow(p))), 5000);
-      s.sendKeys("Enter");
+      s.mouseClick(10, rowOf(s, FOCUS_LINE));
       await s.waitFor((p) => conversationRows(p).some((l) => /^ {2}▾ \d+ tool calls?/.test(l)), 5000);
       // Once the conversation overflows, each call the turn adds after the opening is the last
       // conversation row, and the view has not left the bottom.
@@ -120,18 +117,15 @@ describe("toggling while following (design D1)", () => {
       run = startCli({ scenario: "fast-tools", delayScale: 2, agentArgs: ["--tools", "30"], ...size });
       const s = run.session;
       await sendPrompt(s, "go");
-      // Put the cursor on the first group while it is the only entry, so it stays on that line as
-      // the conversation scrolls.
+      // Wait for the first group while it is the only entry, then until its line is within the
+      // first two rows: opening it adds more rows than it has above it, so with the bottom kept
+      // its first row would go off the top.
       await s.waitFor((p) => conversationRows(p).some((l) => GROUP.test(l)), 10000);
-      s.sendKeys("Tab");
-      await s.waitFor((p) => GROUP.test(lineWithoutBar(p, cursorRow(p))), 5000);
-      // Wait until the line is within the first two rows: opening it adds more rows than it has
-      // above it, so with the bottom kept its first row would go off the top.
       await s.waitFor((p) => {
-        const y = cursorRow(p);
+        const y = rowOf(p, GROUP);
         return overflowed(p) && y >= 0 && y <= 2 && !/scrolled/.test(statusRow(p));
       }, 60000);
-      s.sendKeys("Enter");
+      s.mouseClick(10, rowOf(s, GROUP));
       await s.waitFor((p) => conversationRows(p).some((l) => /^ {2}▾ /.test(l)), 5000);
       await settle(s, 60);
       const rows = conversationRows(s);
@@ -146,34 +140,31 @@ describe("toggling while following (design D1)", () => {
       expect(conversationRows(s).findIndex((l) => /^ {2}▾ /.test(l))).toBe(top);
     }, 90000);
 
-    test(`Enter reveals a card that does not fit at ${where}: it scrolls up to show the card with the call's row on screen`, async () => {
+    test(`A click reveals a card that does not fit at ${where}: it scrolls up to show the card with the call's row on screen`, async () => {
       run = startCli({ scenario: "fast-tools", delayScale: 0, agentArgs: ["--tools", "20"], ...size });
       const s = run.session;
       await sendPrompt(s, "go");
       await s.waitFor(/end turn/, 20000);
       await settle(s, 60);
-      s.sendKeys("Tab");
-      await settle(s, 60);
       s.sendKeys("PageUp");
       await s.waitFor((p) => /scrolled/.test(statusRow(p)), 5000);
       await settle(s, 60);
-      // The cursor is on the last entry in view, with no room below it for a card.
-      const y = cursorRow(s);
+      // The last collapsed call or group line in view has no room below it for a card.
       const rows = conversationRows(s);
-      expect(y).toBeGreaterThanOrEqual(0);
-      expect(y).toBeGreaterThanOrEqual(rows.length - 2);
+      const y = rows.map((l) => /#\d+$|^ {2}▸ /.test(l)).lastIndexOf(true);
+      expect(y).toBeGreaterThanOrEqual(rows.length - 3);
       const header = lineWithoutBar(s, y);
-      expect(header).toMatch(/#\d+$|^ {2}▸ /);
-      s.sendKeys("Enter");
-      await s.waitFor((p) => /┃|▾/.test(p.screenText().join("\n")) && lineWithoutBar(p, cursorRow(p)).replace("▸", "▾") === header.replace("▸", "▾"), 5000);
+      s.mouseClick(10, y);
+      const at = (p: PtySession): number => conversationRows(p).findIndex((l) => l.replace("▸", "▾") === header.replace("▸", "▾"));
+      await s.waitFor((p) => /┃|▾/.test(p.screenText().join("\n")) && at(p) >= 0, 5000);
       await settle(s, 60);
       // The header is on screen, the expansion below it is too, and the view has not gone back to
       // following.
       const after = conversationRows(s);
-      const at = cursorRow(s);
-      expect(at).toBeGreaterThanOrEqual(0);
-      expect(at).toBeLessThan(after.length - 1);
-      expect(after.slice(at + 1, at + 3).every((l) => /┃|^ {2}[→*%$←] /.test(l))).toBe(true);
+      const now = at(s);
+      expect(now).toBeGreaterThanOrEqual(0);
+      expect(now).toBeLessThan(after.length - 1);
+      expect(after.slice(now + 1, now + 3).every((l) => /┃|^ {2}[→*%$←] /.test(l))).toBe(true);
       expect(statusRow(s)).toMatch(/scrolled/);
     }, 60000);
   }

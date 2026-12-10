@@ -3,8 +3,8 @@
 // sweeps over the track at the left of the prompt box's top border from the prompt to the response,
 // through the silent gap between two tool calls (`slow-turn`), as a moving gap by default
 // (`busy.style` `gap`), as the heavy line in the busy token's colour (`colour`) or in the frame's
-// own (`border`); it moves a half cell a frame at one even interval, stands still in the warning
-// colour while a permission request waits (`basic`), and is gone once the turn ends. Only the
+// own (`border`); it moves a half cell a frame at one even interval, is gone while a permission
+// request waits (`basic`: the border is the plain thin line), and is gone once the turn ends. Only the
 // border row redraws for it: the frame log (`ACP_TUI_LOG`) shows at most one row of cells per frame
 // during the gap, and the frames' own work (`work`) stays under S3's figure (95th percentile under
 // 2 ms idle-running), for each style at 63x21 and 200x50.
@@ -51,7 +51,7 @@ describe("busy indicator (task 4.3)", () => {
   }, 20000);
 
   for (const style of STYLES) {
-    test(`waiting for the user: a permission request stops the indicator, drawn as the heavy line in the warning colour until it is answered (style ${style})`, async () => {
+    test(`waiting for the user: while a permission request waits the top border is the plain thin line, with no segment, until it is answered (style ${style})`, async () => {
       const run = startCli({ scenario: "basic", ...SIZE, env: busyEnv({ style }) });
       session = run.session;
       await sendPrompt(run.session, "go");
@@ -59,14 +59,14 @@ describe("busy indicator (task 4.3)", () => {
       await run.session.waitFor(REQUIRES_ACTION, 5000);
       await Bun.sleep(100);
       await run.session.flush();
-      const first = segment(run.session);
-      expect(first).not.toBeNull();
-      expect(first!.cells).toMatch(/^(━{5}|╼━{4}╾)$/);
-      expect(first!.fg).toBe(WARNING);
+      expect(segment(run.session)).toBeNull();
+      const top = promptBox(run.session)[0]!;
+      expect(top).toBe(`╭${"─".repeat(SIZE.cols - 2)}╮`);
+      expect(top).not.toContain("━");
+      expect(lineFg(run.session, TRACK)).not.toBe(WARNING);
+      // Answered (after the card's key guard): the turn ends (basic finishes at once at delay-scale
+      // 0) and the border stays plain.
       await Bun.sleep(350);
-      await run.session.flush();
-      expect(segment(run.session)).toEqual(first);
-      // Answered: the turn ends (basic finishes at once at delay-scale 0) and the border is plain.
       run.session.sendKeys("Enter");
       await run.session.waitFor(READY, 5000);
       await run.session.waitFor((p) => segment(p) === null, 5000);

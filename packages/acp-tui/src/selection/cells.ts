@@ -34,6 +34,35 @@ export function itemIdOf(node: Renderable): string {
   return node.id.slice(ITEM_PREFIX.length);
 }
 
+/** A group line's box is `group:<entry key>` (the entry key itself starts with `group:`). */
+export const GROUP_NODE_PREFIX = "group:";
+
+export function isGroupNode(node: Renderable): boolean {
+  return node.id.startsWith(GROUP_NODE_PREFIX);
+}
+
+/** The entry key of a `group:<key>` box. */
+export function groupKeyOf(node: Renderable): string {
+  return node.id.slice(GROUP_NODE_PREFIX.length);
+}
+
+/** The box (an item or a group line) at row `y`, else the next one below it, else the last one
+ *  above; the spacers and anything else are passed over. */
+export function entryNear(children: readonly Renderable[], y: number): Renderable | null {
+  const wanted = (node: Renderable) => isItemNode(node) || isGroupNode(node);
+  const at = firstBelow(children, y);
+  for (let k = at; k < children.length; k++) if (wanted(children[k]!)) return children[k]!;
+  for (let k = Math.min(at, children.length) - 1; k >= 0; k--) if (wanted(children[k]!)) return children[k]!;
+  return null;
+}
+
+/** The box whose rows include row `y` (its margin above is not one of them), or null. */
+export function nodeAtRow(children: readonly Renderable[], y: number): Renderable | null {
+  const at = firstBelow(children, y);
+  const node = children[at];
+  return node && node.y <= y ? node : null;
+}
+
 /** The first child whose bottom is below row `y` (children are in row order). */
 export function firstBelow(children: readonly Renderable[], y: number): number {
   let lo = 0;

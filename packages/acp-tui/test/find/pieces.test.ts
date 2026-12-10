@@ -32,7 +32,7 @@ describe("the find bar's row", () => {
   test("label, query, cursor cell, counter, then whole hints as far as they fit", () => {
     const hints = barHints(DEFAULT_KEY_MAP);
     const text = (width: number, query = "needle") => barRow({ query, hits: 17, current: 2, width, hints }).map((s) => s.text).join("");
-    expect(text(100)).toBe("find: needle   3 of 17 · enter next · shift+enter previous · tab go to · esc back");
+    expect(text(100)).toBe("find: needle   3 of 17 · enter next · shift+enter previous · tab select · esc back");
     // Narrower: the hints drop from the right, whole.
     expect(text(50)).toBe("find: needle   3 of 17 · enter next");
     expect(text(30)).toBe("find: needle   3 of 17");

@@ -188,9 +188,9 @@ describe("Esc, Tab, Ctrl+O, Ctrl+L", () => {
     expect(calls).toEqual([]);
   });
 
-  test("Esc with the conversation or the card focused while idle: focus returns to the prompt box, nothing armed", () => {
+  test("Esc with the card focused while idle: focus returns to the prompt box, nothing armed", () => {
     const { s, c, calls } = setup();
-    for (const focus of ["conversation", "card"] as const) {
+    for (const focus of ["card"] as const) {
       s.setFocus(focus);
       expect(c.handlers.escape()).toBe(true);
       expect(s.ui.focus).toBe("prompt");
@@ -205,11 +205,11 @@ describe("Esc, Tab, Ctrl+O, Ctrl+L", () => {
   });
 
   // mvp-chrome-and-keys task 3.4 (design D6 "Interrupt from the card").
-  test("Esc from the conversation or the card during a turn: focus returns and interrupt arms in one press; the second press cancels", () => {
+  test("Esc from the card during a turn: focus returns and interrupt arms in one press; the second press cancels", () => {
     const { s, c, calls, running, permission, advance } = setup();
     running();
     permission();
-    for (const focus of ["conversation", "card"] as const) {
+    for (const focus of ["card"] as const) {
       s.setFocus(focus);
       c.back();
       expect(s.ui.focus).toBe("prompt");
@@ -227,11 +227,12 @@ describe("Esc, Tab, Ctrl+O, Ctrl+L", () => {
   });
 
   test("back from a region turns a pending detach confirmation into an armed interrupt", () => {
-    const { s, c, running } = setup();
+    const { s, c, running, permission } = setup();
     running();
+    permission();
     c.handlers.detach();
     expect(s.ui.armed?.kind).toBe("detach");
-    s.setFocus("conversation");
+    s.setFocus("card");
     c.back();
     expect(s.ui.armed?.kind).toBe("interrupt");
   });
@@ -251,16 +252,12 @@ describe("Esc, Tab, Ctrl+O, Ctrl+L", () => {
     expect(s.ui.armed).toBeNull();
   });
 
-  test("Tab cycles prompt box, conversation, prompt box; with a card open, prompt box, conversation, card", () => {
+  test("Tab does nothing without a card; with a card open it moves between the prompt box and the card (the conversation takes no focus)", () => {
     const { s, c, running, permission } = setup();
     expect(c.handlers.toggleFocus()).toBe(true);
-    expect(s.ui.focus).toBe("conversation");
-    c.handlers.toggleFocus();
     expect(s.ui.focus).toBe("prompt");
     running();
     permission();
-    c.handlers.toggleFocus();
-    expect(s.ui.focus).toBe("conversation");
     c.handlers.toggleFocus();
     expect(s.ui.focus).toBe("card");
     c.handlers.toggleFocus();

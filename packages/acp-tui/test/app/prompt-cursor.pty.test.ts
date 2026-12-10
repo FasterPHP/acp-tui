@@ -102,6 +102,43 @@ describe("The shape follows every cursor move (task 12.1)", () => {
   }, 30000);
 });
 
+describe("A bar while the prompt box has a selection", () => {
+  const SHIFT_LEFT = "\x1b[1;2D";
+  const RIGHT = "\x1b[C";
+
+  test("Bar while selecting at the end: Shift+Left makes a bar, Right back to the end a block", async () => {
+    const s = start();
+    await typed(s, "hello world");
+    await s.waitFor(shapeIs("1"), 5000);
+    s.sendKeys({ text: SHIFT_LEFT });
+    await s.waitFor(shapeIs("5"), 5000);
+    s.sendKeys({ text: RIGHT });
+    await s.waitFor(shapeIs("1"), 5000);
+    // Ctrl+A leaves the cursor at the end of the text, where the setting alone gives a block.
+    s.sendKeys({ text: "\x01" });
+    await s.waitFor(shapeIs("5"), 5000);
+    s.sendKeys("End");
+    await s.waitFor(shapeIs("1"), 5000);
+  }, 30000);
+
+  test("Bar for a mouse selection under block: a drag over `world` makes a bar", async () => {
+    const s = start({ config: configHome({ density: "compact", prompt: { cursor: "block" } }) });
+    await typed(s, "hello world");
+    await s.waitFor(shapeIs("1"), 5000);
+    const { y, x } = where(s, "hello world");
+    s.mousePress(x + 6, y);
+    for (let i = 7; i <= 11; i++) {
+      s.mouseMove(x + i, y, "left");
+      await Bun.sleep(15);
+    }
+    s.mouseRelease(x + 11, y);
+    await s.waitFor(shapeIs("5"), 5000);
+    // The selection ends with a key that moves the cursor: the setting's block again.
+    s.sendKeys("End");
+    await s.waitFor(shapeIs("1"), 5000);
+  }, 30000);
+});
+
 describe("Cursor shape restored (task 7.2)", () => {
   /** The last shape is 0 and comes after the last bar (and every other shape). */
   function expectDefaultLast(s: PtySession): void {

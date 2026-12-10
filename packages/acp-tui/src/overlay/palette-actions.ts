@@ -13,13 +13,19 @@ export const KEYSTROKE_ONLY: { readonly [C in KeyContext]?: readonly string[] | 
   global: ["escape", "toggleFocus", "palette"],
   // day-two-feedback: the prompt box's `select*` keys (Select all, Cut, Undo and Redo are entries).
   prompt: ["newline", "lineUp", "lineDown", "palette", "agentCommands", "selectLeft", "selectRight", "selectUp", "selectDown", "selectHome", "selectEnd", "selectWordLeft", "selectWordRight"],
-  conversation: ["back"],
+  // paseo-skill-and-feedback: the Shift keys that extend the conversation's selection.
+  selection: ["extendLeft", "extendRight", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
   card: ["back", "scrollUp", "scrollDown", "pageUp", "pageDown", "top", "bottom"],
   overlay: "all",
   slash: "all",
   find: "all",
   elicitation: "all",
 };
+
+/** The global actions that act on the conversation, listed in the palette and key help under
+ *  `Conversation` rather than `Session` and `Anywhere` (the conversation has no key context of its
+ *  own: paseo-skill-and-feedback design D10). */
+export const CONVERSATION_ACTIONS: readonly string[] = ["previousPrompt", "nextPrompt", "previousTool", "nextTool", "cycleDensity", "copyItem", "copyItemMarkdown", "export"];
 
 /** Whether `<context>.<action>` is a palette entry (outside `KEYSTROKE_ONLY`). */
 export function isPaletteAction(context: KeyContext, action: string): boolean {

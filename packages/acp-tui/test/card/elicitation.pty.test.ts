@@ -157,6 +157,25 @@ describe("elicitation card (task 5.6)", () => {
     expect(responses(run)[0]).toEqual({ action: "accept", content: { strategy: "copy", checks: ["tests", "types"] } });
   }, 20000);
 
+  test("Left and Right move between the choices as Up and Down do, and leave a text question's draft alone", async () => {
+    const run = start();
+    await prompt(run);
+    await run.s.waitFor("Question 1 of 3", 5000);
+    await afterGuard();
+    // Strategy: Right from `In place` to `Copy, then swap`.
+    run.s.sendKeys("Right", "Enter");
+    await run.s.waitFor("Question 2 of 3", 3000);
+    // Checks: Right twice to `Lint`, Left back to `Type check`, Space ticks it.
+    run.s.sendKeys("Right", "Right", "Left", "Space", "Enter");
+    await run.s.waitFor("Question 3 of 3", 3000);
+    // Notes: the arrows type nothing.
+    run.s.sendKeys({ text: "ab" }, "Left", "Right", { text: "c" }, "Enter");
+    await run.s.waitFor("Review your answers", 3000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => responses(run).length === 1, 5000);
+    expect(responses(run)[0]).toEqual({ action: "accept", content: { strategy: "copy", checks: ["types"], notes: "abc" } });
+  }, 20000);
+
   test("Turn cancelled: interrupting the turn answers the open request cancel, sends session/cancel and removes the card", async () => {
     // The spec's route: the palette's `Interrupt the turn` (task 6.2), opened by Ctrl+P from the card.
     const run = start();

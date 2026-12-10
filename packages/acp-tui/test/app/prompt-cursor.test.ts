@@ -30,6 +30,15 @@ describe("promptCursorStyle", () => {
     expect(promptCursorStyle("block_at_end", false)).toEqual({ style: "line", blinking: true });
   });
 
+  test("a bar while there is a selection, whatever the setting and the place", () => {
+    for (const setting of ["bar", "block", "block_at_end"] as const) {
+      for (const atEnd of [true, false]) expect(promptCursorStyle(setting, atEnd, true)).toEqual({ style: "line", blinking: true });
+    }
+    // Without a selection the setting's rule again.
+    expect(promptCursorStyle("block_at_end", true, false)).toEqual({ style: "block", blinking: true });
+    expect(promptCursorStyle("block", false, false)).toEqual({ style: "block", blinking: true });
+  });
+
   test("the block is OpenTUI's own default cursor, the block acp-tui drew before the setting", () => {
     expect(promptCursorStyle("block", true)).toEqual({ style: "block", blinking: true });
   });

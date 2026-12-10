@@ -3,6 +3,7 @@ import { expect } from "bun:test";
 import type { PtySession } from "../../pty/harness.ts";
 import { lineWithoutBar, withoutBar } from "../../pty/regions.ts";
 import { settle, type CliRun } from "../cli.ts";
+import { ctrlG, wheel } from "../actions.ts";
 
 export const TOOL_LINE = /^ {2}. [✓✗] .*#\d+$/;
 export const GROUP_LINE = /^ {2}[▸▾] \d+ /;
@@ -16,18 +17,14 @@ export function conversationRows(s: PtySession): string[] {
   return lines.slice(0, end < 0 ? lines.length : end);
 }
 
-export function cursorRow(s: PtySession): number {
-  return conversationRows(s).findIndex((_, y) => s.cell(y, 0)!.isInverse() !== 0);
-}
-
 export async function press(s: PtySession, ...keys: Parameters<PtySession["sendKeys"]>): Promise<void> {
   s.sendKeys(...keys);
   await settle(s, 60);
 }
 
-/** `v`, then the density's notice in the prompt box's top border. */
+/** Ctrl+G, then the density's notice in the prompt box's top border. */
 export async function density(s: PtySession, name: string): Promise<void> {
-  s.sendKeys({ text: "v" });
+  ctrlG(s);
   await s.waitFor((p) => p.screenText().some((l) => l.startsWith("╭") && l.includes(`density: ${name}`)), 5000);
   await settle(s, 60);
 }
@@ -42,19 +39,27 @@ export function expectFirstFrameWithin100(cli: CliRun, name: string): string {
   return `${name} ${ms}`;
 }
 
-/** Puts the cursor on an entry in the rows 3 to 20 for which `accept` holds: up a stretch (the
- *  cursor ends on the top row), then down through the entries on screen; again further up. */
-export async function cursorOnto(s: PtySession, accept: (line: string, y: number) => boolean): Promise<number> {
+/** The conversation's first row on screen (below the top margin): the reader's anchor item shows there. */
+export const TOP_ROW = 1;
+
+/** Scrolls up a page at a time (then down a notch at a time) until the top row's line is an entry the
+ *  densities draw alike (a message, not a tool line, a group line, a turn line or a card row), and
+ *  returns that line. */
+export async function topOnto(s: PtySession, accept: (line: string) => boolean = alike): Promise<string> {
   for (let round = 0; round < 8; round++) {
-    for (let i = 0; i < 12; i++) s.sendKeys("Up");
+    s.sendKeys("PageUp");
     await settle(s, 60);
-    for (let i = 0; i < 12; i++) {
-      await press(s, "Down");
-      const y = cursorRow(s);
-      if (y > 20) break;
-      if (y >= 3 && accept(lineWithoutBar(s, y), y)) return y;
+    for (let i = 0; i < 6; i++) {
+      const line = lineWithoutBar(s, TOP_ROW);
+      if (accept(line)) return line;
+      wheel(s, "down");
+      await settle(s, 60);
     }
-    for (let i = 0; i < 12; i++) s.sendKeys("Up");
+    for (let i = 0; i < 6; i++) wheel(s, "up");
   }
-  throw new Error("no suitable item for the cursor");
+  throw new Error("no suitable entry on the top row");
+}
+
+export function alike(line: string): boolean {
+  return line.trim() !== "" && !TOOL_LINE.test(line) && !GROUP_LINE.test(line) && !CARD_ROW.test(line) && !/^ {2}▎/.test(line);
 }

@@ -14,7 +14,7 @@ function chooseLabel(map: KeyMap): string | null {
   return keyLabel(first);
 }
 
-/** `tab tab` for a key pressed twice: the second press is what completes the action. */
+/** `esc esc` for a key pressed twice: the second press is what completes the action. */
 function twice(label: string | null): string | null {
   return label === null ? null : `${label} ${label}`;
 }
@@ -31,18 +31,13 @@ export function interruptHintKey(map: KeyMap, interrupt: InterruptSetting = DEFA
 export function hintsForKeyMap(map: KeyMap, interrupt: InterruptSetting = DEFAULT_INTERRUPT): HintRule[] {
   const rules: (Omit<HintRule, "key"> & { key: string | null })[] = [
     // The most pressing first: a narrow status row keeps the leading hints.
-    // The focus cycle is prompt box, conversation, card: from the prompt box the card is two
-    // presses away, from the conversation one (task 8.3).
-    { key: twice(actionLabel(map, "global", "toggleFocus")), label: "permission", when: { focus: "prompt", permissionOpen: true } },
-    { key: twice(actionLabel(map, "global", "toggleFocus")), label: "question", when: { focus: "prompt", questionOpen: true } },
+    // The focus cycle is prompt box, then the card (the conversation is never a stop,
+    // paseo-skill-and-feedback design D10): the card is one press away.
+    { key: actionLabel(map, "global", "toggleFocus"), label: "permission", when: { focus: "prompt", permissionOpen: true } },
+    { key: actionLabel(map, "global", "toggleFocus"), label: "question", when: { focus: "prompt", questionOpen: true } },
     { key: chooseLabel(map), label: "select", when: { focus: "card" } },
     { key: actionLabel(map, "card", "confirm"), label: "answer", when: { focus: "card" } },
     { key: actionLabel(map, "global", "toggleFocus"), label: "prompt", when: { focus: "card" } },
-    // The conversation's own keys, alone: Esc there returns to the prompt box (task 7.4).
-    { key: actionLabel(map, "conversation", "toggle"), label: "toggle", when: { focus: "conversation" }, exclusive: true },
-    { key: actionLabel(map, "conversation", "back"), label: "prompt", when: { focus: "conversation" }, exclusive: true },
-    { key: actionLabel(map, "global", "toggleFocus"), label: "permission", when: { focus: "conversation", permissionOpen: true }, exclusive: true },
-    { key: actionLabel(map, "global", "toggleFocus"), label: "question", when: { focus: "conversation", questionOpen: true }, exclusive: true },
     // Esc interrupts on a double press (task 8.2), the first press arming it, or on one under
     // `interrupt: single`.
     { key: interruptHintKey(map, interrupt), label: "interrupt", when: { turn: "running" } },

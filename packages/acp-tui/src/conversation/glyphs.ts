@@ -87,7 +87,8 @@ const ROWS: readonly Row[] = [
   row("separator", 3, " · ", " - "),
   // The rule on the left of an expanded card under the flat theme (no fill to mark it).
   row("card.rule", 1, "┃", "|"),
-  // The conversation cursor's bar, in the gutter's first column beside the item under the cursor.
+  // The conversation cursor's bar: nothing draws it since the conversation lost its cursor
+  // (paseo-skill-and-feedback design D10); kept so that an override naming it still loads.
   row("cursor.bar", 1, "▎", "|"),
   // The conversation scroll bar under the flat theme (with derived surfaces the bar is fills).
   row("scrollbar.track", 1, "│", "|"),
@@ -397,8 +398,8 @@ export interface ConversationGlyphs {
   /** The rule on the left of an expanded card under the flat theme (no fill to mark it); never
    *  the permission card's frame glyph. */
   readonly cardRule: string;
-  /** The conversation cursor's bar, one column, in the gutter's first column beside every row of
-   *  the item under the cursor (review C5; not drawn under the flat theme). */
+  /** The conversation cursor's bar (review C5): nothing draws it since the conversation lost its
+   *  cursor (paseo-skill-and-feedback design D10); kept so that an override naming it still loads. */
   readonly cursorBar: string;
   /** The conversation scroll bar under the flat theme, one column each, in `muted` (spec
    *  tui-layout "Conversation scrollbar"; with derived surfaces the bar is drawn as fills). */

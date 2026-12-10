@@ -180,8 +180,7 @@ describe("`?` and Ctrl+P open the command palette (task 12.1)", () => {
     expect(paletteOpen(run.s)).toBe(false);
   }, 20000);
 
-  test("Ctrl+P opens the same list: from the conversation, the entries `?` opens it with; Esc returns focus to the conversation", async () => {
-    // 100 columns: the status row has room for the conversation's hints.
+  test("Ctrl+P opens the same list: after a turn, the entries `?` opens it with; Esc returns focus to the prompt box", async () => {
     const run = start("config-options", { cols: 100 });
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "?" });
@@ -196,8 +195,6 @@ describe("`?` and Ctrl+P open the command palette (task 12.1)", () => {
 
     run.s.sendKeys({ text: "hello" }, "Enter");
     await run.s.waitFor(READY, 5000);
-    run.s.sendKeys("Tab");
-    await run.s.waitFor(() => statusRow(run.s).includes("toggle"), 3000);
     run.s.sendKeys("Ctrl+P");
     await run.s.waitFor(/Commands \d+/, 3000);
     await run.s.flush();
@@ -207,8 +204,9 @@ describe("`?` and Ctrl+P open the command palette (task 12.1)", () => {
     expect(palette(run.s).at(-1)).not.toContain("esc types");
     run.s.sendKeys("Esc");
     await run.s.waitFor(() => !paletteOpen(run.s), 3000);
-    // The conversation's own hints: it has focus again.
-    await run.s.waitFor(() => statusRow(run.s).includes("toggle"), 3000);
+    // Typing reaches the prompt box again.
+    run.s.sendKeys({ text: "x" });
+    await run.s.waitFor(() => draft(run.s) === "x", 3000);
   }, 20000);
 
   test("the model picker is reachable from the palette `?` opened, and applies the choice", async () => {

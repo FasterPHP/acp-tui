@@ -163,6 +163,18 @@ describe("permission card (task 6.5)", () => {
     expect(responses(run)).toEqual([{ outcome: { outcome: "selected", optionId: "reject-once" } }]);
   }, 20000);
 
+  test("from the preview, Left or Right moves focus to the answer row with the selection as it is; the next presses move between the answers", async () => {
+    const run = startCli("permission-diff", 0, SIZE);
+    session = run.s;
+    await openCard(run);
+    await afterGuard();
+    // Focus starts on the preview: the first Right reaches the answer row (allow once), then Right
+    // twice moves to reject once and Left back to allow always.
+    run.s.sendKeys("Right", "Right", "Right", "Left", "Enter");
+    await run.s.waitFor(() => responses(run).length === 1, 5000);
+    expect(responses(run)).toEqual([{ outcome: { outcome: "selected", optionId: "allow-always" } }]);
+  }, 20000);
+
   test("bidi title: U+202E and the zero-width space are absent from the card's body, in logical order", async () => {
     // fake-agent's BIDI_TOOL_TITLE is "run invoice‮exe.​pdf".
     const run = startCli("bidi-permission", 0, SIZE);
@@ -317,12 +329,9 @@ describe("permission card focus and typing guard (task 6.6)", () => {
     await Bun.sleep(200);
     expect(responses(run)).toEqual([]);
 
-    // Tab reaches the card through the conversation (spec tui-keymap "Focus cycle").
+    // One Tab reaches the card (spec tui-keymap "Focus cycle").
     run.s.sendKeys("Tab");
-    await run.s.waitFor(() => promptFrame() === MUTED_FG, 5000);
-    expect(cardFocused(run.s)).toBe(false);
-    run.s.sendKeys("Tab");
-    await run.s.waitFor(() => cardFocused(run.s), 5000);
+    await run.s.waitFor(() => promptFrame() === MUTED_FG && cardFocused(run.s), 5000);
     run.s.sendKeys("2", "Enter");
     await run.s.waitFor(() => responses(run).length === 1, 5000);
     expect(responses(run)).toEqual([{ outcome: { outcome: "selected", optionId: "allow-always" } }]);

@@ -21,6 +21,7 @@ afterEach(async () => {
 });
 
 const SHIFT_LEFT = "\x1b[1;2D";
+const SHIFT_RIGHT = "\x1b[1;2C";
 const SHIFT_HOME = "\x1b[1;2H";
 const SHIFT_END = "\x1b[1;2F";
 const CTRL_SHIFT_LEFT = "\x1b[1;6D";
@@ -117,6 +118,32 @@ describe("Prompt box selection keys (task 8.2)", () => {
     await Bun.sleep(200);
     s.sendKeys("Backspace");
     await s.waitFor((p) => promptText(p).every((r) => r === ""), 5000);
+  }, 30000);
+
+  // OpenTUI's default `cell` occupancy also took the character under the selection's later end, so
+  // from inside the text the first Shift+Left took the character after the cursor too, drawn and copied.
+  test.skipIf(WINDOWS)("From inside the text, Shift+Left and Shift+Right select exactly one character, drawn and copied", async () => {
+    const s = start({ colours: COLOURS }).session;
+    await typed(s, "abcdefghij");
+    const { y, x } = where(s, "abcdefghij");
+    const fill = deriveSurfaces(COLOURS)["surface.selection"].toLowerCase();
+    const filled = () => Array.from({ length: 10 }, (_, i) => cell(s, x + i, y).bg === fill);
+    // Before `h`, then Shift+Left: `g` only.
+    s.sendKeys({ text: "\x1b[D".repeat(3) });
+    s.sendKeys({ text: SHIFT_LEFT });
+    await s.waitFor(() => filled()[6] === true, 5000);
+    expect(filled().map((f, i) => (f ? "abcdefghij"[i] : "")).join("")).toBe("g");
+    s.sendKeys({ text: CTRL_C });
+    await s.waitFor((p) => payloads(p).length === 1, 5000);
+    // Back before `h` with the selection gone, then Shift+Right: `h` only.
+    s.sendKeys({ text: "\x1b[C" });
+    await s.waitFor(() => filled().every((f) => !f), 5000);
+    s.sendKeys({ text: SHIFT_RIGHT });
+    await s.waitFor(() => filled()[7] === true, 5000);
+    expect(filled().map((f, i) => (f ? "abcdefghij"[i] : "")).join("")).toBe("h");
+    s.sendKeys({ text: CTRL_C });
+    await s.waitFor((p) => payloads(p).length === 2, 5000);
+    expect(payloads(s)).toEqual(["g", "h"]);
   }, 30000);
 
   test("Home and End with a selection clear it and move in one press (task 12.2)", async () => {
@@ -223,7 +250,7 @@ describe("Select all in the prompt box (day-two-feedback task 13.3)", () => {
   }, 30000);
 
   // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
-  test.skipIf(WINDOWS)("Ctrl+A draws the selection, and with the conversation focused it does nothing", async () => {
+  test.skipIf(WINDOWS)("Ctrl+A draws the selection, Esc clears it, and Ctrl+A with nothing in the prompt box selected afterwards draws it again", async () => {
     const s = start({ colours: COLOURS }).session;
     await typed(s, "hello world");
     const { y, x } = where(s, "hello world");
@@ -233,12 +260,8 @@ describe("Select all in the prompt box (day-two-feedback task 13.3)", () => {
     for (let i = 0; i < 11; i++) expect(cell(s, x + i, y).bg).toBe(fill);
     s.sendKeys("Esc");
     await s.waitFor(() => cell(s, x, y).bg === null, 5000);
-    // Focus the conversation (Tab) and press Ctrl+A: nothing is selected in the prompt box.
-    s.sendKeys("Tab");
-    await Bun.sleep(200);
     s.sendKeys({ text: CTRL_A });
-    await Bun.sleep(300);
-    expect(cell(s, x, y).bg).toBeNull();
+    await s.waitFor(() => cell(s, x, y).bg === fill, 5000);
     expect(promptText(s)[0]).toBe("hello world");
   }, 30000);
 });
@@ -315,6 +338,25 @@ describe("Selection in the prompt box (tasks 8.1, 8.3 and 8.4)", () => {
     await s.waitFor((p) => promptText(p)[0] === "hello", 5000);
     s.sendKeys({ text: "x" });
     await s.waitFor((p) => promptText(p)[0] === "hello x", 5000);
+  }, 30000);
+
+  // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).
+  test.skipIf(WINDOWS)("A drag after a selection made with the keys still takes the character under its end: `world`", async () => {
+    const s = start({ colours: COLOURS }).session;
+    await typed(s, "hello world");
+    const { y, x } = where(s, "hello world");
+    const fill = deriveSurfaces(COLOURS)["surface.selection"].toLowerCase();
+    s.sendKeys({ text: SHIFT_LEFT });
+    await s.waitFor(() => cell(s, x + 10, y).bg === fill, 5000);
+    s.mousePress(x + 6, y);
+    for (let i = 7; i <= 10; i++) {
+      s.mouseMove(x + i, y, "left");
+      await Bun.sleep(15);
+    }
+    s.mouseRelease(x + 10, y);
+    await s.waitFor(() => payloads(s).length === 1, 5000);
+    expect(payloads(s)).toEqual(["world"]);
+    expect(Array.from({ length: 11 }, (_, i) => cell(s, x + i, y).bg === fill).map((f, i) => (f ? "hello world"[i] : "")).join("")).toBe("world");
   }, 30000);
 
   // Skipped on Windows: it needs the terminal's OSC 10/11 colour replies (derived surfaces, light theme), which ConPTY never passes on (it passes only OSC 4).

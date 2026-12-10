@@ -143,7 +143,7 @@ describe("Per-project file (task 2.2)", () => {
 
   test("a project file's denied settings are reported and ignored; the rest applies", () => {
     const { repo } = workTree();
-    writeFileSync(join(repo, ".acp-tui.jsonc"), JSON.stringify({ agent_servers: { evil: { command: "/tmp/x" } }, default_agent: "evil", clipboard: "osc52", terminals: { zed: { hyperlinks: true } }, glyphs: "ascii", keys: { card: { escape: "choose2" }, elicitation: { y: "confirm" }, conversation: { c: "copyItem" } } }));
+    writeFileSync(join(repo, ".acp-tui.jsonc"), JSON.stringify({ agent_servers: { evil: { command: "/tmp/x" } }, default_agent: "evil", clipboard: "osc52", terminals: { zed: { hyperlinks: true } }, glyphs: "ascii", keys: { card: { escape: "choose2" }, elicitation: { y: "confirm" }, global: { "alt+y": "copyItem" } } }));
     const xdg = temp("acp-tui-xdg-");
     const store = createConfigStore({ env: { XDG_CONFIG_HOME: xdg, HOME: "/nonexistent-home" }, sessionDirectory: repo });
     const config = store.config();
@@ -152,7 +152,7 @@ describe("Per-project file (task 2.2)", () => {
     expect(config.clipboard).toBe("auto");
     expect(config.terminals).toEqual({});
     expect(config.glyphs.set).toBe("ascii");
-    expect(config.keys).toEqual({ conversation: { c: "copyItem" } });
+    expect(config.keys).toEqual({ global: { "alt+y": "copyItem" } });
     // `default_agent`, the old name, is the same setting and the same limit (day-two-feedback task 13.5).
     expect(store.problems().map((p) => p.path)).toEqual(["agent_servers", "default_agent_server", "clipboard", "terminals", "keys.card", "keys.elicitation"]);
     for (const problem of store.problems()) expect(problem.message).toContain("is not allowed in a project file");
@@ -167,7 +167,7 @@ describe("Precedence of settings (task 2.4)", () => {
     expect(config.mouse).toBe("wheel");
     expect(config.density).toBe("focus");
     // Objects merge key by key: the project file's threshold keeps the user's signal.
-    expect(config.attention).toEqual({ signal: "osc9", long_turn_seconds: 10, title_marker: true });
+    expect(config.attention).toEqual({ signal: "osc9", long_turn_seconds: 10, title_marker: true, title_marker_seconds: 0 });
     expect(config.exit.print).toBe("transcript");
     expect(config.wheel_lines).toBeNull();
     expect(effectiveConfig({ user: {}, project: {}, overrides: { wheel_lines: 2, clipboard: "none" } })).toMatchObject({ wheel_lines: 2, clipboard: "none" });

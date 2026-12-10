@@ -330,7 +330,7 @@ describe("palette and picker entries", () => {
     ["global", "palette", "Open the command palette", ["ctrl+p"]],
     ["prompt", "newline", "Insert a newline"],
     ["prompt", "submit", "Send the prompt", ["enter"]],
-    ["conversation", "first", "First item", ["home"]],
+    ["global", "cycleDensity", "Cycle the density", ["ctrl+g"]],
     ["card", "choose1", "Select option 1", ["1"]],
     ["card", "choose2", "Select option 2", ["2"]],
     ["card", "choose3", "Select option 3", ["3"]],
@@ -357,7 +357,7 @@ describe("palette and picker entries", () => {
       // Every catalogue action outside the keystroke-only list (mvp-chrome-and-keys task 6.2), which
       // holds the palette's own opener since task 12.1.
       ["Session", "Switch Fast on", "off", ""],
-      ["Conversation", "First item", null, "home"],
+      ["Conversation", "Cycle the density", null, "ctrl+g"],
       ["Prompt", "Send the prompt", null, "enter"],
     ]);
     // `Choose the mode` is left out: the agent reports no mode option.
@@ -568,7 +568,7 @@ describe("palette and picker entries", () => {
 
   test("Ctrl+P is bound once, in the global context, and the prompt box keeps Up and Down for its line moves", () => {
     expect(keysFor(DEFAULT_KEY_MAP, "global", "palette")).toEqual(["ctrl+p"]);
-    for (const context of ["prompt", "conversation", "card", "overlay", "elicitation"] as const) expect(DEFAULT_KEY_MAP[context]["ctrl+p"]).toBeUndefined();
+    for (const context of ["prompt", "card", "overlay", "elicitation"] as const) expect(DEFAULT_KEY_MAP[context]["ctrl+p"]).toBeUndefined();
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "lineUp")).toEqual(["up"]);
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "lineDown")).toEqual(["down"]);
   });

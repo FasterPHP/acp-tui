@@ -32,7 +32,7 @@ describe("prompt box editing keys", () => {
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "selectAll")).toEqual(["ctrl+a", "super+a"]);
     expect(isPaletteAction("prompt", "selectAll")).toBe(true);
     expect(KEY_ACTIONS.prompt).toContain("selectAll");
-    for (const context of ["global", "selection", "conversation"] as const) {
+    for (const context of ["global", "selection"] as const) {
       expect(DEFAULT_KEY_MAP[context][normaliseKey("ctrl+a")]).toBeUndefined();
       expect(DEFAULT_KEY_MAP[context][normaliseKey("super+a")]).toBeUndefined();
     }
@@ -47,11 +47,14 @@ describe("prompt box editing keys", () => {
   test("every new action has a key, and no new key is bound to another action in any context that could take it first", () => {
     for (const action of [...SELECTING, "cut", "undo", "redo"] as const) expect(keysFor(DEFAULT_KEY_MAP, "prompt", action).length).toBeGreaterThan(0);
     // The other contexts a key could reach while the prompt box has focus (global and selection):
-    // none of the new keys is bound there.
+    // none of the new keys is bound there, apart from Shift+Left and Shift+Right, which the
+    // selection layer takes only while text in the conversation is selected (it lets them through
+    // to the prompt box otherwise: test/selection/keyboard-extend.pty.test.ts).
     for (const key of ["ctrl+x", "ctrl+z", "ctrl+y", "ctrl+shift+z", "shift+left", "ctrl+shift+left"]) {
       expect(DEFAULT_KEY_MAP.global[normaliseKey(key)]).toBeUndefined();
-      expect(DEFAULT_KEY_MAP.selection[normaliseKey(key)]).toBeUndefined();
+      if (key !== "shift+left") expect(DEFAULT_KEY_MAP.selection[normaliseKey(key)]).toBeUndefined();
     }
+    expect(DEFAULT_KEY_MAP.selection[normaliseKey("shift+left")]).toBe("extendLeft");
   });
 
   test("Cut, Undo and Redo are palette entries; the selecting keys are keystroke-only", () => {

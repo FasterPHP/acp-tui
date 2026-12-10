@@ -495,7 +495,7 @@ export const SECTIONS = {
       ["verbose", "everything expanded, nothing grouped"],
       ["focus", "each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages"],
     ],
-    note: "From most shown to least they are verbose, compact and focus; the v key in the conversation cycles them.",
+    note: "From most shown to least they are verbose, compact and focus; ctrl+g (and the palette's Cycle the density) cycles them.",
   }),
   interrupt: listed(z.enum(INTERRUPT_MODES).default("double"), {
     heading: "How Esc interrupts a running turn",
@@ -515,11 +515,14 @@ export const SECTIONS = {
           ["none", "nothing"],
         ],
       }),
-      long_turn_seconds: whole(1).default(30).describe("A turn longer than this many seconds is signalled when it ends."),
+      long_turn_seconds: whole(1).default(30).describe("A turn longer than this many seconds is signalled when it ends. Whether a turn's end marks the terminal title is set by title_marker_seconds."),
       title_marker: z
         .boolean()
         .default(true)
-        .describe("Mark the terminal title with the attention glyph (title.attention) while attention is pending: a turn that ran long ended, or a request was answered or withdrawn, while the pane was unfocused. It clears when the pane gains focus (where the terminal reports it) and on the next key press, click, scroll or paste. Independent of signal: with signal none the title is still marked. Only terminals that show the program's title in the tab (PhpStorm's reworked terminal) show it."),
+        .describe("Mark the terminal title with the attention glyph (title.attention) while attention is pending: a turn ended (see title_marker_seconds), or a request was answered or withdrawn, while the pane was unfocused. It clears when the pane gains focus (where the terminal reports it) and on the next key press, click, scroll or paste. Independent of signal: with signal none the title is still marked. Only terminals that show the program's title in the tab (PhpStorm's reworked terminal) show it."),
+      title_marker_seconds: whole(0)
+        .default(0)
+        .describe("A turn that ran at least this many seconds marks the terminal title when it ends, while the pane is unfocused (see title_marker); 0 marks every turn. It does not change when a signal is written (long_turn_seconds does)."),
     })
     .prefault({})
     .describe("Attention signals while the pane is unfocused."),
@@ -533,7 +536,7 @@ export const SECTIONS = {
           ["colour", "the heavy line in the busy token's colour"],
           ["border", "the heavy line in the frame's own colour"],
         ],
-        note: "While the session waits for you, every style stands still as the heavy line in the warning colour.",
+        note: "While the session waits for you (a card is open), the border is the plain line, in every style.",
       }),
     })
     .prefault({})

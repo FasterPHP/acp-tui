@@ -10,6 +10,42 @@ import { keptKeyCheckWarnings, keptKeyWarnings, keptKeysTerminal, type KeptKeysT
 import { locateProblems, type ProblemFiles, type ReadText } from "./locate.ts";
 import { resolveKeyOverrides, type KeysSection } from "./overrides.ts";
 
+/** Where an action of the retired `conversation` context went (paseo-skill-and-feedback design D10:
+ *  the conversation takes no keyboard focus), for a `keys.conversation` entry. */
+const CONVERSATION_ROUTES: Readonly<Record<string, string>> = {
+  up: "scroll with the wheel or pgup and pgdn",
+  down: "scroll with the wheel or pgup and pgdn",
+  first: "home in an empty prompt box shows the first item",
+  last: "end in an empty prompt box shows the last item",
+  toggle: "click an item to expand or collapse it; ctrl+o toggles the latest tool call",
+  back: "esc clears a selection in the conversation",
+  copyItem: "it is the palette's Copy the last answer (global.copyItem)",
+  copyItemMarkdown: "it is the palette's Copy the last answer as Markdown (global.copyItemMarkdown)",
+  export: "it is the palette's Export the conversation (global.export)",
+  cycleDensity: "it is ctrl+g and the palette's Cycle the density (global.cycleDensity)",
+  previousPrompt: "it is the palette's Previous prompt (global.previousPrompt)",
+  nextPrompt: "it is the palette's Next prompt (global.nextPrompt)",
+  previousTool: "it is the palette's Previous tool call (global.previousTool)",
+  nextTool: "it is the palette's Next tool call (global.nextTool)",
+  openLink: "click a link to open it",
+  expandOutput: "click the marker row of a tool call's output",
+  extendUp: "it is selection.extendUp, which acts while text in the conversation is selected",
+  extendDown: "it is selection.extendDown, which acts while text in the conversation is selected",
+  extendPageUp: "it is selection.extendPageUp, which acts while text in the conversation is selected",
+  extendPageDown: "it is selection.extendPageDown, which acts while text in the conversation is selected",
+  extendFirst: "it is selection.extendFirst, which acts while text in the conversation is selected",
+  extendLast: "it is selection.extendLast, which acts while text in the conversation is selected",
+};
+
+/** The message for one `keys.conversation` entry (spec tui-keymap "Old conversation key
+ *  overrides"): the binding is ignored, the conversation has no key context, and where its action
+ *  went. The configuration loader reports it at the entry (src/config/load.ts). */
+export function conversationKeyMessage(action: unknown): string {
+  const route = typeof action === "string" ? CONVERSATION_ROUTES[action] : undefined;
+  const head = "is ignored: the conversation has no key context any more, since it takes no keyboard focus";
+  return route === undefined ? head : `${head}; ${route}`;
+}
+
 /** The store's problem channel for the key map's problems. */
 export const KEYS_PROBLEM_CHANNEL = "keys";
 

@@ -321,6 +321,18 @@ describe.skipIf(process.platform === "win32")("Answers to the Paseo not running 
     expect(mainText(s)).toContain("acp-tui: Paseo is not running (127.0.0.1:6767); start it with: `paseo daemon start`");
   }, 40000);
 
+  test("Left and Right move between the answers: Right to run directly, Right to cancel, Left back, and Enter runs the entry directly", async () => {
+    const w = listWorld();
+    withFallback(w);
+    const s = start(w, ["claude"]);
+    await s.waitFor(shown, 20000);
+    await afterGuard();
+    s.sendKeys("Right", "Right", "Left", "Enter");
+    await s.waitFor((p) => screen(p).includes("running claude directly: this session is not in Paseo"), 20000);
+    await s.waitFor(READY, 10000);
+    expect(sessionRequests(w, "claude")).toBe(1);
+  }, 40000);
+
   test("Run directly: the entry's own command runs and the prompt box's border shows the notice", async () => {
     const w = listWorld();
     withFallback(w);

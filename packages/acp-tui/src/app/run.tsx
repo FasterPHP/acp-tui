@@ -305,7 +305,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   // Find and export: the prompt block with the find bar below it, and the find keys, highlight
   // and export in the overlay slot (src/find/).
   const find = createFind();
-  // Links (mvp-rendering task 6.3): a click on a link and the `openLink` action open it (or copy it
+  // Links (mvp-rendering task 6.3): a click on a link opens it (or copies it
   // over SSH), with its mouse hook ahead of the selection's (src/links/).
   // In a terminal that opens URL-like text itself (`detectsUrls`, JetBrains), a click inside such
   // text is left to it (review C9).

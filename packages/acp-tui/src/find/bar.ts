@@ -36,7 +36,7 @@ export function barHints(keyMap: KeyMap, terminal: NewlineHintState = newlineHin
   return [
     ...hint(actionLabel(keyMap, "find", "next"), "next"),
     ...hint(findPreviousLabel(keyMap, terminal), "previous"),
-    ...hint(actionLabel(keyMap, "find", "conversation"), "go to"),
+    ...hint(actionLabel(keyMap, "find", "conversation"), "select"),
     ...hint(actionLabel(keyMap, "find", "close"), "back"),
   ];
 }

@@ -19,9 +19,19 @@
 // 5. Plan (edit.ts), preview, confirm (on a terminal,
 //    not with `--yes`), back up, write safely, report in blocks (the changes listed only when no
 //    preview showed them).
+// 6. With a bridge that has `install-skill` (skill.ts) and the skill not installed or older than the
+//    bridge, on a terminal and not with `--yes` or `--check` (otherwise the block's `skill` line names
+//    the command): the skill step, always after the harness step (written, nothing to change, no
+//    provider or the preview declined; not after Esc or a failure). Once its line reader has let go
+//    of the terminal, setup prints a muted heading and hands the terminal to `<bridge> install-skill`
+//    (never with `--yes`), which lists what it would do and asks its own question; setup asks nothing
+//    about the skill. The closing line names the outcome. That is the only thing setup paseo runs that
+//    installs anything.
 //
 // Exit status: 0 written, nothing to change or (a check) everything present; 1 refused, cancelled,
-// something missing; 2 a bad argument. Nothing here loads OpenTUI or Solid.
+// something missing; 2 a bad argument. The skill step leaves it as setup's own (declining the skill
+// at the bridge's question is not a failure), except that a bridge that cannot be started or ends
+// with a status other than 0 or 1 makes it 1. Nothing here loads OpenTUI or Solid.
 import { parse } from "jsonc-parser";
 import { DEFAULT_PASEO_BRIDGE } from "../../agent/catalogue.ts";
 import { blockLines, checkLines, readSetupFile, REPORT_HEADINGS, shortPath } from "../apply.ts";
@@ -33,15 +43,17 @@ import { undoCommand, writeSetup } from "../write.ts";
 import { bridgeMissingLines, checkBlock, checkPaseo, everythingPresent, type PaseoCheck } from "./check.ts";
 import { commentedKeys, entryValue, hasOldFallback, missingStart, opsText, RENAME_TEXT, paseoLabel, PASEO_VALUES, planPaseoSetup, type PaseoChange, type PaseoRowChoice, type PaseoValue } from "./edit.ts";
 import { harnessProviders, type HarnessProvider } from "./providers.ts";
+import { noColorSet } from "../keys/terminal.ts";
+import { handOverSkill, SKILL_STEP_HEADING, skillWanted } from "./skill.ts";
 
 export const SETUP_PASEO_HELP = `Usage: acp-tui setup paseo [--check] [--harness <name>=<value>[,...]] [--yes] [--plain]
 
 Sets up your harnesses to run through Paseo. It checks Paseo, the
 paseo-acp-bridge and the Paseo daemon (starting the bridge for a moment
 to ask the daemon) and says what to install or start; it never installs
-or starts anything. Then, for each harness with a Paseo provider, it asks
-how it runs: arrows move, Space and the Left and Right keys change a row,
-Enter accepts and Esc cancels:
+or starts a program or the daemon itself. Then, for each harness with a
+Paseo provider, it asks how it runs: arrows move, Space and the Left and
+Right keys change a row, Enter accepts and Esc cancels:
 
   direct only                            never through Paseo
   Paseo: start in Paseo                  new sessions in Paseo; run directly
@@ -55,6 +67,13 @@ paseo_provider without it and renames the old key fallback to
 paseo_fallback; before writing it shows the changes, asks, and keeps a
 backup. To choose which harness acp-tui starts by default, run
 acp-tui setup --default <name>.
+
+With paseo-acp-bridge 0.3.0 or later, when the move-to-paseo skill (for
+harnesses run directly) is not installed or is older than the bridge,
+setup then hands the terminal to paseo-acp-bridge install-skill, which
+lists what it will do and asks before changing anything. Without a
+terminal or with --yes it prints that command instead. Install the
+skill where your harnesses run.
 
   --check            Print the checks and exit: 0 when Paseo, the bridge
                      and the daemon are all there, else 1. Without a
@@ -186,6 +205,8 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     fail([`${file.message}; nothing was written`]);
     return 1;
   }
+  // Narrowed, for the function below.
+  const readFile = file;
   const path = shortPath(file.path, context);
   if (file.entries.length === 0) {
     fail(["no harness is enabled yet; run acp-tui setup first, then acp-tui setup paseo. Nothing was written."]);
@@ -204,9 +225,16 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   const CHECKING = "Checking Paseo, the bridge and the daemon...";
   if (transient) io.stdout.write(CHECKING);
   else if (terminal) out([CHECKING]);
-  const check: PaseoCheck = await checkPaseo({ ...context.paseo, bridge: file.catalogue.paseo ?? DEFAULT_PASEO_BRIDGE, env, platform });
+  const bridgeSettings = file.catalogue.paseo ?? DEFAULT_PASEO_BRIDGE;
+  const check: PaseoCheck = await checkPaseo({ ...context.paseo, bridge: bridgeSettings, env, platform });
   if (transient) io.stdout.write("\r\x1b[2K");
-  const checked = checkBlock(check, { short: (p) => shortPath(p, context) });
+  // `--harness` or `--default` answer the questions instead of asking them.
+  const named = parsed.harness.size > 0 || parsed.defaultName !== null;
+  // The skill step follows the harness step on a terminal (stdin a terminal too: install-skill asks
+  // there), not with --check or --yes, when there is something to install; otherwise the block's
+  // `skill` line names the command to run.
+  const skillStep = terminal && !parsed.check && !parsed.yes && check.skill !== null && skillWanted(check.skill);
+  const checked = checkBlock(check, { short: (p) => shortPath(p, context), skillHandedOver: skillStep });
   out(checked);
   if (check.bridge === null) {
     out(["", ...bridgeMissingLines(check)]);
@@ -251,8 +279,6 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     out(listing());
     return present ? 0 : 1;
   }
-  // `--harness` or `--default` answer the questions instead of asking them.
-  const named = parsed.harness.size > 0 || parsed.defaultName !== null;
   if (!terminal && !named) {
     out([...listing(), "", "acp-tui setup paseo asks how each harness runs only on a terminal; in a script name them, for example:", `  acp-tui setup paseo --harness ${file.entries[0]}=always`, "Nothing was written."]);
     return present ? 0 : 1;
@@ -264,7 +290,23 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
   const prompter = setupPrompter(io, parsed.plain, env);
   // The keyboard list draws the blocks above it on the alternate screen.
   prompter.printed(checked);
+  // Whether the harness step reached an end after which the skill step follows: written, nothing to
+  // change, no provider, or the preview declined (not Esc, a bad argument or a failure).
+  let reachedSkill = false;
+  let status: number;
   try {
+    status = await configure();
+  } finally {
+    // The line reader lets go of the terminal before the bridge is given it.
+    prompter.close();
+  }
+  if (!skillStep || !reachedSkill) return status;
+  out(["", noColorSet(env) ? SKILL_STEP_HEADING : `\x1b[2m${SKILL_STEP_HEADING}\x1b[22m`]);
+  const outcome = await handOverSkill(bridgeSettings.command, { env, platform, ...(context.skillRunner ? { run: context.skillRunner } : {}) });
+  out(["", outcome.line]);
+  return outcome.failed && status === 0 ? 1 : status;
+
+  async function configure(): Promise<number> {
     if (named) {
       const without = [...parsed.harness.keys()].filter((n) => !start.has(n));
       if (without.length > 0) {
@@ -277,6 +319,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
     } else {
       if (choosable.length === 0) {
         out(["", `None of your harnesses has a Paseo provider available (${listedOnly.map((p) => p.name).join(", ")}); give an entry paseo_provider by hand. Nothing was written.`]);
+        reachedSkill = true;
         return 1;
       }
       const answer = await prompter.choices({ heading: ["", PASEO_QUESTION], rows: rowsSpec, values: valueList });
@@ -295,13 +338,15 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       if (values.get(p.name) !== start.get(p.name)) return [{ name: p.name, to: values.get(p.name)!, provider: p.provider! }];
       return missingStart(entries[p.name]) ? [{ name: p.name, to: start.get(p.name)!, provider: p.provider!, fill: true }] : [];
     });
-    const planned = planPaseoSetup(file.text!, { rows, defaultName }, platform, { env, ...(context.fault ? { fault: context.fault } : {}) });
+    const planned = planPaseoSetup(readFile.text!, { rows, defaultName }, platform, { env, ...(context.fault ? { fault: context.fault } : {}) });
     if (!planned.ok) {
+      // A failure is not handed over: the user has a problem to fix first.
       fail([`the change to ${path} did not check out (${planned.failures.join("; ")}), so nothing was written.`, ...(planned.manual.length > 0 ? ["To do it by hand:", ...planned.manual.map((l) => `  ${l}`)] : [])]);
       return 1;
     }
     if (planned.changes.length === 0) {
       out(["", `Nothing needs changing; ${path} was not written.`]);
+      reachedSkill = true;
       return 0;
     }
     const lines = planned.changes.map(changeLine);
@@ -312,10 +357,11 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
       out(["", `Setup will change ${path}:`, ...lines.map((l) => `  ${l}`)]);
       if (!(await confirm(prompter.lines(), path))) {
         out(["Nothing was written."]);
+        reachedSkill = true;
         return 1;
       }
     }
-    const written = writeSetup(file.path, planned.text, { ...context.writers, ...context.rename, platform, env, expected: file.text!, ...(context.now ? { now: context.now } : {}) });
+    const written = writeSetup(readFile.path, planned.text, { ...context.writers, ...context.rename, platform, env, expected: readFile.text!, ...(context.now ? { now: context.now } : {}) });
     if (!written.ok) {
       fail([written.message]);
       return 1;
@@ -329,8 +375,7 @@ export async function runSetupPaseoCommand(args: readonly string[], io: SetupIo,
         [REPORT_HEADINGS.problems, checkLines(context)],
       ]),
     ]);
+    reachedSkill = true;
     return 0;
-  } finally {
-    prompter.close();
   }
 }

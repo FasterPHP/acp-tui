@@ -150,9 +150,9 @@ Ctrl+V and Ctrl+Shift+V are Windows Terminal's own paste, which acp-tui receives
 
 ### Copy, paste and links (both terminals)
 
-- Copying uses the Windows clipboard: select by dragging (the copy happens when you release), or press Ctrl+C on a selection or, with the conversation focused, on the item under its cursor. The toast reads `copied N chars to the Windows clipboard`, and the text stays on the clipboard after acp-tui exits.
+- Copying uses the Windows clipboard: select by dragging (the copy happens when you release), or press Ctrl+C on a selection. The toast reads `copied N chars to the Windows clipboard`, and the text stays on the clipboard after acp-tui exits.
 - Alt+V, or the palette's paste (Ctrl+P, then `paste`), pastes from the Windows clipboard into the prompt box; Ctrl+V is the terminal's own paste.
-- Links open in your default browser: click one, or press `o` with the conversation's cursor on its item. A link to a file (`C:\work\app\src\Main.java`) opens in the file's program when it lies inside the session's directory.
+- Links open in your default browser: click one. A link to a file (`C:\work\app\src\Main.java`) opens in the file's program when it lies inside the session's directory.
 
 ### Leaving acp-tui
 

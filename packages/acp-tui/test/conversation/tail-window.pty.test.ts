@@ -32,8 +32,8 @@ describe("a moving output window (task 8c)", () => {
     // The last update has arrived: the count is of the latest window, with `last`.
     await s.waitFor((p) => rowsOf(p).some((r) => r.includes(`last ${final} lines`)), 20000);
     expect(rowsOf(s).join("\n")).not.toMatch(/\b\d+ rows hidden/);
-    s.sendKeys("Tab");
-    s.sendKeys("Enter");
+    // A click on the call's collapsed line expands it.
+    s.mouseClick(10, rowsOf(s).findIndex((r) => r.includes(`last ${final} lines`)));
     await s.waitFor((p) => rowsOf(p).some((r) => new RegExp(`\\d+ of the last ${final} lines hidden`).test(r)), 10000);
     const marker = rowsOf(s).find((r) => /of the last \d+ lines hidden/.test(r))!;
     const hidden = Number(/(\d+) of the last/.exec(marker)![1]);

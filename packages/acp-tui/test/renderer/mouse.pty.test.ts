@@ -51,12 +51,6 @@ function conversationRows(s: PtySession): string[] {
   return lines.slice(0, lines[end - 1] === "" ? end - 1 : end);
 }
 
-/** The conversation cursor's row under the flat theme (inverse-video gutter), or -1. */
-function cursorRow(s: PtySession): number {
-  const base = s.term.buffer.active.baseY;
-  return conversationRows(s).findIndex((_, y) => s.cell(base + y, 0)!.isInverse() !== 0 || s.cell(base + y, 1)!.isInverse() !== 0);
-}
-
 /** A collapsed tool line at or below row `from` with room below it, or -1. With `groups`, a closed
  *  group line counts too (the finished reads of a long-session are grouped, so a tool line
  *  outside any group may not be on screen). */
@@ -112,7 +106,6 @@ describe("mouse policies (phase-1a task 8.5)", () => {
     await Bun.sleep(300);
     await settle(s, 100);
     expect(conversationRows(s)).toEqual(before);
-    expect(cursorRow(s)).toBe(-1);
     expect(promptText(s)).toEqual([""]);
 
     s.mouseWheel(20, 5, 64);
@@ -127,7 +120,6 @@ describe("mouse policies (phase-1a task 8.5)", () => {
     await Bun.sleep(300);
     await settle(s, 100);
     expect(conversationRows(s)).toEqual(before);
-    expect(cursorRow(s)).toBe(-1);
   }, 60000);
 
   test("Keyboard only: with --mouse off no mouse reporting mode is enabled at any time, F2 included", async () => {
@@ -201,14 +193,12 @@ describe("F2 during start-up (opentui-0-6 task 6.1)", () => {
 });
 
 describe("wheel step per terminal (phase-1a task 8.6)", () => {
-  /** Scrolls the conversation to its top (cursor to the first item), then back to the prompt box. */
+  /** Scrolls the conversation to its top (Home in the empty prompt box, which keeps focus). */
   async function toTop(s: PtySession): Promise<void> {
-    s.sendKeys("Tab", "Home");
+    s.sendKeys("Home");
     // Row 3: the user card's text, below the top margin and the card's padding row, two columns
     // after its bar (`cards.padding`).
     await s.waitFor((p) => lineWithoutBar(p, p.term.buffer.active.baseY + 2) === "   history", 5000);
-    s.sendKeys("Esc");
-    await s.waitFor((p) => cursorRow(p) === -1, 5000);
     await settle(s, 100);
   }
 
@@ -289,25 +279,7 @@ describe("JetBrains mouse input is harmless (phase-1a task 8.7)", () => {
     // (row 0 is the top margin, which does not scroll)
     expect(after.slice(1 + 9)).toEqual(before.slice(1, before.length - 9));
     expect(statusRow(s)).toMatch(/scrolled/);
-    expect(cursorRow(s)).toBe(-1);
     expect(run!.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(1);
-
-    // With the conversation focused, the cursor keys do not move its cursor either.
-    s.sendKeys("Tab", "End");
-    await s.waitFor((p) => !/scrolled/.test(statusRow(p)), 5000);
-    s.sendKeys("Up", "Up", "Up");
-    await settle(s, 100);
-    const at = cursorRow(s);
-    expect(at).toBeGreaterThanOrEqual(0);
-    const item = conversationRows(s)[at];
-    expect(item?.trim()).not.toBe("");
-    // One report up (the cursor's item moves down three rows, still in view) with its Up.
-    await s.replay(wheelWithCursorKeys(68, 1, 0));
-    await s.waitFor(() => run!.events("wheel").length === 6, 5000);
-    await settle(s, 150);
-    expect(cursorRow(s)).toBe(at + 3);
-    expect(conversationRows(s)[cursorRow(s)]).toBe(item);
-    expect(promptText(s)).toEqual(["line one", "line two"]);
   }, 60000);
 
   // Recorded with the S1 input probe (task 10.3) in PhpStorm 2026.2.3's two terminal engines: the
@@ -348,18 +320,20 @@ describe("JetBrains mouse input is harmless (phase-1a task 8.7)", () => {
 describe("click deep in history (phase-1a task 8.8)", () => {
   test("long-session at 63x21, about 100 to 150 items up: a click expands a collapsed tool line, a second collapses it, the line stays on its row", async () => {
     const s = await history(200);
-    s.sendKeys("Tab");
-    await s.waitFor((p) => cursorRow(p) >= 0, 5000);
-    s.write("\x1b[A".repeat(100));
+    s.write("\x1b[5~".repeat(15));
+    await s.waitFor((p) => /scrolled/.test(statusRow(p)), 5000);
     await settle(s);
     // Further up until a tool line outside any group is on screen (reads, searches and thoughts
     // are grouped in the default density, and a click on a group line opens the group).
+    // Room for the card to open below the line without the view having to move (the spec's case).
+    const roomy = (at: number) => at >= 0 && at <= conversationRows(s).length - 12;
     let y = collapsedToolRow(s, 1, false);
-    for (let more = 0; y < 0 && more < 50; more++) {
-      s.write("\x1b[A".repeat(2));
+    for (let more = 0; !roomy(y) && more < 50; more++) {
+      s.write("\x1b[5~");
       await settle(s, 100);
       y = collapsedToolRow(s, 1, false);
     }
+    expect(roomy(y)).toBe(true);
     expect(statusRow(s)).toMatch(/scrolled \d+%/);
     expect(y).toBeGreaterThanOrEqual(0);
     const line = lineWithoutBar(s, s.term.buffer.active.baseY + y);
@@ -368,8 +342,6 @@ describe("click deep in history (phase-1a task 8.8)", () => {
     await s.waitFor((p) => EXPANDED.test(conversationRows(p)[y + 1] ?? ""), 5000);
     await settle(s, 100);
     expect(conversationRows(s)[y]).toBe(line);
-    // The click put the conversation cursor on it.
-    expect(cursorRow(s)).toBe(y);
 
     // A second click on the same cell within 400 ms is a double click (the selection takes it).
     await Bun.sleep(450);

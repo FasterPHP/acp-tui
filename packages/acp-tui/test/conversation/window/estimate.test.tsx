@@ -56,7 +56,6 @@ async function measure(width: number, expandAll: boolean, items: Item[] = longSe
     vm,
     spinner: createSpinner(),
     width: () => width,
-    selected: () => false,
     register() {},
     mouse: { pressItem() {}, pressHeader() {}, releaseHeader() {} },
   });

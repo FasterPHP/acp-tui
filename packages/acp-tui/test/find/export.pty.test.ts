@@ -3,7 +3,7 @@
 // directory (the test's temporary directory) and equals the model's Markdown
 // golden file (`test/selection/golden/export.md`, written by golden.test.ts
 // from `conversationMarkdown` over the same scenario); a second export never
-// overwrites the first; the palette runs it too.
+// overwrites the first; the palette is the way to it (no key).
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, sep } from "node:path";
@@ -12,6 +12,7 @@ import { WINDOWS } from "../windows.ts";
 import { promptBox, READY } from "../pty/regions.ts";
 import { sendPrompt, startCli, type CliRun } from "../conversation/cli.ts";
 import { scratchDir } from "../scratch.ts";
+import { runPaletteEntry } from "../conversation/actions.ts";
 
 const GOLDEN = readFileSync(join(import.meta.dir, "../selection/golden/export.md"), "utf8");
 
@@ -44,13 +45,11 @@ const exports = (r: CliRun) =>
 const toast = (s: PtySession) => promptBox(s)[0] ?? "";
 
 describe("export as Markdown (task 15.3)", () => {
-  test("`e` in the conversation writes the golden Markdown to a new file in the working directory; again, to another file", async () => {
+  test("the palette's `Export the conversation` writes the golden Markdown to a new file in the working directory; again, to another file", async () => {
     const r = await start();
     const s = r.session;
     const dir = dirname(r.logPath);
-    s.sendKeys("Tab");
-    await s.waitFor(/esc prompt/, 3000);
-    s.sendKeys({ text: "e" });
+    await runPaletteEntry(s, "Export the conversation");
     // The toast names the file relative to the working directory, with the platform's separator.
     await s.waitFor((p) => toast(p).includes(`exported to .${sep}acp-tui-`), 5000);
     expect(exports(r)).toHaveLength(1);
@@ -62,7 +61,7 @@ describe("export as Markdown (task 15.3)", () => {
     expect(logged[0]).toMatchObject({ path: join(dir, first), bytes: Buffer.byteLength(GOLDEN), fallback: false });
 
     // A second export in the same second gets `-2`; the first file is untouched.
-    s.sendKeys({ text: "e" });
+    await runPaletteEntry(s, "Export the conversation");
     await s.waitFor(() => r.events("export").length === 2, 5000);
     const [a, b] = exports(r);
     expect(new Set([a, b]).size).toBe(2);
@@ -100,9 +99,7 @@ describe("export as Markdown (task 15.3)", () => {
         // The directory argument makes it the session's working directory.
         const r = await start([readOnly], { TMPDIR: fallback });
         const s = r.session;
-        s.sendKeys("Tab");
-        await s.waitFor(/esc prompt/, 3000);
-        s.sendKeys({ text: "e" });
+        await runPaletteEntry(s, "Export the conversation");
         await s.waitFor(() => r.events("export").length === 1, 5000);
         const files = readdirSync(fallback).filter((name) => /^acp-tui-.*\.md$/.test(name));
         expect(files).toHaveLength(1);

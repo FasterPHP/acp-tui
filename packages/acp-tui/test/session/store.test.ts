@@ -207,7 +207,6 @@ describe("session store", () => {
     a.dispatch({ type: "session_created", at: 0, cwd: "/w", agentInfo: null, response: { sessionId: "a" } });
     a.dispatch(chunk("m1", "from a", 1));
     store.attach(a);
-    store.conversation.setCursor(store.session.order[0]!);
     store.conversation.following = false;
     expect(store.session.order.length).toBe(1);
     const epoch = store.ui.epoch;
@@ -220,7 +219,6 @@ describe("session store", () => {
     expect(store.session.order.map((id) => (store.session.items[id] as { text: string }).text)).toEqual(["from b"]);
     expect(Object.keys(store.session.items)).toEqual([...store.session.order]);
     expect(store.ui.epoch).toBe(epoch + 1);
-    expect(store.conversation.cursor()).toBeNull();
     expect(store.conversation.following).toBe(true);
     // a's updates no longer reach the store; b's do.
     a.dispatch(chunk("m1", " more", 4));

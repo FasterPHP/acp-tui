@@ -11,6 +11,7 @@ import { configOptionsModelsScenario, configOptionsModelsUnsetScenario } from ".
 import { configOptionsProvidersScenario } from "./config-options-providers.ts";
 import { commandResultsScenario } from "./command-results.ts";
 import { copyFixturesScenario } from "./copy-fixtures.ts";
+import { replayOnceScenario } from "./replay-once.ts";
 import { crashScenario } from "./crash.ts";
 import { elicitationScenario } from "./elicitation.ts";
 import { fastToolsScenario } from "./fast-tools.ts";
@@ -50,6 +51,7 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   [viewerScenario.name]: viewerScenario,
   [streamLongScenario.name]: streamLongScenario,
   [copyFixturesScenario.name]: copyFixturesScenario,
+  [replayOnceScenario.name]: replayOnceScenario,
   [hostileScenario.name]: hostileScenario,
   [permissionDiffScenario.name]: permissionDiffScenario,
   [planRunningScenario.name]: planRunningScenario,

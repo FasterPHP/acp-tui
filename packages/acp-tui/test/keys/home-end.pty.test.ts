@@ -4,10 +4,8 @@
 //
 // - `CSI H` / `CSI F` (what both IDEs send, phase-1a S1 key table), `CSI 1~` / `CSI 4~` (VT220),
 //   `ESC O H` / `ESC O F` (application cursor keys) and `CSI 7~` / `CSI 8~` (rxvt);
-// - the conversation: the cursor to the first item with it in view, then the last with the view
-//   following the bottom;
-// - the prompt box: with an empty draft the same jump (PgUp and PgDn page the conversation from
-//   there, and Home and End did nothing, which is what the report describes); with a draft the
+// - the prompt box: with an empty draft, Home scrolls to the first item and End to the last with
+//   the view following the bottom (the conversation takes no keyboard focus); with a draft the
 //   textarea's line start and end, and the conversation does not move;
 // - the palette, the session list and the permission card's preview.
 import { afterEach, describe, expect, test } from "bun:test";
@@ -62,18 +60,6 @@ async function history(env: Record<string, string | undefined>): Promise<CliRun>
 
 for (const { name: envName, env } of ENVIRONMENTS) {
   describe(`Home and End under ${envName}`, () => {
-    test("conversation focus: Home is the first item at the top, End the last, following, in every encoding", async () => {
-      const { session: s } = await history(env);
-      s.sendKeys("Tab");
-      await s.waitFor(() => /enter toggle/.test(statusRow(s)), 5000);
-      for (const form of FORMS) {
-        s.write(form.home);
-        await s.waitFor(atTop, 5000);
-        s.write(form.end);
-        await s.waitFor(atBottom, 5000);
-      }
-    }, 60000);
-
     test("prompt box, empty: Home scrolls the conversation to its first item and End to the last, following; focus stays in the prompt box", async () => {
       const { session: s } = await history(env);
       expect(atBottom(s)).toBe(true);

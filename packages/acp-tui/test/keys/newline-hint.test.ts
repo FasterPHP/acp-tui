@@ -29,7 +29,7 @@ describe("the binding", () => {
     // Enter alone still sends, and no other context takes Ctrl+Enter but the find bar ("previous").
     expect(DEFAULT_KEY_MAP.prompt["return"]).toBe("submit");
     expect(DEFAULT_KEY_MAP.find["ctrl+return"]).toBe("previous");
-    for (const context of ["global", "conversation", "selection", "overlay", "card", "elicitation"] as const) {
+    for (const context of ["global", "selection", "overlay", "card", "elicitation"] as const) {
       expect((DEFAULT_KEY_MAP[context] as Record<string, string>)["ctrl+return"], context).toBeUndefined();
     }
   });

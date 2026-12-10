@@ -95,7 +95,7 @@ If the harness is not installed, or you have not logged in, acp-tui says so and 
 
 1. Install Paseo: `npm install -g @getpaseo/cli`, or Paseo Desktop from https://paseo.sh/download.
 2. Install the bridge, [paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge), from its release 0.2.0: `bun add -g paseo-acp-bridge` (or `npm install -g paseo-acp-bridge`).
-3. Run `acp-tui setup paseo`. It checks Paseo, the bridge and the daemon, then asks for each harness whether it runs directly only, starts its sessions in Paseo, or starts them directly and moves one to Paseo when you want (`Move this session to Paseo`), and writes your choice to your configuration file after a backup.
+3. Run `acp-tui setup paseo`. It checks Paseo, the bridge and the daemon, then asks for each harness whether it runs directly only, starts its sessions in Paseo, or starts them directly and moves one to Paseo when you want (`Move this session to Paseo`), and writes your choice to your configuration file after a backup. With the bridge's release 0.3.0 or later it also offers to install the bridge's `move-to-paseo` skill, which lets a harness you run directly start the move to Paseo; it never installs it without your answer to the bridge's own question, and it belongs on the machine or container where the harness runs.
 
 [docs/configuration.md](docs/configuration.md#paseo) describes the settings and what to expect.
 

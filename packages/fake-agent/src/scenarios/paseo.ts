@@ -10,6 +10,9 @@
 //                    `reset-in-turn` a turn in which `_paseo/timeline_reset` (`stale_cursor`) arrives, then `--paseo-cut` ms later it ends.
 //                    `crash`    a turn in which the link drops (`_paseo/connection` reconnecting) and then the process exits with code 3.
 //                    `cut`      a turn in which Paseo's link drops (`_paseo/connection` reconnecting, `--paseo-cut` ms later connected).
+//                    `foreign-in-turn-lost` a turn during which another client's turn starts (`_paseo/turn` started, origin
+//                               `other`), then the link drops for `--paseo-cut` ms and that turn's end is never sent.
+//                    `foreign-in-turn-other` the same, but `--paseo-cut` ms later an end arrives that names another turn.
 //                    `indexing` a turn whose agent text is Auggie's "Indexing disabled for current workspace" line (what an
 //                               Auggie 1.x behind the bridge would send; acp-tui must show it as text, never as a card).
 //   foreign turns    `foreign`, `foreign-hold`, `foreign-elsewhere`, `foreign-ask`, `foreign-race`: the prompt is answered
@@ -598,6 +601,23 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       await playReset(ctx.sessionId, "stale_cursor");
       await pause(options.cutMs, ctx.cancelled);
       await say("Done after the reset.");
+    } else if (word === "foreign-in-turn-lost" || word === "foreign-in-turn-other") {
+      // A turn another client started while this one runs, whose end never arrives as the turn it
+      // started: lost across a cut (`-lost`), or naming another turn (`-other`).
+      await say("Working through the change. ");
+      turnCounter += 1;
+      const foreignId = `foreign-turn-${turnCounter}`;
+      await notifyTurn(ctx.sessionId, foreignId, "started", "other");
+      await ctx.send({ sessionUpdate: "user_message_chunk", messageId: `${foreignId}-user`, content: { type: "text", text: "Question from the phone" } } as SessionUpdate);
+      if (word === "foreign-in-turn-lost") {
+        await h.notify("_paseo/connection", { state: "reconnecting", target });
+        await pause(options.cutMs, ctx.cancelled);
+        await h.notify("_paseo/connection", { state: "connected", target });
+      } else {
+        await pause(options.cutMs, ctx.cancelled);
+        await notifyTurn(ctx.sessionId, `${foreignId}-other`, "completed", "other");
+      }
+      await say("Done after the other client's turn.");
     } else if (word === "cut") {
       await say("Working through the change. ");
       await h.notify("_paseo/connection", { state: "reconnecting", target });

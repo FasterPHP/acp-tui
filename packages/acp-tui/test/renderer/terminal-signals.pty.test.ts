@@ -101,6 +101,8 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     await s.waitFor(READY, 15000);
     expect(s.rawOutput()).toContain(TITLE_PUSH);
     await s.waitFor((p) => titles(p.rawOutput()).includes(name), 5000);
+    // Focused, so the turn's end adds no attention marker (every turn marks an unfocused pane).
+    s.write(FOCUS_IN);
     s.sendKeys({ text: "hello" }, "Enter");
     await s.waitFor(/end turn/, 15000);
     await Bun.sleep(300);
@@ -153,7 +155,13 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     await ask(s);
     await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `◊ ${name}`, 5000);
     await answer(s);
-    await s.waitFor((p) => titles(p.rawOutput()).at(-1) === name, 10000);
+    // The plain title follows the marked one once answered. The turn's end may then mark the
+    // unfocused title again (`● name`, attention.title_marker_seconds 0), so the wait looks at the
+    // titles written after the last marked one rather than at the newest title alone.
+    await s.waitFor((p) => {
+      const all = titles(p.rawOutput());
+      return all.slice(all.lastIndexOf(`◊ ${name}`) + 1).includes(name);
+    }, 10000);
     await s.waitFor(READY, 10000);
   }, TIMEOUT);
 
@@ -163,6 +171,8 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     const hostile = "Pool\x07 reuse\x1b]52;c;ZXZpbA==\x07 and\nmore\x1b\\ \x9d52;c;ZXZpbA==\x07 end";
     const s = start({ env: { TITLE_AGENT_TITLE: hostile, ...configEnv({ title: { format: "acp-tui | {title}" } }) } });
     await s.waitFor(READY, 15000);
+    // Focused, so the turn's end adds no attention marker in front of the title.
+    s.write(FOCUS_IN);
     s.sendKeys({ text: "hello" }, "Enter");
     await s.waitFor((p) => titles(p.rawOutput()).some((t) => t.includes("Pool")), 15000);
     const raw = s.rawOutput();
@@ -375,6 +385,61 @@ describe("Attention marker in the title (interface-feedback task 6.4)", () => {
     await Bun.sleep(300);
     expect(titles(s.rawOutput())).toEqual([name]);
   }, TIMEOUT);
+});
+
+// paseo-skill-and-feedback (specs tui-screen "Attention marker in the title", "Attention signals",
+// tui-config "Attention title marker threshold", tui-sessions "Own turn's end returns a Paseo
+// session to idle").
+describe("Title marker threshold and the Paseo turn's end", () => {
+  const slowTurn = ["bun", FAKE_AGENT, "--scenario", "slow-turn", "--long-gap", "--delay-scale", "0.05"];
+  const DOT = "\u25cf";
+
+  // Skipped on Windows: it reads raw bytes of the PTY stream (sequences, modes or titles), which ConPTY rewrites.
+  test.skipIf(WINDOWS)("Short turn marks the tab: under the defaults a turn of a few seconds marks the title and writes no BEL", async () => {
+    const cwd = tempDir();
+    const name = basename(cwd);
+    const s = start({ cwd, agent: slowTurn, env: configEnv({}) });
+    await s.waitFor(READY, 15000);
+    s.write(FOCUS_OUT);
+    await Bun.sleep(100);
+    s.sendKeys({ text: "read both" }, "Enter");
+    await s.waitFor(/Both files read/, 20000);
+    await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `${DOT} ${name}`, 10000);
+    expect(bells(s.rawOutput())).toBe(0);
+  }, TIMEOUT);
+
+  test.skipIf(WINDOWS)("Raised threshold: with title_marker_seconds 20 the same turn leaves the title alone", async () => {
+    const cwd = tempDir();
+    const name = basename(cwd);
+    const s = start({ cwd, agent: slowTurn, env: configEnv({ attention: { title_marker_seconds: 20 } }) });
+    await s.waitFor(READY, 15000);
+    s.write(FOCUS_OUT);
+    await Bun.sleep(100);
+    s.sendKeys({ text: "read both" }, "Enter");
+    await s.waitFor(/Both files read/, 20000);
+    await s.waitFor(READY, 10000);
+    await Bun.sleep(300);
+    expect(titles(s.rawOutput())).toEqual([name]);
+  }, TIMEOUT);
+
+  for (const word of ["foreign-in-turn-lost", "foreign-in-turn-other"]) {
+    test.skipIf(WINDOWS)(`Foreign turn end lost (${word}): the Paseo session is idle after its own turn, signals once and takes a new prompt`, async () => {
+      const cwd = tempDir();
+      const name = basename(cwd);
+      const paseo = ["bun", FAKE_AGENT, "--scenario", "paseo", "--paseo-cut", "1500"];
+      const s = start({ cwd, agent: paseo, env: configEnv({ attention: { long_turn_seconds: 1 } }) });
+      await s.waitFor(/\bidle\b/, 15000);
+      s.write(FOCUS_OUT);
+      await Bun.sleep(100);
+      s.sendKeys({ text: word }, "Enter");
+      await s.waitFor(/Done after the other client's turn/, 20000);
+      await s.waitFor((p) => bells(p.rawOutput()) === 1, 10000);
+      await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `${DOT} ${name}`, 5000);
+      await s.waitFor((p) => /\bidle\b/.test(p.screenText().join("\n")), 5000);
+      s.sendKeys({ text: "again" }, "Enter");
+      await s.waitFor(/Paseo fake: again/, 10000);
+    }, TIMEOUT);
+  }
 });
 
 describe("Mouse off in Zed (task 7.3)", () => {

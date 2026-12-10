@@ -1,7 +1,7 @@
 // The wheel with the mouse off (mvp-chrome-and-keys tasks 7.3 and 7.4, design D14; spec
 // tui-screen "Wheel with the mouse off"). With mouse reporting off a terminal turns the wheel
 // into cursor keys (alternate scroll, `CSI ? 1007`), which would move the prompt box cursor,
-// browse the prompt history or move the conversation cursor.
+// or browse the prompt history.
 //
 // - Zed (`TERM_PROGRAM=zed`) honours `CSI ? 1007` and starts with it set. At start-up acp-tui asks
 //   DECRQM (`CSI ? 1007 $ p`), writes `CSI ? 1007 l` whenever the effective policy becomes

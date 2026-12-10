@@ -135,19 +135,19 @@ export interface CardLayout {
  *  click is not read as aimed anywhere in the card). */
 export const MARKER_CLICK_WORD = "here";
 
-/** The marker row's text: how many output lines are hidden and how to show them (the key of
- *  `expandOutput` when one is bound, and a click). For a moving window of output (`window`: the
- *  lines it holds) the count reads `N of the last M lines hidden`. */
-export function markerText(hidden: number, key: string | null, window: number | null = null): string {
+/** The marker row's text: how many output lines are hidden and how to show them (a click; it
+ *  names no key, since the conversation takes none: paseo-skill-and-feedback design D10). For a
+ *  moving window of output (`window`: the lines it holds) the count reads `N of the last M lines
+ *  hidden`. */
+export function markerText(hidden: number, window: number | null = null): string {
   const rows = window !== null ? `${hidden} of the last ${window} lines hidden` : `${hidden} ${hidden === 1 ? "line" : "lines"} hidden`;
-  const click = `click ${MARKER_CLICK_WORD} to show all`;
-  return key ? `${rows} · ${key} or ${click}` : `${rows} · ${click}`;
+  return `${rows} · click ${MARKER_CLICK_WORD} to show all`;
 }
 
 /** The marker row's spans at `width` columns, muted decoration, with only the word `here`
  *  underlined (what is left of it when the row is cut). */
-export function markerSpans(hidden: number, key: string | null, width: number, window: number | null = null): Span[] {
-  const full = markerText(hidden, key, window);
+export function markerSpans(hidden: number, width: number, window: number | null = null): Span[] {
+  const full = markerText(hidden, window);
   const shown = truncateEnd(full, width);
   const kept = shown === full ? shown : shown.slice(0, -1);
   const from = full.lastIndexOf(MARKER_CLICK_WORD);

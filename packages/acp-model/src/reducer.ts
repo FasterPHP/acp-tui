@@ -715,14 +715,22 @@ function sameTurn(a: string | null, b: string | null): boolean {
   return a === null || b === null || a === b;
 }
 
-/** `_paseo/turn`. Origin `self` changes nothing: this client's own turn follows its prompt and
- *  its response. A foreign `started` makes the session `running` at once (also while a load's
+/** `_paseo/turn`. Origin `self` changes nothing but one thing: this client's own turn follows its
+ *  prompt and its response, and its end drops a foreign turn still known while the prompt is open. A foreign `started` makes the session `running` at once (also while a load's
  *  history arrives, for a turn the load announced); its end, when it is the turn known to be
  *  running, finalises what is live, commits a reported plan and adds a turn-end marker with its
  *  state and duration (an error marker for a failed turn, as for an own failed prompt), and the state follows the open requests (`requires_action` while one is
  *  still open, then `idle`, never `running`). An end for a turn not known to be running is ignored. */
 function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind: "turn" }>, at: number): Session {
-  if (n.origin !== "other") return session;
+  if (n.origin !== "other") {
+    // This client's own turn ended while its prompt is open. Paseo runs one turn at a time per
+    // agent and the bridge sends the own turn's end before the prompt's answer, so a foreign turn
+    // still known here (its end lost across a cut, or naming another turn) is over: it is dropped,
+    // and the answer settles the session to `idle`. A foreign turn that starts after this end (one
+    // that interrupted this turn) arrives later and is kept.
+    if (n.state !== "started" && session.turn?.promptOpen === true && session.foreignTurn !== null) return { ...session, foreignTurn: null };
+    return session;
+  }
   const known = session.foreignTurn;
   if (n.state === "started") {
     if (known !== null && sameTurn(known.turnId, n.turnId)) return session;

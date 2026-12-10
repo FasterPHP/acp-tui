@@ -28,9 +28,9 @@ describe("collapsed count", () => {
 
 describe("marker text", () => {
   test("lines, singular and window forms", () => {
-    expect(markerText(4990, "a")).toBe("4990 lines hidden · a or click here to show all");
-    expect(markerText(1, null)).toBe("1 line hidden · click here to show all");
-    expect(markerText(25, "a", 30)).toBe("25 of the last 30 lines hidden · a or click here to show all");
+    expect(markerText(4990)).toBe("4990 lines hidden · click here to show all");
+    expect(markerText(1)).toBe("1 line hidden · click here to show all");
+    expect(markerText(25, 30)).toBe("25 of the last 30 lines hidden · click here to show all");
   });
 });
 

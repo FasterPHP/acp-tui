@@ -131,7 +131,7 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     for (const part of [repo, "--allow-indexing", "remembers your choice", "1 allow indexing 2 not now"]) expect(body).toContain(part);
     for (const gone of ["indexingAllowDirs", "never index", "reopens this session", "starts a new session"]) expect(body).not.toContain(gone);
     expect(rows.at(-1)).toContain("esc not now");
-    expect(rows.at(-1)).toContain("up/down select");
+    expect(rows.at(-1)).toContain("arrows select");
     expect(rows.at(-1)).not.toContain("enter");
     // Never cut: every row of the body is inside the frame.
     for (const row of rows) expect(row.length).toBeLessThanOrEqual(63);
@@ -173,7 +173,7 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     return { x: 6, y: bottom + 2 };
   };
 
-  test("Focus leaves and comes back: a click in the prompt box takes focus, Tab Tab (or a click on the card) returns it, then Esc answers not now; the status row says how to get back", async () => {
+  test("Focus leaves and comes back: a click in the prompt box takes focus, Tab (or a click on the card) returns it, then Esc answers not now; the status row says how to get back", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
     w.configure({ auggie: ["--scenario", "auggie-1"] });
@@ -182,15 +182,15 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     await afterGuard();
     const at = promptCell(s);
     s.mouseClick(at.x, at.y);
-    await s.waitFor(() => s.screenText().join("\n").includes("tab tab question"), 5000);
+    await s.waitFor(() => s.screenText().join("\n").includes("tab question"), 5000);
     // Esc with the prompt box focused does not answer the card.
     s.sendKeys("2");
     await Bun.sleep(400);
     expect(card(s).length).toBeGreaterThan(0);
     s.sendKeys("Backspace");
-    s.sendKeys("Tab", "Tab");
+    s.sendKeys("Tab");
     await s.waitFor(() => (card(s).at(-1) ?? "").includes("esc not now"), 5000);
-    await s.waitFor(() => !s.screenText().join("\n").includes("tab tab question"), 5000);
+    await s.waitFor(() => !s.screenText().join("\n").includes("tab question"), 5000);
     s.sendKeys("Esc");
     await s.waitFor(() => card(s).length === 0, 5000);
   }, 40000);
@@ -204,7 +204,7 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     await afterGuard();
     const at = promptCell(s);
     s.mouseClick(at.x, at.y);
-    await s.waitFor(() => s.screenText().join("\n").includes("tab tab question"), 5000);
+    await s.waitFor(() => s.screenText().join("\n").includes("tab question"), 5000);
     // The option's row: its click focuses the card and selects it (enter choose appears).
     const two = cellOf(s, "2 not now")!;
     s.mouseClick(two.x + 3, two.y);
@@ -213,16 +213,16 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     expect(methods(w)).toEqual(["initialize", "session/new"]);
     // Focus away again, then a click on the card's text restores it without selecting.
     s.mouseClick(at.x, at.y);
-    await s.waitFor(() => s.screenText().join("\n").includes("tab tab question"), 5000);
+    await s.waitFor(() => s.screenText().join("\n").includes("tab question"), 5000);
     const body = cellOf(s, "Auggie is not indexing")!;
     s.mouseClick(body.x + 2, body.y);
-    await s.waitFor(() => !s.screenText().join("\n").includes("tab tab question"), 5000);
+    await s.waitFor(() => !s.screenText().join("\n").includes("tab question"), 5000);
     s.sendKeys("Enter");
     await s.waitFor(() => card(s).length === 0, 5000);
     expect(methods(w)).toEqual(["initialize", "session/new"]);
   }, 40000);
 
-  test("A digit selects from the conversation too, moving focus to the card, as a permission card's does; Enter then answers", async () => {
+  test("Tab then a digit: one Tab from the prompt box reaches the card, and the digit selects without answering; Enter then answers", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
     w.configure({ auggie: ["--scenario", "auggie-1"] });
@@ -231,11 +231,11 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     await afterGuard();
     const at = promptCell(s);
     s.mouseClick(at.x, at.y);
-    await s.waitFor(() => s.screenText().join("\n").includes("tab tab question"), 5000);
+    await s.waitFor(() => s.screenText().join("\n").includes("tab question"), 5000);
     s.sendKeys("Tab");
     await Bun.sleep(200);
     s.sendKeys({ text: "2" });
-    // Selected, not answered: the hint border offers Enter, and the card has focus again.
+    // Selected, not answered: the hint border offers Enter, and the card has focus.
     await s.waitFor(() => (card(s).at(-1) ?? "").includes("enter choose"), 5000);
     await s.waitFor(() => !s.screenText().join("\n").includes("tab question"), 5000);
     expect(card(s).length).toBeGreaterThan(0);
@@ -267,6 +267,32 @@ describe.skipIf(WINDOWS)("Indexing question card", () => {
     await afterGuard();
     s.sendKeys("Down", "Enter");
     await s.waitFor(() => methods(w).includes("argv/allow-indexing"), 10000);
+  }, 40000);
+
+  test("Left and Right move between the answers: Right chooses 1, Right moves to 2, Left back to 1, and Enter allows", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1"] });
+    const s = start(w, repo);
+    await s.waitFor(() => cardText(s).includes("2 not now"), 20000);
+    await afterGuard();
+    s.sendKeys("Right");
+    await s.waitFor(() => (card(s).at(-1) ?? "").includes("enter choose"), 5000);
+    s.sendKeys("Right", "Left", "Enter");
+    await s.waitFor(() => methods(w).includes("argv/allow-indexing"), 10000);
+  }, 40000);
+
+  test("Right to 2 then Enter answers not now: the card closes and the harness is not restarted", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1"] });
+    const s = start(w, repo);
+    await s.waitFor(() => cardText(s).includes("2 not now"), 20000);
+    await afterGuard();
+    s.sendKeys("Right", "Right", "Enter");
+    await s.waitFor(() => card(s).length === 0, 5000);
+    await Bun.sleep(300);
+    expect(methods(w)).toEqual(["initialize", "session/new"]);
   }, 40000);
 
   test("A directory joins the open card: the session directory and an added workspace, both named, the same two options", async () => {

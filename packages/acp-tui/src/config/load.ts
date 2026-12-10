@@ -26,6 +26,7 @@ import type { z } from "zod";
 import { checkOverrides, type GlyphSetName } from "../conversation/glyphs.ts";
 import { resolveDirectories } from "./directories.ts";
 import { formatProblem, suggest, type ConfigProblem, type ProblemSeverity } from "./problems.ts";
+import { conversationKeyMessage } from "../keys/from-config.ts";
 import { AgentServerSchema, projectRule, SECTION_NAMES, SECTIONS, unwrap, type SectionName } from "./schema.ts";
 import { homeDirectory, withoutBom } from "./sources.ts";
 
@@ -373,6 +374,18 @@ export class Loader {
     return properties(object).find((p) => p.key === key)?.keyNode ?? object;
   }
 
+  /** `keys.conversation`, the context the conversation had while it took keyboard focus: a warning
+   *  per entry naming where its action went (spec tui-keymap "Old conversation key overrides");
+   *  the entries are ignored and everything else loads. */
+  conversationKeys(keyNode: Node | undefined, value: Node | undefined): void {
+    const entries = value?.type === "object" ? properties(value) : [];
+    if (entries.length === 0) {
+      this.problem(keyNode, ["keys", "conversation"], "warning", conversationKeyMessage(null));
+      return;
+    }
+    for (const entry of entries) this.problem(entry.keyNode, ["keys", "conversation", entry.key], "warning", conversationKeyMessage(valueOf(entry.value)));
+  }
+
   /** Warnings for names the schema does not know, below `node` (zod strips them silently). */
   unknownNames(schema: AnySchema, node: Node | undefined, path: (string | number)[]): void {
     if (!node) return;
@@ -391,6 +404,7 @@ export class Loader {
         const open = !strict && def["catchall"] !== undefined;
         for (const { keyNode, key, value } of properties(node)) {
           if (key in shape) this.unknownNames(shape[key]!, value, [...path, key]);
+          else if (path.length === 1 && path[0] === "keys" && key === "conversation") this.conversationKeys(keyNode, value);
           else if (!strict && !open) this.problem(keyNode, [...path, key], "warning", "is not a known setting and is ignored", suggest(key, Object.keys(shape)));
         }
         return;

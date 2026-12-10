@@ -466,7 +466,8 @@ export function createFakeAgent(
       scenario.guard?.("session/load", request.sessionId);
       const session = openable(request.sessionId);
       await holdSession(session.sessionId);
-      const updates = await replay(session);
+      // `replay-once`: a session this process already holds is not replayed again (Auggie 1.x).
+      const updates = scenario.replayOnce === true && live.has(session.sessionId) ? 0 : await replay(session);
       scenario.sessionLoaded?.(session.sessionId, turnCount(session));
       logger.record("session/load/response", { sessionId: session.sessionId, updates });
       live.add(session.sessionId);

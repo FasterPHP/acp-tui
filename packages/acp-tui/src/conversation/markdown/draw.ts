@@ -63,6 +63,20 @@ export function drawnBlock(renderable: Renderable): DrawnBlock | undefined {
   return drawnBlocks.get(renderable);
 }
 
+const drawnRowMap = new WeakMap<Renderable, readonly Row[]>();
+
+/** The rows a renderable draws (one screen row each, from its top left): every block an agent
+ *  message's renderers drew, and a sent message's card text (items.tsx). Links are found in
+ *  them (links/hit.ts). */
+export function drawnRows(renderable: Renderable): readonly Row[] | undefined {
+  return drawnRowMap.get(renderable);
+}
+
+/** Records the rows `renderable` draws (see `drawnRows`). */
+export function setDrawnRows(renderable: Renderable, rows: readonly Row[]): void {
+  drawnRowMap.set(renderable, rows);
+}
+
 /** U+0336 COMBINING LONG STROKE OVERLAY, drawn after each struck character where the terminal
  *  composes it (`combiningStrike`). */
 export const STRIKE_OVERLAY = "̶";
@@ -233,6 +247,7 @@ export function createRenderNode(options: RenderNodeOptions): (token: Token) => 
       }
     }
     if (own >= 0) drawnBlocks.set(renderable, { index: own, token, rows });
+    setDrawnRows(renderable, rows);
     return renderable;
   };
 }

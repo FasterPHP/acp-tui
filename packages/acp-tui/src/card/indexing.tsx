@@ -21,8 +21,8 @@ import { cardMaxRows, cardSpanStyle, OPTION_GUARD_MS, type CardSegment } from ".
 import { homeDirectory } from "../config/sources.ts";
 import type { BlockProps } from "../layout/Screen.tsx";
 import { useKeys } from "../keys/context.ts";
-import { actionLabel, type KeyMap } from "../keys/keymap.ts";
-import { CONTEXT_PRIORITY, registerContext, type ContextHandlers } from "../keys/register.ts";
+import { actionLabel, keysFor, type KeyMap } from "../keys/keymap.ts";
+import { registerContext, type ContextHandlers } from "../keys/register.ts";
 import type { DebugLogger } from "../log.ts";
 import { displayWidth, shortenHome, type Segment } from "../layout/segments.ts";
 import { isPrimaryPress } from "../renderer/mouse.ts";
@@ -161,8 +161,18 @@ export function createIndexingHost(options: IndexingHostOptions): IndexingHost {
 
 // -- Card -----------------------------------------------------------------------------------------
 
+/** The keys that select an option before one is selected: `arrows` when Up, Down, Left and Right
+ *  all move (the default), else the first keys of `up` and `down` (`up/down`), or null. */
+export function moveLabel(keyMap: KeyMap): string | null {
+  const keys = [...keysFor(keyMap, "elicitation", "up"), ...keysFor(keyMap, "elicitation", "down")];
+  if (["up", "down", "left", "right"].every((k) => keys.includes(k))) return "arrows";
+  const up = actionLabel(keyMap, "elicitation", "up");
+  const down = actionLabel(keyMap, "elicitation", "down");
+  return up && down ? `${up}/${down}` : (down ?? up);
+}
+
 function hintsFor(keyMap: KeyMap, selected: boolean): Segment[] {
-  const enter = selected ? actionLabel(keyMap, "elicitation", "confirm") : actionLabel(keyMap, "elicitation", "down") ? "up/down" : null;
+  const enter = selected ? actionLabel(keyMap, "elicitation", "confirm") : moveLabel(keyMap);
   const esc = actionLabel(keyMap, "elicitation", "back");
   return [
     ...(enter ? [{ text: `${enter} ${selected ? "choose" : "select"}`, token: "muted" as const }] : []),
@@ -191,7 +201,7 @@ export function IndexingCard(props: IndexingCardProps): JSX.Element {
 
   onMount(() => {
     if (store.ui.promptEmpty) store.setFocus("card");
-    else controller.notify(`acp-tui is asking something: ${actionLabel(keyMap, "global", "toggleFocus") ?? "tab"} twice to answer`);
+    else controller.notify(`acp-tui is asking something: ${actionLabel(keyMap, "global", "toggleFocus") ?? "tab"} to answer`);
     store.setQuestionOpen(true);
   });
   onCleanup(() => {
@@ -247,20 +257,6 @@ export function IndexingCard(props: IndexingCardProps): JSX.Element {
     if (!box) return;
     onCleanup(registerContext(keymap, keyMap, "elicitation", handlers, { target: box }));
   });
-  // The digits also select from the conversation, moving focus to the card, as a permission card's
-  // do; in the prompt box they are typed into the draft.
-  const digits: ContextHandlers<"elicitation"> = {};
-  for (let n = 1; n <= INDEXING_OPTIONS.length; n++) {
-    digits[`choose${n}` as keyof typeof digits] = () => {
-      if (store.ui.focus !== "conversation") return false;
-      if (guarded()) return true;
-      setCursor(n - 1);
-      store.setFocus("card");
-      return true;
-    };
-  }
-  onCleanup(registerContext(keymap, keyMap, "elicitation", digits, { priority: CONTEXT_PRIORITY }));
-
   // The option drawn at the click, in the rows as drawn (the frame and padding included).
   const optionAt = (x: number, y: number): number | null => {
     const row = rows()[y];

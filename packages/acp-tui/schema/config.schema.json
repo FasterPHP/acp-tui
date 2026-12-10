@@ -442,7 +442,7 @@
     },
     "density": {
       "default": "focus",
-      "description": "How much of the conversation a session starts by showing: \"compact\" - one line per tool call, thought or plan, runs of reads and searches grouped, failures included; \"verbose\" - everything expanded, nothing grouped; \"focus\" - each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages. From most shown to least they are verbose, compact and focus; the v key in the conversation cycles them.",
+      "description": "How much of the conversation a session starts by showing: \"compact\" - one line per tool call, thought or plan, runs of reads and searches grouped, failures included; \"verbose\" - everything expanded, nothing grouped; \"focus\" - each run of tool calls, thoughts and plans between messages behind one line, in its place, leaving the messages. From most shown to least they are verbose, compact and focus; ctrl+g (and the palette's Cycle the density) cycles them.",
       "type": "string",
       "enum": [
         "compact",
@@ -477,15 +477,22 @@
         },
         "long_turn_seconds": {
           "default": 30,
-          "description": "A turn longer than this many seconds is signalled when it ends.",
+          "description": "A turn longer than this many seconds is signalled when it ends. Whether a turn's end marks the terminal title is set by title_marker_seconds.",
           "type": "integer",
           "minimum": 1,
           "maximum": 9007199254740991
         },
         "title_marker": {
           "default": true,
-          "description": "Mark the terminal title with the attention glyph (title.attention) while attention is pending: a turn that ran long ended, or a request was answered or withdrawn, while the pane was unfocused. It clears when the pane gains focus (where the terminal reports it) and on the next key press, click, scroll or paste. Independent of signal: with signal none the title is still marked. Only terminals that show the program's title in the tab (PhpStorm's reworked terminal) show it.",
+          "description": "Mark the terminal title with the attention glyph (title.attention) while attention is pending: a turn ended (see title_marker_seconds), or a request was answered or withdrawn, while the pane was unfocused. It clears when the pane gains focus (where the terminal reports it) and on the next key press, click, scroll or paste. Independent of signal: with signal none the title is still marked. Only terminals that show the program's title in the tab (PhpStorm's reworked terminal) show it.",
           "type": "boolean"
+        },
+        "title_marker_seconds": {
+          "default": 0,
+          "description": "A turn that ran at least this many seconds marks the terminal title when it ends, while the pane is unfocused (see title_marker); 0 marks every turn. It does not change when a signal is written (long_turn_seconds does).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
         }
       }
     },
@@ -503,7 +510,7 @@
         },
         "style": {
           "default": "gap",
-          "description": "How the busy indicator's moving segment is drawn: \"gap\" - a moving gap in the border's line, drawn in blank cells; \"colour\" - the heavy line in the busy token's colour; \"border\" - the heavy line in the frame's own colour. While the session waits for you, every style stands still as the heavy line in the warning colour.",
+          "description": "How the busy indicator's moving segment is drawn: \"gap\" - a moving gap in the border's line, drawn in blank cells; \"colour\" - the heavy line in the busy token's colour; \"border\" - the heavy line in the frame's own colour. While the session waits for you (a card is open), the border is the plain line, in every style.",
           "type": "string",
           "enum": [
             "gap",
@@ -696,11 +703,11 @@
                   "$ref": "#/$defs/textTokenValue"
                 },
                 "user": {
-                  "description": "the user card's bar; under the flat style also the conversation cursor's inverse block on a user message (defaults to accent's colour)",
+                  "description": "the user card's bar (defaults to accent's colour)",
                   "$ref": "#/$defs/textTokenValue"
                 },
                 "agent": {
-                  "description": "the agent message's gutter glyph, blank unless glyphs.overrides sets gutter.agent; under the flat style, the conversation cursor's inverse gutter on an agent message",
+                  "description": "the agent message's gutter glyph, blank unless glyphs.overrides sets gutter.agent",
                   "$ref": "#/$defs/textTokenValue"
                 },
                 "thought": {
@@ -960,15 +967,15 @@
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.overlay": {
-                  "description": "overlays: the session list, the link chooser and the @ file picker (the palette, pickers and key help are on the default background); derived at surface.card's step",
+                  "description": "overlays: the session list and the @ file picker (the palette, pickers and key help are on the default background); derived at surface.card's step",
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.cursor": {
-                  "description": "the conversation cursor's gutter bar (its colour), and the highlighted row of an overlay list (a fill)",
+                  "description": "the highlighted row of an overlay list, and the hover mark in the conversation (a fill)",
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.cursor.faint": {
-                  "description": "the faint fill across the item under the conversation cursor, beside its bar",
+                  "description": "no longer drawn (the conversation has no item cursor); kept so that a theme setting it still loads",
                   "$ref": "#/$defs/surfaceTokenValue"
                 },
                 "surface.selection": {
@@ -1612,7 +1619,15 @@
                   "keyHelp",
                   "configProblems",
                   "addDirectory",
-                  "moveToPaseo"
+                  "moveToPaseo",
+                  "cycleDensity",
+                  "previousPrompt",
+                  "nextPrompt",
+                  "previousTool",
+                  "nextTool",
+                  "copyItem",
+                  "copyItemMarkdown",
+                  "export"
                 ]
               },
               {
@@ -1620,7 +1635,7 @@
               }
             ]
           },
-          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo."
+          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, copyItem, copyItemMarkdown, export."
         },
         "prompt": {
           "type": "object",
@@ -1661,41 +1676,6 @@
             ]
           },
           "description": "Keys of the prompt context, each mapped to one of its actions or to null to remove the binding. Its actions: submit, newline, lineUp, lineDown, palette, agentCommands, first, last, paste, selectLeft, selectRight, selectUp, selectDown, selectHome, selectEnd, selectWordLeft, selectWordRight, selectAll, cut, undo, redo."
-        },
-        "conversation": {
-          "type": "object",
-          "propertyNames": {
-            "type": "string"
-          },
-          "additionalProperties": {
-            "anyOf": [
-              {
-                "type": "string",
-                "enum": [
-                  "up",
-                  "down",
-                  "first",
-                  "last",
-                  "toggle",
-                  "back",
-                  "copyItem",
-                  "copyItemMarkdown",
-                  "export",
-                  "cycleDensity",
-                  "previousPrompt",
-                  "nextPrompt",
-                  "previousTool",
-                  "nextTool",
-                  "openLink",
-                  "expandOutput"
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": "Keys of the conversation context, each mapped to one of its actions or to null to remove the binding. Its actions: up, down, first, last, toggle, back, copyItem, copyItemMarkdown, export, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, openLink, expandOutput."
         },
         "card": {
           "type": "object",
@@ -1830,7 +1810,15 @@
                 "enum": [
                   "copy",
                   "copyRich",
-                  "clear"
+                  "clear",
+                  "extendLeft",
+                  "extendRight",
+                  "extendUp",
+                  "extendDown",
+                  "extendPageUp",
+                  "extendPageDown",
+                  "extendFirst",
+                  "extendLast"
                 ]
               },
               {
@@ -1838,7 +1826,7 @@
               }
             ]
           },
-          "description": "Keys of the selection context, each mapped to one of its actions or to null to remove the binding. Its actions: copy, copyRich, clear."
+          "description": "Keys of the selection context, each mapped to one of its actions or to null to remove the binding. Its actions: copy, copyRich, clear, extendLeft, extendRight, extendUp, extendDown, extendPageUp, extendPageDown, extendFirst, extendLast."
         },
         "find": {
           "type": "object",

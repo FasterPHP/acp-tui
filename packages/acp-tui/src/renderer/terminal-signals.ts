@@ -126,7 +126,7 @@ export function createTerminalSignals(options: TerminalSignalsOptions): Terminal
       const write = rendererWrite(renderer, options.logger);
       const given = options.attention ?? DEFAULT_ATTENTION;
       const attentionSettings = typeof given === "function" ? given : () => given;
-      const wired = wireAttention(renderer as unknown as AttentionRenderer, store, { settings: given, write, ...(options.now ? { now: options.now } : {}) });
+      const wired = wireAttention(renderer as unknown as AttentionRenderer, store, { settings: given, write, ...(options.now ? { now: options.now } : {}), ...(options.logger ? { logger: options.logger } : {}) });
       removers.push(wired.remove);
       const markerOn = (): boolean => attentionSettings().titleMarker !== false;
       const installed = installTerminalTitle(renderer, store, write, {

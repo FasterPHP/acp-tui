@@ -139,59 +139,6 @@ describe("opening links (task 6.3)", () => {
   }, 30000);
 
   // Skipped on Windows: the opener is a #!/bin/sh stub that records its arguments (the Windows opener is rundll32, covered by the argv tests in test/links/open.test.ts).
-  test.skipIf(WINDOWS)("openLink (`o`): the cursor's item with one link opens it; with several a chooser lists them and Enter opens the chosen one", async () => {
-    const { s, log, events } = await start();
-    // Tab focuses the conversation; the cursor starts on the last item, the turn's end, which has
-    // no link.
-    s.sendKeys("Tab");
-    await Bun.sleep(300);
-    s.sendKeys({ text: "o" });
-    await s.waitFor((p) => toast(p).includes("no link in the item under the cursor"), 5000);
-    // Up to the message with several links.
-    s.sendKeys({ text: "k" });
-    await Bun.sleep(200);
-    s.sendKeys({ text: "o" });
-    await s.waitFor((p) => p.screenText().some((l) => l.includes("Links")), 5000);
-    const chooser = s.screenText().join("\n");
-    for (const label of ["inline link", "https://example.com/bare/url", "mail us", "readme", "example.com/a/very/long"]) expect(chooser).toContain(label);
-    expect(chooser).not.toContain("javascript:alert(1)  ");
-    s.sendKeys("Down");
-    await Bun.sleep(100);
-    s.sendKeys("Enter");
-    await s.waitFor(() => existsSync(log), 5000);
-    await Bun.sleep(100);
-    expect(argv(log)).toEqual(["1", "https://example.com/bare/url"]);
-    await s.waitFor((p) => !p.screenText().some((l) => l.includes("╭─ Links")), 5000);
-    // Up to the first message, whose one link opens at once.
-    writeFileSync(log, "");
-    s.sendKeys({ text: "k" });
-    await Bun.sleep(200);
-    s.sendKeys({ text: "o" });
-    await s.waitFor(() => readFileSync(log, "utf8") !== "", 5000);
-    await Bun.sleep(100);
-    expect(argv(log)).toEqual(["1", "https://example.com/docs"]);
-    expect(events("link_open").map((e) => e["trigger"])).toEqual(["key", "key"]);
-  }, 30000);
-
-  // Skipped on Windows: the opener is a #!/bin/sh stub that records its arguments (the Windows opener is rundll32, covered by the argv tests in test/links/open.test.ts).
-  test.skipIf(WINDOWS)("the chooser takes a click as Enter (day-two-feedback task 13.6): a click on a link's row opens that link and closes the chooser", async () => {
-    const { s, log } = await start();
-    s.sendKeys("Tab");
-    await Bun.sleep(300);
-    s.sendKeys({ text: "k" });
-    await Bun.sleep(200);
-    s.sendKeys({ text: "o" });
-    await s.waitFor((p) => p.screenText().some((l) => l.includes("╭─ Links")), 5000);
-    const row = s.screenText().findIndex((l) => l.startsWith("│") && l.includes("https://example.com/bare/url"));
-    expect(row).toBeGreaterThan(0);
-    s.mouseClick(6, row);
-    await s.waitFor(() => existsSync(log), 5000);
-    await Bun.sleep(100);
-    expect(argv(log)).toEqual(["1", "https://example.com/bare/url"]);
-    await s.waitFor((p) => !p.screenText().some((l) => l.includes("╭─ Links")), 5000);
-  }, 30000);
-
-  // Skipped on Windows: the opener is a #!/bin/sh stub that records its arguments (the Windows opener is rundll32, covered by the argv tests in test/links/open.test.ts).
   test.skipIf(WINDOWS)("C7: the opener gets an activation token from the compositor in XDG_ACTIVATION_TOKEN; the log says so, never the token", async () => {
     const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-wayland-"));
     const socket = join(dir, "wayland-fake");

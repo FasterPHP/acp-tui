@@ -211,15 +211,13 @@ describe("permission card focus stops (tasks 5.2 and 3.9)", () => {
     expect(selectedOptions(run.s)).toEqual([]);
   }, 20000);
 
-  test("Cycle through a preview: from the conversation, Tab twice goes to the preview, then the answer row with its first option selected", async () => {
+  test("Cycle through a preview: from the prompt box, one Tab goes to the preview, then the answer row with its first option selected", async () => {
     const run = start("permission-diff");
     await diffCard(run);
     await run.s.waitFor((p) => previewFocused(p), 3000);
-    // Esc to the prompt box (arming interrupt), Tab to the conversation.
+    // Esc to the prompt box (arming interrupt), Tab to the preview.
     run.s.sendKeys("Esc");
     await run.s.waitFor((p) => promptFocused(p), 3000);
-    run.s.sendKeys("Tab");
-    await run.s.waitFor((p) => !promptFocused(p) && !previewFocused(p), 3000);
     run.s.sendKeys("Tab");
     await run.s.waitFor((p) => previewFocused(p), 3000);
     expect(selectedOptions(run.s)).toEqual([]);

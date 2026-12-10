@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+### Breaking changes
+
+- The conversation no longer takes keyboard focus, and has no item cursor. Keys always go to the prompt box (or to an open card, list or find bar), so clicking in the conversation and then typing types into the prompt box, and Tab moves between the prompt box and a card only when one is open. The conversation's single-letter keys are gone: Ctrl+G cycles the density (it was `v`), and the palette's `Conversation` group has `Previous prompt`, `Next prompt`, `Previous tool call`, `Next tool call` (they were `{`, `}`, `[`, `]`, and now start from the top of the screen), `Copy the last answer` and `Copy the last answer as Markdown` (they were `y` and `Y` on the item under the cursor) and `Export the conversation as Markdown to a file` (it was `e`). A click opens a link (`o` is gone), and a click on a tool's `N lines hidden` marker shows its whole output (`a` is gone); Ctrl+O still toggles the latest call. Ctrl+C copies only a selection, never an item. A `keys.conversation` section in your configuration is ignored with a warning per key naming what replaced it, and acp-tui still starts.
+- Find's Tab now closes the find bar and selects the current hit in the conversation, ready for Ctrl+C or the Shift keys, instead of moving a cursor to it.
+
+### Selection
+
+- In the conversation, Shift+Up, Shift+Down, Shift+PgUp, Shift+PgDn, Shift+Home and Shift+End extend a selection made with the mouse, scrolling as they go, so more than a screen can be selected from the keyboard. They act while the conversation has a selection, whether the prompt box or a card has focus; typing a character clears that selection and types into the prompt box. Shift+drag is the terminal's own selection and is limited to what is on screen; a plain drag is acp-tui's and scrolls at the edges. The help says so.
+- Shift+Left and Shift+Right extend a conversation selection by one character, across rows and items, scrolling to keep its end in view. With no conversation selection they still select in the prompt box.
+- A selection and its copy now hold only what is drawn. In `focus` a closed line of hidden calls, thoughts and plans can no longer be selected or highlighted, the Shift keys and a drag pass over it, and a copy across it leaves those items out (it used to copy each call's title). In `compact` a closed run's line is copied as its own text (`3 reads · 1 thought`) instead of the titles of the calls behind it. A collapsed plan is no longer copied as its entries, and an expanded tool call whose output is cut to a snippet copies only the lines shown (until you show the whole output). Ctrl+C, Ctrl+Shift+C and the copy on release all follow this.
+
+### Line breaks
+
+- Agent text and your own sent messages now break lines by one shared rule: no break before closing punctuation (`, . ; : ! ? ) ] }` and closing quotes) or after opening punctuation, so a row no longer starts with a comma. A lone mark after a space stays with the word before it, but a mark that starts a word (`.env`, `:8080`, `:smile:`) does not. A URL that fits on a row is kept whole, so PhpStorm detects it in full, and an over-long word that has to be cut keeps its closing punctuation with it. Runs of Chinese, Japanese and Korean text break between characters.
+- Your sent messages are wrapped the way agent text is, instead of by OpenTUI's word wrap.
+- The prompt box still uses OpenTUI's word wrap, which can break a URL after `/` or `.`, so a link wrapped there may open cut in PhpStorm. That needs a change in OpenTUI.
+
+### Links in your sent messages
+
+- A URL in a message you sent is now a link, as one in agent text is: drawn in the link colour, opened whole by a click on any of its rows, with hover feedback, and a link in Zed and other terminals that support OSC 8. In PhpStorm and the other JetBrains IDEs a URL too long for its row is drawn on one row without its scheme and shortened in the middle with `…`, as agent text has done, so the IDE no longer underlines only the first row and opens the cut-off URL; a click opens the full URL through acp-tui, and a copy holds it whole.
+
+### Cards
+
+- Left and Right now move between the answers on the question cards (an agent's question, the indexing question and the `Paseo is not running` card), as they do on the permission card, beside Up and Down; a text field's arrows still type nothing. On the permission card, Left or Right from a preview that has focus now moves to the answers instead of doing nothing. The indexing card's hint reads `arrows select`.
+- While a permission or question card is open, the prompt box's top border is now the plain thin line. It no longer shows the busy indicator standing still as a thick line in the warning colour; the card, the activity line's `awaiting permission`, the status row and the terminal title still say that acp-tui is waiting for you.
+
+### Prompt box
+
+- Scrolling the prompt box with the wheel no longer moves its cursor: the cursor is hidden while you scroll, and the next key or click puts it back where it was (a click places it where you clicked). Typing after scrolling lands where you were typing.
+- The cursor is a bar while the prompt box has a selection, under every `prompt.cursor` value, so a block cursor no longer looks like one more selected character.
+
+### Attention
+
+- A new setting, `attention.title_marker_seconds` (default `0`), sets how long a turn must run for its end to mark the terminal title while the pane is unfocused, so the marker now appears for every turn. `attention.long_turn_seconds` (still `30`) now sets only when the signal (the bell by default) is written.
+- A session run through Paseo no longer stays `running` because another client's turn ended without acp-tui seeing it.
+- Each attention decision is written to the debug log.
+
+### Sessions
+
+- Reopening a session that the harness process has already loaded (for example switching away and back within one harness) starts a fresh harness process, so the whole replay arrives. Auggie 1.x replays nothing on a second `session/load` in the same process. (Paseo's reload after a reset and `/add-dir` are unchanged.) Auggie replays only the part of a compacted session that it kept, and gives no sign that it has left the start out.
+
+### Setup
+
+- `acp-tui setup paseo` offers the bridge's `move-to-paseo` skill with paseo-acp-bridge 0.3.0 or later: a `skill` line says whether it is installed, and when it is not installed or is older than the bridge, a skill step always follows the harness step, under a dim heading `Skill: move-to-paseo, for harnesses run directly`. It hands the terminal to `paseo-acp-bridge install-skill`, which lists what it will do and asks its own single question; acp-tui asks nothing about the skill itself and never installs it without that answer. Without a terminal or with `--yes`, the `skill` line names the command to run instead. Install it where your harnesses run: for a harness in a container, run `paseo-acp-bridge install-skill` there. `setup paseo` no longer says it never installs anything.
+
 ### Other changes
 
 - The update command for a package install is now `bun add -g acp-tui@latest` (or `npm install -g acp-tui@latest`), in the README, the Windows guide and acp-tui's messages. `bun update -g` and `npm update -g` keep to the installed minor release while acp-tui is 0.x, so they did not move 0.8.1 to 0.9.0.
