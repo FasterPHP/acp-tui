@@ -227,10 +227,12 @@ describe.skipIf(WINDOWS)("setup paseo under a PTY", () => {
   });
 });
 
-// The move-to-paseo skill's hand-over (paseo-skill-and-feedback, design D1; spec tui-paseo-setup
-// "Skill installed only through the bridge"): once setup's own work is done and its line reader has
-// let go, the bridge stub's `install-skill` gets the terminal itself, asks there and reads the answer.
+// The move-to-paseo skill's step (paseo-skill-and-feedback, design D1 as changed after Marcus's Mac
+// check of 10 December 2026; spec tui-paseo-setup "Skill installed only through the bridge"): no row
+// in the list; once setup's harness step is done and its line reader has let go, a muted heading,
+// then the bridge stub's `install-skill` gets the terminal itself, asks there and reads the answer.
 describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () => {
+  const HEADING = "Skill: move-to-paseo, for harnesses run directly";
   function skillWorld() {
     const w = paseoWorld("acp-tui-setup-paseo-skill-pty-");
     w.writeConfig(TWO);
@@ -239,20 +241,23 @@ describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () =
     return w;
   }
 
-  test("with keys: the skill row set to install, Enter; nothing needs changing, then install-skill asks on the terminal, y installs it, and the closing line names it", async () => {
+  test("with keys: no skill row; Enter changes nothing, then the heading and install-skill's own question on the terminal; y installs it and the closing line names it", async () => {
     const w = skillWorld();
     const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
     sessions.push(s);
     await s.waitFor("enter accept", 20000);
-    expect(s.screenText().join("\n")).toContain("  skill     not installed\n");
-    expect(s.screenText().join("\n")).toMatch(/3 move-to-paseo skill \(for harnesses run directly\) +\[leave as is\]/);
-    s.sendKeys("Down", "Down", "Space");
-    await s.waitFor(/> 3 move-to-paseo skill \(for harnesses run directly\) +\[install\]/, 5000);
+    const list = s.screenText().join("\n");
+    expect(list).toContain("  skill     not installed\n");
+    expect(list).not.toContain("move-to-paseo skill (for");
+    // The harness rows keep their own width: no skill row widens the name column.
+    expect(list).toContain("> 1 claude  [direct only]");
     s.sendKeys("Enter");
     await s.waitFor("Install the move-to-paseo skill? [y/N]", 15000);
-    const shown = s.screenText().join("\n");
-    expect(shown).toContain("Nothing needs changing; ~/config/acp-tui/config.jsonc was not written.");
-    expect(shown).toContain("Handing over to paseo-acp-bridge install-skill, which lists what it will do and asks before changing anything:");
+    const shown = s.screenText();
+    order(shown, ["Nothing needs changing; ~/config/acp-tui/config.jsonc was not written.", HEADING, "Install the move-to-paseo skill? [y/N]"]);
+    expect(s.rawOutput()).toContain(`\x1b[2m${HEADING}\x1b[22m`);
+    // The heading follows the list's final drawing on the main screen.
+    expect(s.rawOutput().lastIndexOf(LEAVE)).toBeLessThan(s.rawOutput().indexOf(HEADING));
     s.sendKeys({ text: "y" }, "Enter");
     expect(await s.wait(15000)).toBe(0);
     expect(s.screenText().join("\n")).toContain("The move-to-paseo skill is installed (0.3.1).");
@@ -261,13 +266,31 @@ describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () =
     expect(readFileSync(w.file, "utf8")).toBe(TWO);
   }, 60000);
 
-  test("line by line: 3i and Enter, then n at the bridge's own question: not installed, exit 1", async () => {
+  test("with keys and a write: claude to start in Paseo, y to the preview; the report, then the heading and install-skill on the terminal", async () => {
+    const w = skillWorld();
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("enter accept", 20000);
+    s.sendKeys("Space");
+    await s.waitFor("> 1 claude  [Paseo: start in Paseo]", 5000);
+    s.sendKeys("Enter");
+    await s.waitFor("? [Y/n]", 5000);
+    s.sendKeys({ text: "y" }, "Enter");
+    await s.waitFor("Install the move-to-paseo skill? [y/N]", 15000);
+    order(s.screenText(), ["wrote your configuration", "kept a backup of the previous file", HEADING, "Install the move-to-paseo skill? [y/N]"]);
+    s.sendKeys({ text: "y" }, "Enter");
+    expect(await s.wait(15000)).toBe(0);
+    expect(s.screenText().join("\n")).toContain("The move-to-paseo skill is installed (0.3.1).");
+    expect(w.skillRuns()).toEqual(["install-skill (terminal)"]);
+    expect(readFileSync(w.file, "utf8")).not.toBe(TWO);
+  }, 60000);
+
+  test("line by line: Enter, then n at the bridge's own question: not installed, exit 1", async () => {
     const w = skillWorld();
     const s = startPty([BUN, CLI, "setup", "paseo", "--plain"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env } });
     sessions.push(s);
-    await s.waitFor("move-to-paseo skill (for harnesses run directly)", 20000);
-    s.sendKeys({ text: "3i" }, "Enter");
-    await s.waitFor(/3 move-to-paseo skill \(for harnesses run directly\) +\[install\]/, 5000);
+    await s.waitFor(QUESTION, 20000);
+    expect(s.screenText().join("\n")).not.toContain("move-to-paseo skill (for");
     s.sendKeys("Enter");
     await s.waitFor("Install the move-to-paseo skill? [y/N]", 15000);
     s.sendKeys({ text: "n" }, "Enter");

@@ -1,8 +1,8 @@
 // The skill helpers of `setup paseo` (paseo-skill-and-feedback, design D1): the version gate, the
-// marker read from SKILL.md, the line, the row and the hand-over's closing line by exit status.
+// marker read from SKILL.md, the line, whether the step is wanted and the hand-over's closing line by exit status.
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
-import { bridgeHasSkill, handOverSkill, readSkillInstalled, skillCommandLine, skillFile, skillRow, skillStateText, versionAtLeast } from "../../../src/setup/paseo/skill.ts";
+import { bridgeHasSkill, handOverSkill, readSkillInstalled, skillCommandLine, skillFile, skillStateText, skillWanted, versionAtLeast } from "../../../src/setup/paseo/skill.ts";
 
 const HOME = "/home/someone";
 const marked = (version: string) => `---\nname: move-to-paseo\n---\n\n<!-- Written by paseo-acp-bridge install-skill ${version}. Remove with: paseo-acp-bridge install-skill --uninstall -->\n`;
@@ -32,21 +32,20 @@ describe("move-to-paseo skill helpers", () => {
     expect(readSkillInstalled(env, reader("---\nname: move-to-paseo\n---\nmy own\n"))).toEqual({ kind: "foreign" });
   });
 
-  test("Line and row: not installed; installed and current (fixed, muted); older than the bridge; known only through --help", () => {
+  test("Line and step: not installed; installed and current (no step); older than the bridge; known only through --help; a file the bridge did not write (no step)", () => {
     const none = { bridgeVersion: "0.3.1", installed: { kind: "none" } } as const;
     expect(skillStateText(none)).toBe("not installed");
-    expect(skillRow(none)).toMatchObject({ name: "move-to-paseo skill (for harnesses run directly)", value: "keep" });
+    expect(skillWanted(none)).toBe(true);
     const current = { bridgeVersion: "0.3.1", installed: { kind: "bridge", version: "0.3.1" } } as const;
     expect(skillStateText(current)).toBe("installed 0.3.1");
-    expect(skillRow(current)).toMatchObject({ value: "current", fixed: true, muted: true });
-    expect(skillRow(current)!.values![0]!.label).toBe("installed (0.3.1)");
+    expect(skillWanted(current)).toBe(false);
     const older = { bridgeVersion: "0.3.1", installed: { kind: "bridge", version: "0.3.0" } } as const;
     expect(skillStateText(older)).toBe("installed 0.3.0, the bridge has 0.3.1");
-    expect(skillRow(older)).toMatchObject({ value: "keep" });
+    expect(skillWanted(older)).toBe(true);
     const byHelp = { bridgeVersion: null, installed: { kind: "bridge", version: "0.3.0" } } as const;
     expect(skillStateText(byHelp)).toBe("installed 0.3.0");
-    expect(skillRow(byHelp)).toMatchObject({ value: "keep" });
-    expect(skillRow({ bridgeVersion: "0.3.1", installed: { kind: "foreign" } })).toBeNull();
+    expect(skillWanted(byHelp)).toBe(true);
+    expect(skillWanted({ bridgeVersion: "0.3.1", installed: { kind: "foreign" } })).toBe(false);
     expect(skillCommandLine("paseo-acp-bridge")).toBe("run paseo-acp-bridge install-skill to install it");
   });
 
