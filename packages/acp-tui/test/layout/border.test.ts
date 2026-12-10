@@ -146,7 +146,7 @@ describe("top border (mvp-chrome-and-keys tasks 4.3 and 4.4)", () => {
     );
     // Busy: the notice is centred in what the corner, a stub and the track (here a quarter of the
     // border: 15 cells at 63 columns) leave.
-    expect(text(topBorder({ text: "a turn is running", token: "warning" }, 63, "muted", 0, { frame: 0, waiting: false, percent: 25, style: "colour" }))).toBe(
+    expect(text(topBorder({ text: "a turn is running", token: "warning" }, 63, "muted", 0, { frame: 0, percent: 25, style: "colour" }))).toBe(
       `╭─━━━${"─".repeat(12)}${"─".repeat(12)} a turn is running ${"─".repeat(14)}╮`,
     );
     const long = text(topBorder({ text: "x".repeat(80), token: "warning" }, 30, "muted"));
@@ -189,7 +189,7 @@ describe("top border (mvp-chrome-and-keys tasks 4.3 and 4.4)", () => {
   });
 
   const cellsOf = (segments: readonly { text: string }[]) => segments.map((s) => s.text).join("");
-  const colour = (frame: number, extra: Partial<BusyState> = {}): BusyState => ({ frame, waiting: false, style: "colour", ...extra });
+  const colour = (frame: number, extra: Partial<BusyState> = {}): BusyState => ({ frame, style: "colour", ...extra });
 
   test("busy: a segment of a fifth of the track sweeps back and forth over it, in the busy token under style colour; idle the border is plain", () => {
     // 30 columns at 25 per cent: the track is the 10-cell minimum, the segment 3 cells, the span 7
@@ -264,7 +264,7 @@ describe("top border (mvp-chrome-and-keys tasks 4.3 and 4.4)", () => {
   });
 
   test("half cells: the segment's ends are ╼ and ╾, a gap's ╴ and ╶, in the style's token", () => {
-    const at = (frame: number, style: BusyState["style"]) => busyTrack({ frame, waiting: false, style }, "muted", DEFAULT_CHROME_GLYPHS.busy, 10);
+    const at = (frame: number, style: BusyState["style"]) => busyTrack({ frame, style }, "muted", DEFAULT_CHROME_GLYPHS.busy, 10);
     expect(cellsOf(at(0, "colour"))).toBe("━━━───────");
     expect(cellsOf(at(1, "colour"))).toBe("╼━━╾──────");
     expect(cellsOf(at(2, "colour"))).toBe("─━━━──────");
@@ -285,7 +285,7 @@ describe("top border (mvp-chrome-and-keys tasks 4.3 and 4.4)", () => {
   });
 
   test("Whole cells in ASCII: = over - for the segment, a blank gap, one cell a step", () => {
-    const ascii = (frame: number, style: BusyState["style"]) => cellsOf(busyTrack({ frame, waiting: false, style }, "muted", ASCII_CHROME_GLYPHS.busy, 10));
+    const ascii = (frame: number, style: BusyState["style"]) => cellsOf(busyTrack({ frame, style }, "muted", ASCII_CHROME_GLYPHS.busy, 10));
     expect(ascii(0, "colour")).toBe("===-------");
     expect(ascii(1, "colour")).toBe("-===------");
     expect(ascii(7, "colour")).toBe("-------===");
@@ -301,10 +301,10 @@ describe("top border (mvp-chrome-and-keys tasks 4.3 and 4.4)", () => {
   });
 
   test("Gap by default: 16 blank cells move along 80 columns at 200 columns, every other cell of the track the border's line in the frame's colour", () => {
-    const row = topBorder(null, 200, "accent", 0, { frame: 0, waiting: false });
+    const row = topBorder(null, 200, "accent", 0, { frame: 0 });
     expect(text(row).slice(2, 82)).toBe(`${" ".repeat(16)}${"─".repeat(64)}`);
     expect(row.filter((s) => s.text.includes(" ")).map((s) => s.token)).toEqual(["accent"]);
-    expect(text(topBorder(null, 200, "accent", 0, { frame: 32, waiting: false })).slice(2, 82)).toBe(`${"─".repeat(64)}${" ".repeat(16)}`);
+    expect(text(topBorder(null, 200, "accent", 0, { frame: 32 })).slice(2, 82)).toBe(`${"─".repeat(64)}${" ".repeat(16)}`);
   });
 
   test("Focused frame: the segment's token is not the frame's accent under colour, and is under border", () => {
@@ -316,24 +316,11 @@ describe("top border (mvp-chrome-and-keys tasks 4.3 and 4.4)", () => {
     expect(topBorder(null, 63, "muted", 0, colour(5, { style: "border" })).find((s) => s.text.includes("━"))?.token).toBe("muted");
   });
 
-  test("waiting for the user: the segment stands where it was, as the heavy line in the warning colour, in every style", () => {
-    for (const style of ["gap", "colour", "border"] as const) {
-      const row = topBorder(null, 30, "muted", 0, { frame: 9, waiting: true, percent: 25, style });
-      // Frame 9 is half step 9: the segment starts in the middle of cell 4.
-      expect(text(row).slice(0, 12)).toBe(`╭─────╼━━╾──`);
-      expect(row.find((s) => s.text === "╼━━╾")?.token).toBe("warning");
-    }
-    // A set with no half glyphs for the segment stands on a whole cell.
-    const noHalves = { ...DEFAULT_CHROME_GLYPHS.busy, segmentLead: "", segmentTrail: "" };
-    const row = busyTrack({ frame: 9, waiting: true, style: "gap" }, "muted", noHalves, 10);
-    expect(cellsOf(row)).toBe("────━━━───");
-    expect(row.find((s) => s.text === "━━━")?.token).toBe("warning");
-  });
 
   test("the ascii glyphs: = over -", () => {
-    expect(cellsOf(busyTrack({ frame: 0, waiting: false, style: "colour" }, "muted", ASCII_CHROME_GLYPHS.busy))).toBe("===-------");
-    expect(cellsOf(busyTrack({ frame: 0, waiting: false, style: "colour" }, "muted", DEFAULT_CHROME_GLYPHS.busy))).toBe("━━━───────");
-    expect(cellsOf(busyTrack({ frame: 0, waiting: false, style: "colour" }, "muted", DEFAULT_CHROME_GLYPHS.busy, 15))).toBe("━━━────────────");
+    expect(cellsOf(busyTrack({ frame: 0, style: "colour" }, "muted", ASCII_CHROME_GLYPHS.busy))).toBe("===-------");
+    expect(cellsOf(busyTrack({ frame: 0, style: "colour" }, "muted", DEFAULT_CHROME_GLYPHS.busy))).toBe("━━━───────");
+    expect(cellsOf(busyTrack({ frame: 0, style: "colour" }, "muted", DEFAULT_CHROME_GLYPHS.busy, 15))).toBe("━━━────────────");
   });
 
   test("the indicator's columns, for a click", () => {

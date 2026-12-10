@@ -536,7 +536,7 @@ export const SECTIONS = {
           ["colour", "the heavy line in the busy token's colour"],
           ["border", "the heavy line in the frame's own colour"],
         ],
-        note: "While the session waits for you, every style stands still as the heavy line in the warning colour.",
+        note: "While the session waits for you (a card is open), the border is the plain line, in every style.",
       }),
     })
     .prefault({})

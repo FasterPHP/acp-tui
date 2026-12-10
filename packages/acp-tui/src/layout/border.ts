@@ -130,13 +130,12 @@ export type BusyStyle = "gap" | "colour" | "border";
 /** The style a state without one has: the setting's default. */
 export const BUSY_STYLE_DEFAULT: BusyStyle = "gap";
 
-/** The busy indicator's state: the sweep's frame count, whether it stands still in the warning
- *  colour because the session waits for the user (`requires_action`), the share of the border
+/** The busy indicator's state (shown only while a turn runs; while the session waits for the user,
+ *  `requires_action`, the border is plain line): the sweep's frame count, the share of the border
  *  its track takes (`busy.track_percent`; default `BUSY_TRACK_PERCENT`) and how the segment is drawn
  *  (`busy.style`; default `BUSY_STYLE_DEFAULT`). */
 export interface BusyState {
   readonly frame: number;
-  readonly waiting: boolean;
   readonly percent?: number;
   readonly style?: BusyStyle;
 }
@@ -222,8 +221,7 @@ export function busyPosition(frame: number, pace: BusySteps): number {
  * position the segment's first cell is the half glyph (`lead`) and the cell after its last the other
  * (`trail`); the style says what the segment is: `gap`, blank cells with the line's remaining halves
  * (`╴` and `╶`); `colour`, the heavy line in the `busy` token (`╼` and `╾` at its ends); `border`,
- * the same in the frame's own token. Waiting for the user, every style stands where it was as the
- * heavy line in `warning`.
+ * the same in the frame's own token.
  */
 export function busyTrack(
   busy: BusyState | null,
@@ -233,17 +231,17 @@ export function busyTrack(
 ): Segment[] {
   if (!busy) return [{ text: glyphs.track.repeat(track), token: frameToken }];
   const style = busy.style ?? BUSY_STYLE_DEFAULT;
-  const gap = style === "gap" && !busy.waiting;
+  const gap = style === "gap";
   const segment = busySegmentWidth(track);
   const halves = busyHalves(style, glyphs);
   const position = busyPosition(busy.frame, busySteps(track - segment, halves));
-  // The position in half cells; waiting draws the heavy line, so a half cell needs its glyphs.
+  // The position in half cells; a half cell needs its glyphs.
   let half = halves ? position : 2 * position;
-  const [lead, trail] = gap ? halfGlyphs("gap", glyphs) : ([glyphs.segmentLead, glyphs.segmentTrail] as const);
+  const [lead, trail] = halfGlyphs(style, glyphs);
   if (half % 2 === 1 && (lead === "" || trail === "")) half -= 1;
   const at = Math.floor(half / 2);
   const over = half % 2 === 1;
-  const token: TokenName = busy.waiting ? "warning" : style === "colour" ? "busy" : frameToken;
+  const token: TokenName = style === "colour" ? "busy" : frameToken;
   const body = (gap ? " " : glyphs.segment).repeat(over ? segment - 1 : segment);
   const rest = track - at - segment - (over ? 1 : 0);
   const cells: Segment[] = [

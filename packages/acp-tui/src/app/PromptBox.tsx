@@ -176,8 +176,9 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   const frameToken = (): TokenName => (focused() ? "accent" : "muted");
   const notice = () => store.ui.notices.at(-1);
   // The busy indicator (design D3): one frame every `busyInterval()` while the turn runs, which
-  // moves the segment the same distance each time (day-two-feedback design D4), standing still
-  // while it waits for the user. The interval follows the width, `busy.track_percent`, `busy.style`
+  // moves the segment the same distance each time (day-two-feedback design D4). While the session
+  // waits for the user (`requires_action`: a card is open) the border is plain line, as while idle;
+  // the card, the status row's state and the title's marker say it waits. The interval follows the width, `busy.track_percent`, `busy.style`
   // and the glyph set, and the timer restarts when it changes. Only this row reads the frame, so
   // only it redraws.
   const [busyFrame, setBusyFrame] = createSignal(0);
@@ -188,9 +189,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     onCleanup(() => clearInterval(timer));
   });
   const busy = (): BusyState | null =>
-    store.session.state === "idle"
-      ? null
-      : { frame: busyFrame(), waiting: store.session.state === "requires_action", percent: config().busy.track_percent, style: config().busy.style };
+    store.session.state === "running" ? { frame: busyFrame(), percent: config().busy.track_percent, style: config().busy.style } : null;
   const top = createMemo(() => {
     const n = notice();
     return topBorder(n ? { text: n.text, token: n.token, ...(n.more ? { more: n.more } : {}), ...(n.short ? { short: n.short } : {}) } : null, props.width, frameToken(), store.ui.scroll.newBelow, busy());
