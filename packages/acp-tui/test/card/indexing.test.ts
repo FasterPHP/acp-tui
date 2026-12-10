@@ -4,7 +4,8 @@
 import { describe, expect, test } from "bun:test";
 import { createRoot } from "solid-js";
 import { elicitationRows } from "../../src/card/elicitation-form.ts";
-import { createIndexingHost, deniedNotice, FROM_ACP_TUI, INDEXING_OPTIONS, indexingParagraphs, shownDirectory } from "../../src/card/indexing.tsx";
+import { createIndexingHost, deniedNotice, FROM_ACP_TUI, INDEXING_OPTIONS, indexingParagraphs, moveLabel, shownDirectory } from "../../src/card/indexing.tsx";
+import { actionLabel, DEFAULT_KEY_MAP, keysFor, loadKeyMap } from "../../src/keys/keymap.ts";
 
 function host(allowResult: string | null = null) {
   const notices: string[] = [];
@@ -152,5 +153,19 @@ describe("the indexing card's rows", () => {
         .map((s) => s.text);
     expect(marked(null)).toEqual([]);
     expect(marked(0)).toEqual(["1", " allow indexing"]);
+  });
+});
+
+describe("Left and Right in the question cards", () => {
+  test("the elicitation context binds Left and Right to its previous and next choice, beside Up and Down, which keep the first label", () => {
+    expect(keysFor(DEFAULT_KEY_MAP, "elicitation", "up")).toEqual(["up", "left"]);
+    expect(keysFor(DEFAULT_KEY_MAP, "elicitation", "down")).toEqual(["down", "right"]);
+    expect(actionLabel(DEFAULT_KEY_MAP, "elicitation", "up")).toBe("up");
+  });
+
+  test("the indexing hint names the arrows, or the up and down keys when Left and Right are unbound", () => {
+    expect(moveLabel(DEFAULT_KEY_MAP)).toBe("arrows");
+    expect(moveLabel(loadKeyMap({ elicitation: { left: null, right: null } }))).toBe("up/down");
+    expect(moveLabel(loadKeyMap({ elicitation: { left: null, right: null, up: null, k: "up" } }))).toBe("k/down");
   });
 });
