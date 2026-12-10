@@ -285,6 +285,23 @@ describe.skipIf(WINDOWS)("setup paseo hands the terminal to install-skill", () =
     expect(readFileSync(w.file, "utf8")).not.toBe(TWO);
   }, 60000);
 
+  test("no harness provider: no list and no alternate screen; the heading, then install-skill asks on the terminal and y installs it", async () => {
+    const w = paseoWorld("acp-tui-setup-paseo-skill-pty-");
+    w.writeConfig(`{\n  "agent_servers": {\n    "zed": { "command": "zed-acp" },\n  },\n}\n`);
+    w.stub("paseo");
+    w.bridge(["--paseo-providers", "claude:Claude,codex:Codex", "--agent-info", "paseo-acp-bridge@0.3.1"]);
+    const s = startPty([BUN, CLI, "setup", "paseo"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env, ACP_TUI_PROMPT: undefined } });
+    sessions.push(s);
+    await s.waitFor("Install the move-to-paseo skill? [y/N]", 20000);
+    order(s.screenText(), [HEADING, "Install the move-to-paseo skill? [y/N]"]);
+    expect(s.screenText().join("\n")).toContain("None of your harnesses has a Paseo provider available (zed)");
+    expect(s.rawOutput()).not.toContain(ENTER);
+    s.sendKeys({ text: "y" }, "Enter");
+    expect(await s.wait(15000)).toBe(0);
+    expect(s.screenText().join("\n")).toContain("The move-to-paseo skill is installed (0.3.1).");
+    expect(w.skillRuns()).toEqual(["install-skill (terminal)"]);
+  }, 60000);
+
   test("line by line: Enter, then n at the bridge's own question: not installed, exit 1", async () => {
     const w = skillWorld();
     const s = startPty([BUN, CLI, "setup", "paseo", "--plain"], { cols: 120, rows: 30, cwd: w.home, env: { ...w.env } });
