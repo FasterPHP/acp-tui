@@ -21,7 +21,7 @@ import { cardMaxRows, cardSpanStyle, OPTION_GUARD_MS, type CardSegment } from ".
 import { homeDirectory } from "../config/sources.ts";
 import type { BlockProps } from "../layout/Screen.tsx";
 import { useKeys } from "../keys/context.ts";
-import { actionLabel, type KeyMap } from "../keys/keymap.ts";
+import { actionLabel, keysFor, type KeyMap } from "../keys/keymap.ts";
 import { registerContext, type ContextHandlers } from "../keys/register.ts";
 import type { DebugLogger } from "../log.ts";
 import { displayWidth, shortenHome, type Segment } from "../layout/segments.ts";
@@ -161,8 +161,18 @@ export function createIndexingHost(options: IndexingHostOptions): IndexingHost {
 
 // -- Card -----------------------------------------------------------------------------------------
 
+/** The keys that select an option before one is selected: `arrows` when Up, Down, Left and Right
+ *  all move (the default), else the first keys of `up` and `down` (`up/down`), or null. */
+export function moveLabel(keyMap: KeyMap): string | null {
+  const keys = [...keysFor(keyMap, "elicitation", "up"), ...keysFor(keyMap, "elicitation", "down")];
+  if (["up", "down", "left", "right"].every((k) => keys.includes(k))) return "arrows";
+  const up = actionLabel(keyMap, "elicitation", "up");
+  const down = actionLabel(keyMap, "elicitation", "down");
+  return up && down ? `${up}/${down}` : (down ?? up);
+}
+
 function hintsFor(keyMap: KeyMap, selected: boolean): Segment[] {
-  const enter = selected ? actionLabel(keyMap, "elicitation", "confirm") : actionLabel(keyMap, "elicitation", "down") ? "up/down" : null;
+  const enter = selected ? actionLabel(keyMap, "elicitation", "confirm") : moveLabel(keyMap);
   const esc = actionLabel(keyMap, "elicitation", "back");
   return [
     ...(enter ? [{ text: `${enter} ${selected ? "choose" : "select"}`, token: "muted" as const }] : []),

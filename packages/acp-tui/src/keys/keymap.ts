@@ -168,7 +168,8 @@ export const KEY_ACTIONS = {
   // as `/<name> `, for arguments to follow (src/overlay/Overlay.tsx); it acts only in the slash menu
   // and leaves Tab to `overlay.toggleScope` everywhere else.
   slash: ["complete"],
-  // The elicitation card (src/card/elicitation.tsx). Up and Down move
+  // The elicitation card (src/card/elicitation.tsx), and the indexing and Paseo question cards
+  // (src/card/indexing.tsx, src/card/paseo.tsx). Up and Down (and Left and Right) move
   // between choices, a digit picks one, Space ticks one of several, Enter goes to the next
   // question (or submits the review), Esc skips an optional question or declines.
   elicitation: [
@@ -461,6 +462,9 @@ export const DEFAULT_KEY_MAP_INPUT = {
   elicitation: {
     up: "up",
     down: "down",
+    // Left and Right move between the answers too, as on the permission card.
+    left: "up",
+    right: "down",
     "1": "choose1",
     "2": "choose2",
     "3": "choose3",

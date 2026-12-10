@@ -197,9 +197,11 @@ export const PermissionCard = (props: PermissionCardProps): JSX.Element => {
   const atAnswer = () => stop() === "answer";
   const handlers: ContextHandlers<"card"> = {
     back: () => controller.back(),
-    // Inert in the preview, so the arrows there never touch the options.
-    previous: () => void (atAnswer() && !guarded() && select(selected() - 1)),
-    next: () => void (atAnswer() && !guarded() && select(selected() + 1)),
+    // In the answer row Left and Right move the selection; in the preview they move focus to the
+    // answer row with the selection as it is, so the arrows reach the answers from either stop and
+    // a second press moves between them (Enter still answers only from the answer row).
+    previous: () => void (!guarded() && (atAnswer() ? select(selected() - 1) : toAnswer(selected()))),
+    next: () => void (!guarded() && (atAnswer() ? select(selected() + 1) : toAnswer(selected()))),
     // Enter in the preview does nothing, so a stray Enter never answers.
     confirm: () => {
       const option = model()?.options[selected()];
