@@ -73,7 +73,8 @@ describe("bottom border: config option pills (task 4.5)", () => {
     for (const value of ["Auto", "Opus 5.5", "high", "38k/200k"]) expect(row).toContain(value);
     expect(row).not.toContain("Reasoning effort");
     // The names go from the last pill first.
-    expect(row).toContain("Permission mode Auto");
+    expect(row).toContain("Mode Auto");
+    expect(row).not.toContain("Permission mode");
   });
 
   test("narrower still: names, then values truncated, the gauge last; the width is never exceeded", () => {

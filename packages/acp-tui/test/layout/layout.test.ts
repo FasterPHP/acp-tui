@@ -45,7 +45,7 @@ describe("validation", () => {
     const status = regions[6] as ResolvedBar;
     expect(status.left.map((m) => m.id)).toEqual(["cwd", "dirs", "turn-state", "hints"]);
     // mvp-configuration task 3.4: the `config` module, hidden while the configuration has no problem.
-    expect(status.right.map((m) => m.id)).toEqual(["config", "mouse", "density", "position", "connection", "usage", "cost"]);
+    expect(status.right.map((m) => m.id)).toEqual(["config", "mouse", "density", "position", "connection", "cost"]);
   });
 
   test("the find bar is its own block directly above the status row, in both built-in layouts (mvp-conversation D10), and required", () => {
@@ -361,12 +361,13 @@ describe("bar composition", () => {
     const row = layoutBar(STATUS, v, 60);
     expect(barText(row)).toContain("requires_action");
     expect(Bun.stringWidth(barText(row))).toBeLessThanOrEqual(60);
-    // The default status row (priorities of mvp-chrome-and-keys design D5): `usage`, then the
-    // hints (one at a time) give way before `cwd`, and `cost` outranks all three.
+    // The default status row (priorities of mvp-chrome-and-keys design D5): the hints (one at a
+    // time) give way before `cwd`, and `cost` outranks both. The context gauge is in the prompt
+    // box, not here.
     const status = resolveLayout(DEFAULT_LAYOUT).regions[6] as ResolvedBar;
     const narrow = layoutBar(status, v, 60);
     expect(barText(narrow)).toBe(" ~/Projects/acp-tui  requires_action       connected  $0.41 ");
-    expect(narrow.dropped).toEqual(["usage", "hints"]);
+    expect(narrow.dropped).toEqual(["hints"]);
     // Narrower still: the cwd goes, then the cost; requires_action stays.
     expect(layoutBar(status, v, 30).shown).toEqual(["turn-state", "connection"]);
     expect(barText(layoutBar(status, v, 14))).toContain("requires_action".slice(0, 5));
@@ -401,8 +402,8 @@ describe("bar composition", () => {
     expect(barText(layoutBar(status, view({ density: "compact" }), 120))).toContain("density: compact");
     expect(barText(layoutBar(status, view({ density: "focus" }), 120))).not.toContain("density");
     const priority = (id: string) => [...status.left, ...status.right].find((m) => m.id === id)!.priority;
-    expect([priority("turn-state"), priority("connection"), priority("mouse"), priority("cost"), priority("position"), priority("density"), priority("cwd"), priority("hints"), priority("usage")]).toEqual([
-      100, 90, 85, 75, 70, 65, 30, 25, 22,
+    expect([priority("turn-state"), priority("connection"), priority("mouse"), priority("cost"), priority("position"), priority("density"), priority("cwd"), priority("hints")]).toEqual([
+      100, 90, 85, 75, 70, 65, 30, 25,
     ]);
   });
 

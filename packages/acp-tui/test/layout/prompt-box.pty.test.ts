@@ -109,7 +109,7 @@ describe("prompt box (task 6.3)", () => {
     session = run.s;
     await run.s.waitFor(READY, 10000);
     await run.s.waitFor((p) => (promptBox(p).at(-1) ?? "").includes("Fake Aurora"), 5000);
-    expect(promptBox(run.s).at(-1)).toBe(`╰─ Mode Ask ─ Model Fake Aurora ─ Thinking Medium ${"─".repeat(12)}╯`);
+    expect(promptBox(run.s).at(-1)).toBe(`╰─ Mode Ask ─ Model Fake Aurora ─ Effort Medium ${"─".repeat(14)}╯`);
   }, 20000);
 
   test("border values: the context used and size after a usage update (fake-agent basic)", async () => {

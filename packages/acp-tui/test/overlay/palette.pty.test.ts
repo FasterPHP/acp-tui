@@ -384,12 +384,12 @@ describe("mode and effort keys (task 3.6)", () => {
   test("Cycle effort: with the effort at Medium (values Off, Low, Medium, High), Ctrl+T sends `high` and a notice names High", async () => {
     const run = start({ scenario: "config-options", cols: 100 });
     await run.s.waitFor(READY, 10000);
-    await run.s.waitFor(() => bottomBorder(run.s).includes("Thinking Medium"), 5000);
+    await run.s.waitFor(() => bottomBorder(run.s).includes("Effort Medium"), 5000);
     run.s.write(CTRL_T);
     await run.s.waitFor(() => params(run, "session/set_config_option").length === 1, 5000);
     expect(params(run, "session/set_config_option")).toEqual([expect.objectContaining({ configId: "thought_level", value: "high" })]);
     await run.s.waitFor(() => topBorder(run.s).includes("Thinking: High"), 3000);
-    await run.s.waitFor(() => bottomBorder(run.s).includes("Thinking High"), 3000);
+    await run.s.waitFor(() => bottomBorder(run.s).includes("Effort High"), 3000);
     // The notice goes after about 3 seconds.
     await run.s.waitFor(() => !topBorder(run.s).includes("Thinking: High"), 5000);
   }, 20000);
@@ -435,20 +435,20 @@ describe("mode and effort keys (task 3.6)", () => {
   test("Effort in Zed: the effort pill's click and the palette's effort picker both change the effort, and key help names them as the routes", async () => {
     const run = start({ scenario: "config-options", cols: 100, rows: 30, env: { TERM_PROGRAM: "zed" } });
     await run.s.waitFor(READY, 10000);
-    await run.s.waitFor(() => bottomBorder(run.s).includes("Thinking Medium"), 5000);
+    await run.s.waitFor(() => bottomBorder(run.s).includes("Effort Medium"), 5000);
     // The pill.
     const y = run.s.screenText().lastIndexOf(bottomBorder(run.s));
     run.s.mouseClick(bottomBorder(run.s).indexOf("Medium") + 1, y);
     await run.s.waitFor(/Thinking 4/, 3000);
     run.s.sendKeys("Up", "Enter");
-    await run.s.waitFor(() => bottomBorder(run.s).includes("Thinking Low"), 5000);
+    await run.s.waitFor(() => bottomBorder(run.s).includes("Effort Low"), 5000);
     // The palette's picker.
     run.s.sendKeys("Ctrl+P");
     await run.s.waitFor(/Commands \d+/, 3000);
     run.s.sendKeys({ text: "choose the thinking" }, "Enter");
     await run.s.waitFor(/Thinking 4/, 3000);
     run.s.sendKeys("End", "Enter");
-    await run.s.waitFor(() => bottomBorder(run.s).includes("Thinking High"), 5000);
+    await run.s.waitFor(() => bottomBorder(run.s).includes("Effort High"), 5000);
     expect(params(run, "session/set_config_option").map((p) => p["value"])).toEqual(["low", "high"]);
     // Key help names the routes for the Ctrl+T that Zed keeps.
     run.s.sendKeys("Ctrl+P");

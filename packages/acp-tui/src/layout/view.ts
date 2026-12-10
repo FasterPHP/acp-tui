@@ -228,9 +228,12 @@ function legacyModelName(session: Session, settings?: ModelListSettings): string
 /**
  * The pills: one per config option of category `mode`, `model` and `thought_level` (the first of
  * each), in that order, the legacy session mode (named `Mode`) when there is no `mode` option and
- * the legacy model (named `Model`) when there is no `model` option. An option without a name or
- * value is left out.
+ * the legacy model (named `Model`) when there is no `model` option. A pill is named by its category
+ * (`Mode`, `Model`, `Effort`), not by the harness's longer option name (Claude Code's `Reasoning
+ * effort`); the pickers keep the harness's name. An option without a name or value is left out.
  */
+const PILL_LABELS: Record<(typeof PILL_CATEGORIES)[number], string> = { mode: "Mode", model: "Model", thought_level: "Effort" };
+
 export function configPills(session: Session, models?: ModelListSettings): ConfigPill[] {
   const out: ConfigPill[] = [];
   for (const category of PILL_CATEGORIES) {
@@ -238,7 +241,7 @@ export function configPills(session: Session, models?: ModelListSettings): Confi
     let name: string | null = null;
     let value: string | null = null;
     if (option) {
-      name = clean(option.name);
+      name = clean(option.name) === "" ? "" : PILL_LABELS[category];
       value = clean(selectedName(session, category, models));
     } else if (category === "mode" && session.modes) {
       const current = session.modes.availableModes.find((m) => m.id === session.modes!.currentModeId);
