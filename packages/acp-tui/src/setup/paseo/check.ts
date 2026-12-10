@@ -280,8 +280,9 @@ export const PROVIDERS_HEADING = "Available providers:";
 export interface BlockOptions {
   /** Shortens a path for display (the home as `~`). */
   readonly short?: (path: string) => string;
-  /** Whether the list offers the skill; when it does not, the `skill` line names the command to run. */
-  readonly skillOffered?: boolean;
+  /** Whether setup hands over to `install-skill` after its own work; when it does not, the `skill`
+   *  line names the command to run. */
+  readonly skillHandedOver?: boolean;
 }
 
 /** The check block: the components heading, then one row each for Paseo, the bridge and the daemon,
@@ -328,7 +329,7 @@ export function checkBlock(check: PaseoCheck, options: BlockOptions = {}): strin
   }
   if (check.skill !== null) {
     row("skill", skillStateText(check.skill));
-    if (options.skillOffered !== true && skillWanted(check.skill)) more(skillCommandLine(check.bridgeCommand));
+    if (options.skillHandedOver !== true && skillWanted(check.skill)) more(skillCommandLine(check.bridgeCommand));
   }
   const block = [CHECK_HEADING, ...rows.map((r) => `  ${r}`)];
   if ((daemon.state === "connected" || daemon.state === "unreachable") && daemon.providers !== null) {

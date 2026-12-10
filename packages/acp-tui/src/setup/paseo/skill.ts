@@ -1,5 +1,5 @@
-// The `move-to-paseo` skill in `acp-tui setup paseo` (spec tui-paseo-setup "Agent skill offered",
-// "Skill row in the list" and "Skill installed only through the bridge"). paseo-acp-bridge 0.3.0 added
+// The `move-to-paseo` skill in `acp-tui setup paseo` (spec tui-paseo-setup "Agent skill offered" and
+// "Skill installed only through the bridge"). paseo-acp-bridge 0.3.0 added
 // `paseo-acp-bridge install-skill`, which writes ~/.agents/skills/move-to-paseo/SKILL.md (with a marker
 // line naming its version) and links it into Claude Code's skills directory. acp-tui never writes those
 // files itself:
@@ -8,12 +8,11 @@
 //   or later; when the bridge gave none (it failed or did not answer), `<bridge> --help` naming
 //   `install-skill`, within a bound.
 // - Its state: read from the marker in SKILL.md, never by running anything.
-// - The row: `install` or `leave as is`, starting at `leave as is`; fixed and muted when the skill is
-//   installed at the bridge's version.
-// - The hand-over: after setup's own questions and writes (and after its line reader has let go of the
-//   terminal), `<bridge> install-skill` runs with the terminal's input and output and never with
-//   `--yes`, so the bridge lists its actions and asks itself; the outcome is named from its exit status
-//   and the marker read again.
+// - The step: when the skill is not installed or older than the bridge, setup's own last step, after
+//   the harness questions and writes (and after its line reader has let go of the terminal): a muted
+//   heading, then `<bridge> install-skill` runs with the terminal's input and output and never with
+//   `--yes`, so the bridge lists its actions and asks its one question; setup asks nothing about the
+//   skill itself. The outcome is named from its exit status and the marker read again.
 //
 // Nothing here loads OpenTUI or Solid (test/setup/import-graph.test.ts).
 import { readFileSync } from "node:fs";
@@ -21,7 +20,6 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { scriptSpawn } from "../../agent/command-script.ts";
 import { resolveArgv, type Env } from "../../agent/which.ts";
-import type { ListRow, ListValue } from "../keys/list.ts";
 
 /** The first bridge version with `install-skill`. */
 export const SKILL_MIN_BRIDGE = "0.3.0";
@@ -31,15 +29,6 @@ export const SKILL_HELP_MS = 5_000;
 export const INSTALL_SKILL = "install-skill";
 /** The marker the bridge writes into SKILL.md (followed by its version). */
 export const SKILL_MARKER = "<!-- Written by paseo-acp-bridge install-skill";
-/** The row's id in the list's outcome. */
-export const SKILL_ROW_ID = "move-to-paseo skill";
-/** The row's label. */
-export const SKILL_ROW_NAME = "move-to-paseo skill (for harnesses run directly)";
-/** The row's values: install, or leave as is (where it starts). */
-export const SKILL_VALUES: readonly ListValue[] = [
-  { id: "keep", mark: "leave as is", letter: "l", label: "leave as is" },
-  { id: "install", mark: "install", letter: "i", label: "install" },
-];
 
 /** What is installed: nothing, a SKILL.md the bridge wrote (with its version), or one it did not. */
 export type SkillInstalled = { readonly kind: "none" } | { readonly kind: "bridge"; readonly version: string } | { readonly kind: "foreign" };
@@ -136,23 +125,12 @@ export function skillStateText(skill: SkillCheck): string {
   return `installed ${installed.version}`;
 }
 
-/** The line under the `skill` line when the list does not offer it: the command to run. */
+/** The line under the `skill` line when setup does not hand over to `install-skill` (no terminal,
+ *  `--yes` or `--check`): the command to run. */
 export const skillCommandLine = (program: string): string => `run ${program} ${INSTALL_SKILL} to install it`;
 
-/** The list's row for the skill: `install` or `leave as is` (starting at `leave as is`), or fixed
- *  and muted as `installed (<version>)` when it is current; none when a file the bridge did not
- *  write is in the way (the bridge would leave it). */
-export function skillRow(skill: SkillCheck): ListRow | null {
-  if (skill.installed.kind === "foreign") return null;
-  if (skillCurrent(skill)) {
-    const label = `installed (${(skill.installed as { version: string }).version})`;
-    return { id: SKILL_ROW_ID, name: SKILL_ROW_NAME, values: [{ id: "current", mark: label, label }, SKILL_VALUES[0]!], value: "current", fixed: true, muted: true };
-  }
-  return { id: SKILL_ROW_ID, name: SKILL_ROW_NAME, values: SKILL_VALUES, value: "keep" };
-}
-
-/** The line before the hand-over. */
-export const HAND_OVER_LINE = "Handing over to paseo-acp-bridge install-skill, which lists what it will do and asks before changing anything:";
+/** The step's heading, drawn muted on a terminal; the bridge's own listing and question follow it. */
+export const SKILL_STEP_HEADING = "Skill: move-to-paseo, for harnesses run directly";
 
 /** Runs the bridge's `install-skill` with the terminal; resolves with its exit status. */
 export type SkillRunner = (argv: readonly string[], options: { readonly env: Env; readonly platform: NodeJS.Platform }) => Promise<number>;
@@ -169,23 +147,28 @@ export const runWithTerminal: SkillRunner = async (argv, options) => {
  *  the bridge's own options and never `--yes`. */
 export const installSkillArgv = (bridgeCommand: readonly string[]): string[] => [...bridgeCommand, INSTALL_SKILL];
 
-/** Hands the terminal to `install-skill` and names the outcome: the closing line and the status (0
- *  installed or already current, 1 otherwise). */
+/** Hands the terminal to `install-skill` and names the outcome in one line. `failed` is true only
+ *  when the bridge could not be started or ended with a status other than 0 or 1; its status 1 (the
+ *  user declined, or a file it did not write is in the way, which it reports itself) is not a
+ *  failure of setup. */
 export async function handOverSkill(
   bridgeCommand: readonly string[],
   options: { readonly env: Env; readonly platform: NodeJS.Platform; readonly run?: SkillRunner; readonly read?: (path: string) => string },
-): Promise<{ readonly line: string; readonly status: number }> {
+): Promise<{ readonly line: string; readonly failed: boolean }> {
   const before = readSkillInstalled(options.env, options.read);
   let code: number;
   try {
     code = await (options.run ?? runWithTerminal)(installSkillArgv(bridgeCommand), { env: options.env, platform: options.platform });
   } catch (error) {
-    return { line: `The move-to-paseo skill was not installed: ${bridgeCommand[0]} ${INSTALL_SKILL} could not be started (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`, status: 1 };
+    return { line: `The move-to-paseo skill was not installed: ${bridgeCommand[0]} ${INSTALL_SKILL} could not be started (${error instanceof Error ? error.message.split("\n")[0] : String(error)}).`, failed: true };
   }
   const after = readSkillInstalled(options.env, options.read);
-  if (code === 0) return { line: after.kind === "bridge" ? `The move-to-paseo skill is installed (${after.version}).` : "paseo-acp-bridge install-skill finished; nothing was installed.", status: 0 };
+  if (code === 0) return { line: after.kind === "bridge" ? `The move-to-paseo skill is installed (${after.version}).` : "paseo-acp-bridge install-skill finished; nothing was installed.", failed: false };
   const unchanged = JSON.stringify(before) === JSON.stringify(after);
-  return unchanged
-    ? { line: "The move-to-paseo skill was not installed; nothing was installed.", status: 1 }
-    : { line: `paseo-acp-bridge install-skill failed with status ${code}; check ${skillFile(options.env)}.`, status: 1 };
+  if (code === 1) {
+    return unchanged
+      ? { line: "The move-to-paseo skill was not installed; nothing was installed.", failed: false }
+      : { line: `paseo-acp-bridge install-skill ended with status 1; check ${skillFile(options.env)}.`, failed: false };
+  }
+  return { line: `paseo-acp-bridge install-skill failed with status ${code}${unchanged ? "; nothing was installed" : `; check ${skillFile(options.env)}`}.`, failed: true };
 }
