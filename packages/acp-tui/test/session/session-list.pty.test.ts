@@ -359,6 +359,9 @@ describe("Switching sessions is detach (task 7.4)", () => {
     s.sendKeys({ text: "next" }, "Enter");
     await s.waitFor(() => w.received("fake").some((e) => e.method === "session/prompt"), 5000);
     expect(w.received("fake").find((e) => e.method === "session/prompt")?.params?.["sessionId"]).toBe("s-b");
+    // The turn's end, not the screen: until acp-tui has drawn the turn, the idle footer is still
+    // the one from before it, and a Ctrl+D then only arms the detach.
+    await s.waitFor(() => w.events("prompt_response").length === 1, 10000);
     await s.waitFor(READY, 10000);
     s.sendKeys("Ctrl+D");
     expect(await s.wait(10000)).toBe(0);
@@ -489,6 +492,8 @@ describe("Switching away from an open session (IDE check 10.2)", () => {
         // The new session works: a prompt goes to the other agent.
         s.sendKeys({ text: "next" }, "Enter");
         await s.waitFor(() => w.received("other").some((e) => e.method === "session/prompt"), 5000);
+        // The turn's end, not the screen (as in "Switch while idle").
+        await s.waitFor(() => w.events("prompt_response").length === 1, 10000);
         await s.waitFor(READY, 10000);
         s.sendKeys("Ctrl+D");
         expect(await s.wait(10000)).toBe(0);
