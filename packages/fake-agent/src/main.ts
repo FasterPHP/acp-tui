@@ -1,14 +1,15 @@
 #!/usr/bin/env bun
-// fake-agent entry point (design D12, task 4.1): a real ACP agent on
-// AgentSideConnection over its own stdio, so it exercises
+// fake-agent entry point (design D12, task 4.1): a real ACP agent on the
+// SDK's agent() app (app.ts) over its own stdio, so it exercises
 // @agentclientprotocol/sdk on Bun from the agent side, the same way
 // acp-tui exercises it from the client side.
 //
 // Only ACP protocol bytes go to stdout; every diagnostic goes to stderr or,
 // when --log is given, to the JSON-lines log file.
 import { Writable } from "node:stream";
-import { AgentSideConnection, ndJsonStream } from "@agentclientprotocol/sdk";
+import { ndJsonStream } from "@agentclientprotocol/sdk";
 import { createFakeAgent } from "./agent.ts";
+import { connectFakeAgent } from "./app.ts";
 import { parseArgs } from "./cli.ts";
 import { ScenarioLogger } from "./logger.ts";
 import { resolveScenario } from "./scenarios/index.ts";
@@ -54,9 +55,10 @@ function main(): void {
     ),
   };
 
-  const connection = new AgentSideConnection(
-    (conn) =>
-      createFakeAgent(conn, {
+  const connection = connectFakeAgent(
+    stream,
+    (client) =>
+      createFakeAgent(client, {
         scenario,
         logger,
         delayScale: options.delayScale,
@@ -97,7 +99,6 @@ function main(): void {
           store,
         },
       }),
-    stream,
   );
 
   connection.closed.catch((error: unknown) => {

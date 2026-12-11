@@ -1,6 +1,6 @@
 // Task 4.1: proves the SDK runs on Bun from both sides at once -- fake-agent
-// as a real child process on AgentSideConnection, driven here by
-// ClientSideConnection, exactly as acp-tui will drive it.
+// as a real child process on the SDK's agent() app, driven here by its
+// client() app, as acp-tui drives it.
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
 import { spawnFakeAgent } from "./helpers.ts";

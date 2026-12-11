@@ -1,6 +1,7 @@
-// Phase-1a task 1.7: @agentclientprotocol/sdk 1.5.0 exposes elicitation on
-// both sides, so the scenario sends a three-question form and then a URL
-// request through the SDK's own AgentSideConnection.createElicitation.
+// Phase-1a task 1.7: @agentclientprotocol/sdk types elicitation on both
+// sides, so the scenario sends a three-question form and then a URL request
+// through the SDK's own `elicitation/create`, and this test answers it from a
+// client() app's handler.
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
 import type {

@@ -3,7 +3,7 @@
 // the script itself rather than by network or model latency, and tests stay
 // deterministic.
 import type {
-  AgentSideConnection,
+  AgentContext,
   ListSessionsRequest,
   RequestError,
   ContentBlock,
@@ -25,7 +25,7 @@ import type { GeneratedHistory, StoredSession } from "./sessions.ts";
 
 /**
  * The parameters of `session/set_model`, the older unstable method that changes a session's
- * model. `@agentclientprotocol/sdk` 1.5.0 no longer types it, so fake-agent defines them.
+ * model. `@agentclientprotocol/sdk` has not typed it since 1.5.0, so fake-agent defines them.
  */
 export interface SetSessionModelRequest {
   readonly sessionId: string;
@@ -193,7 +193,7 @@ export interface Scenario {
 }
 
 export function createScenarioContext(
-  conn: AgentSideConnection,
+  client: AgentContext,
   sessionId: string,
   delayScale: number,
   cancelled: AbortSignal,
@@ -215,33 +215,17 @@ export function createScenarioContext(
     hold,
     log() {},
     async send(update) {
-      await conn.sessionUpdate({ sessionId, update });
+      await client.notify("session/update", { sessionId, update });
     },
     async requestPermission(request, options) {
-      if (!options?.signal) {
-        return conn.requestPermission({ sessionId, ...request });
-      }
-      // The legacy AgentSideConnection.requestPermission takes no options, so a withdrawable
-      // request goes through the connection it wraps (private in the typings only).
-      const { connection } = conn as unknown as {
-        connection: {
-          sendRequest(
-            method: string,
-            params: unknown,
-            mapResponse: undefined,
-            options: { cancellationSignal: AbortSignal },
-          ): Promise<RequestPermissionResponse>;
-        };
-      };
-      return connection.sendRequest("session/request_permission", { sessionId, ...request }, undefined, {
-        cancellationSignal: options.signal,
-      });
+      // With a signal, aborting it withdraws the request (`$/cancel_request`).
+      return client.request("session/request_permission", { sessionId, ...request }, options?.signal ? { cancellationSignal: options.signal } : undefined);
     },
     async createElicitation(request) {
-      return conn.createElicitation(request);
+      return client.request("elicitation/create", request);
     },
     async completeElicitation(elicitationId) {
-      await conn.completeElicitation({ elicitationId });
+      await client.notify("elicitation/complete", { elicitationId });
     },
     async sleep(ms) {
       const scaled = ms * delayScale;

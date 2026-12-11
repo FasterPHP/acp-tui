@@ -1,6 +1,6 @@
 // The "config-options-models" scenario (session-models task 2.1): an agent of Auggie's kind. The
 // session/new and session/load responses carry `modes` and `models` (the older, unstable session
-// model state, which `@agentclientprotocol/sdk` 1.5.0 no longer types) and no config options;
+// model state, which `@agentclientprotocol/sdk` has not typed since 1.5.0) and no config options;
 // `session/set_model` changes the model (an unknown ID is invalid params) and answers `null`.
 // `fake-hostile` carries an OSC 52 sequence in its name and a CSI sequence in its description,
 // for the sanitiser. The turn names the current model, so a test can see a change reach the agent.

@@ -3,8 +3,8 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
-import type { Client, RequestPermissionRequest, SessionUpdate } from "@agentclientprotocol/sdk";
-import { makeTempDir, readLog, rejectionOf, spawnFakeAgent, type FakeAgentHandle } from "./helpers.ts";
+import type { RequestPermissionRequest, SessionUpdate } from "@agentclientprotocol/sdk";
+import { makeTempDir, readLog, rejectionOf, spawnFakeAgent, type FakeAgentHandle, type TestClient } from "./helpers.ts";
 
 interface Rpc {
   readonly code: number;
@@ -16,7 +16,7 @@ interface Rpc {
 function testClient(answer: (request: RequestPermissionRequest) => string | "cancelled" = () => "0") {
   const updates: SessionUpdate[] = [];
   const requests: RequestPermissionRequest[] = [];
-  const client: Client = {
+  const client: TestClient = {
     async sessionUpdate(params) {
       updates.push(params.update);
     },
@@ -29,7 +29,7 @@ function testClient(answer: (request: RequestPermissionRequest) => string | "can
   return { client, updates, requests };
 }
 
-async function started(args: readonly string[], client: Client, scenario = "auggie-1") {
+async function started(args: readonly string[], client: TestClient, scenario = "auggie-1") {
   const handle = spawnFakeAgent({ scenario, args, client });
   const init = await handle.conn.initialize({ protocolVersion: 1 });
   return { handle, init };
@@ -232,7 +232,7 @@ describe("auggie-1: turns", () => {
     const answered = new Promise<string>((resolve) => (release = resolve));
     const updates: SessionUpdate[] = [];
     const requests: RequestPermissionRequest[] = [];
-    const client: Client = {
+    const client: TestClient = {
       async sessionUpdate(params) {
         updates.push(params.update);
       },

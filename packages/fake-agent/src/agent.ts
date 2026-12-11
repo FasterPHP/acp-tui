@@ -6,9 +6,12 @@
 // session/list (each behind its own capability switch) answer from it.
 import {
   RequestError,
-  type Agent,
-  type AgentSideConnection,
+  type AgentContext,
+  type AuthenticateRequest,
+  type AuthenticateResponse,
   type CancelNotification,
+  type CloseSessionRequest,
+  type CloseSessionResponse,
   type InitializeRequest,
   type InitializeResponse,
   type ListSessionsRequest,
@@ -115,6 +118,26 @@ export interface FakeAgentOptions {
   readonly sessions?: FakeAgentSessionOptions;
 }
 
+/**
+ * The fake agent's handlers, one per ACP method it answers (the shape of the legacy SDK `Agent`
+ * interface, removed in SDK 2.0). `app.ts` registers each on an SDK `agent()` app; `extMethod`
+ * takes `session/set_model` and the scenario's extension methods.
+ */
+export interface FakeAgent {
+  initialize(request: InitializeRequest): Promise<InitializeResponse>;
+  newSession(request: NewSessionRequest): Promise<NewSessionResponse>;
+  loadSession(request: LoadSessionRequest): Promise<LoadSessionResponse>;
+  resumeSession(request: ResumeSessionRequest): Promise<ResumeSessionResponse>;
+  listSessions(request: ListSessionsRequest): Promise<ListSessionsResponse>;
+  setSessionConfigOption(request: SetSessionConfigOptionRequest): Promise<SetSessionConfigOptionResponse>;
+  setSessionMode(request: SetSessionModeRequest): Promise<SetSessionModeResponse>;
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  prompt(request: PromptRequest): Promise<PromptResponse>;
+  cancel(request: CancelNotification): Promise<void>;
+  authenticate(request: AuthenticateRequest): Promise<AuthenticateResponse>;
+  closeSession(request: CloseSessionRequest): Promise<CloseSessionResponse>;
+}
+
 interface TurnState {
   readonly controller: AbortController;
 }
@@ -144,9 +167,9 @@ function promptText(request: PromptRequest): string {
 }
 
 export function createFakeAgent(
-  conn: AgentSideConnection,
+  client: AgentContext,
   options: FakeAgentOptions,
-): Agent {
+): FakeAgent {
   const { scenario, logger, delayScale, items, chunk, longGap, hold = false, tools, startDelayMs = 0, authRequired, agentInfo, agentTitle } = options;
   const { commands = [] } = options;
   const { noInitialize = false, additionalDirectories = false, sessionDelayMs = 0, sessionHeartbeatMs, sessionPermission = false } = options;
@@ -181,7 +204,7 @@ export function createFakeAgent(
     if (LOGGED_UPDATES.has(update.sessionUpdate)) {
       logger.record("session/update/sent", { sessionId, update });
     }
-    await conn.sessionUpdate({ sessionId, update });
+    await client.notify("session/update", { sessionId, update });
   }
 
   /**
@@ -190,7 +213,7 @@ export function createFakeAgent(
    */
   async function holdSession(sessionId: string): Promise<void> {
     if (sessionPermission) {
-      const response = await conn.requestPermission({
+      const response = await client.request("session/request_permission", {
         sessionId,
         toolCall: { toolCallId: "session-permission", title: "Index the workspace", kind: "other", status: "pending" },
         options: [
@@ -279,7 +302,7 @@ export function createFakeAgent(
     let count = 0;
     const pause = LOAD_UPDATE_DELAY_MS * delayScale;
     const send = async (update: SessionUpdate): Promise<void> => {
-      await conn.sessionUpdate({ sessionId: session.sessionId, update });
+      await client.notify("session/update", { sessionId: session.sessionId, update });
       count += 1;
       if (pause > 0) {
         await new Promise<void>((resolve) => setTimeout(resolve, pause));
@@ -325,12 +348,12 @@ export function createFakeAgent(
     const host: ScenarioHost = {
       delayScale,
       send: (sessionId, update) => sendUpdate(sessionId, update),
-      notify: (method, params) => conn.extNotification(method, params),
+      notify: (method, params) => client.notify(method, params),
       async requestPermission(sessionId, request, permissionOptions) {
         try {
           const response = permissionOptions?.signal
-            ? await createScenarioContext(conn, sessionId, delayScale, new AbortController().signal, items).requestPermission(request, permissionOptions)
-            : await conn.requestPermission({ sessionId, ...request });
+            ? await createScenarioContext(client, sessionId, delayScale, new AbortController().signal, items).requestPermission(request, permissionOptions)
+            : await client.request("session/request_permission", { sessionId, ...request });
           logger.record("session/request_permission/response", response);
           return response;
         } catch (error) {
@@ -431,7 +454,7 @@ export function createFakeAgent(
           sessionId,
           (async () => {
             await new Promise<void>((resolve) => setTimeout(resolve, 0));
-            await history.replay((update) => conn.sessionUpdate({ sessionId, update }));
+            await history.replay((update) => client.notify("session/update", { sessionId, update }));
             logger.record("session/history/sent", { sessionId });
           })().catch((error: unknown) => {
             logger.record("session/history/error", { sessionId, message: String(error) });
@@ -534,8 +557,8 @@ export function createFakeAgent(
 
     /**
      * Requests the SDK does not type: `session/set_model` (the older unstable model state, which
-     * SDK 1.5.0 dropped) reaches the agent here by its raw method name. Anything else is method
-     * not found, as it is without this handler.
+     * the SDK has not typed since 1.5.0) and the scenario's extension methods reach the agent
+     * here by their raw method name (`app.ts` registers each). Anything else is method not found.
      */
     async extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
       if (method !== "session/set_model") {
@@ -585,7 +608,7 @@ export function createFakeAgent(
       const controller = new AbortController();
       turns.set(request.sessionId, { controller });
       const base = createScenarioContext(
-        conn,
+        client,
         request.sessionId,
         delayScale,
         controller.signal,
@@ -659,7 +682,7 @@ export function createFakeAgent(
         stored.title ??= `Fake title for ${request.sessionId}`;
         stored.updatedAt = new Date().toISOString();
         store.save();
-        await conn.sessionUpdate({
+        await client.notify("session/update", {
           sessionId: request.sessionId,
           update: { sessionUpdate: "session_info_update", title: stored.title, updatedAt: stored.updatedAt },
         });
@@ -675,7 +698,7 @@ export function createFakeAgent(
 
     async authenticate() {
       // fake-agent never advertises authMethods, so a real client never
-      // needs to call this; it exists only to satisfy the Agent interface.
+      // needs to call this; it answers method not found.
       throw RequestError.methodNotFound("authenticate");
     },
 
