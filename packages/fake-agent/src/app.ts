@@ -1,5 +1,5 @@
 // The adapter between fake-agent's handler object (`FakeAgent`, agent.ts) and the SDK's `agent()`
-// app. Since SDK 2.0 there is no `AgentSideConnection` taking an `Agent` object: each method is
+// app. Since SDK 2.0 the legacy agent-side connection class and its `Agent` object are gone: each method is
 // registered on the app by name, and the agent reaches the client through the connection's
 // `AgentContext` (`notify` and `request`). The scenarios and their tests are unchanged.
 //
