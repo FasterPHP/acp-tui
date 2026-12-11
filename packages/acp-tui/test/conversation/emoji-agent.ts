@@ -4,7 +4,7 @@
 // a fence, and one agent message (`EMOJI_MESSAGE`), then `end_turn`. Each sample is one of the
 // classes of src/render/emoji/emoji.ts.
 import { Writable } from "node:stream";
-import { AgentSideConnection, ndJsonStream, PROTOCOL_VERSION, type Agent } from "@agentclientprotocol/sdk";
+import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 
 /** One sample per class: ZWJ, flag, keycap, tone, VS16, bare, and a plain emoji. */
 export const EMOJI = {
@@ -25,30 +25,20 @@ export const EMOJI_TOOL_TITLE = `Read notes ${EMOJI.flag}.md`;
 if (import.meta.main) {
   const output = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>;
   const stream = ndJsonStream(output, Bun.stdin.stream());
-  new AgentSideConnection(
-    (conn): Agent => ({
-      async initialize() {
-        return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, agentInfo: { name: "emoji-agent", version: "1" } };
-      },
-      async newSession() {
-        return { sessionId: "emoji-session-1" };
-      },
-      async authenticate() {
-        return {};
-      },
-      async prompt(params) {
-        const sessionId = params.sessionId;
-        await conn.sessionUpdate({ sessionId, update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: EMOJI_THOUGHT } } });
-        await conn.sessionUpdate({ sessionId, update: { sessionUpdate: "tool_call", toolCallId: "emoji-read", title: EMOJI_TOOL_TITLE, kind: "read", status: "in_progress" } });
-        await conn.sessionUpdate({
-          sessionId,
-          update: { sessionUpdate: "tool_call_update", toolCallId: "emoji-read", status: "completed", content: [{ type: "content", content: { type: "text", text: EMOJI_TOOL_TEXT } }] },
-        });
-        await conn.sessionUpdate({ sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: EMOJI_MESSAGE } } });
-        return { stopReason: "end_turn" };
-      },
-      async cancel() {},
-    }),
-    stream,
-  );
+  agent()
+    .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, agentInfo: { name: "emoji-agent", version: "1" } }))
+    .onRequest("session/new", () => ({ sessionId: "emoji-session-1" }))
+    .onRequest("session/prompt", async ({ params, client: conn }) => {
+      const sessionId = params.sessionId;
+      await conn.notify("session/update", { sessionId, update: { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: EMOJI_THOUGHT } } });
+      await conn.notify("session/update", { sessionId, update: { sessionUpdate: "tool_call", toolCallId: "emoji-read", title: EMOJI_TOOL_TITLE, kind: "read", status: "in_progress" } });
+      await conn.notify("session/update", {
+        sessionId,
+        update: { sessionUpdate: "tool_call_update", toolCallId: "emoji-read", status: "completed", content: [{ type: "content", content: { type: "text", text: EMOJI_TOOL_TEXT } }] },
+      });
+      await conn.notify("session/update", { sessionId, update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: EMOJI_MESSAGE } } });
+      return { stopReason: "end_turn" as const };
+    })
+    .onNotification("session/cancel", () => {})
+    .connect(stream);
 }
