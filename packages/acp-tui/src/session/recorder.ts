@@ -155,8 +155,11 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
     record(session, title);
   }
 
-  /** Whether the turn that `prev` was running ended with the harness's answer, not an error. */
-  function endedAnswered(next: Session): boolean {
+  /** Whether the turn that `prev` was running ended with the harness's answer, not an error: its
+   *  turn-end marker was just appended (a prompt withdrawn by the queue appends nothing, and the
+   *  last item is then an older turn's end). */
+  function endedAnswered(prev: Session, next: Session): boolean {
+    if (next.order.length <= prev.order.length) return false;
     const last = next.items.get(next.order[next.order.length - 1] ?? "");
     return last?.kind === "marker" && last.markerKind === "turn_end";
   }
@@ -188,15 +191,19 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
       if (prev === null || prev === next || next.opening !== null) return;
       const text = promptStarted(prev, next);
       if (text !== null) onPrompt(next, text);
-      else if (waiting !== null && key === null) {
+      // A prompt withdrawn (the queue's refused send, the only step that shortens the order) was
+      // never answered: whatever follows it (another client's turn) does not answer it.
+      else if (next.order.length < prev.order.length) {
+        if (key === null) waiting = null;
+      } else if (waiting !== null && key === null) {
         // The first turn: the first item after the prompt is its first update; a stop reason
         // answers it as well, an error alone does not.
         if (next.turn !== null && next.order.length > waiting.items) onAnswered(next);
         else if (prev.turn !== null && next.turn === null) {
-          if (endedAnswered(next)) onAnswered(next);
+          if (endedAnswered(prev, next)) onAnswered(next);
           else waiting = null;
         }
-      } else if (prev.turn !== null && next.turn === null && key !== null) answered = answered || endedAnswered(next);
+      } else if (prev.turn !== null && next.turn === null && key !== null) answered = answered || endedAnswered(prev, next);
       // The workspace became known, or changed, after the session was recorded (the bridge names
       // a new workspace's ID only once the daemon has made it): written with the record again.
       if (key !== null && next.id === key.sessionId && (next.configOptions !== prev.configOptions || next.paseo !== prev.paseo)) {

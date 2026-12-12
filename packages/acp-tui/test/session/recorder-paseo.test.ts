@@ -71,3 +71,32 @@ test("a workspace known only after the first record is written then, and an upda
   step(options(null));
   expect(index.find("late-1").record).toMatchObject({ workspace: { id: "ws-made", name: "hello" } });
 });
+
+// queue-and-steer: a queued prompt the bridge refused (`turn_running`) and the queue withdrew is not
+// an answered prompt, in either wire order of the other client's turn.
+test("a withdrawn prompt is not an answered one: after a foreign turn's end, and with a foreign turn started before the refusal", () => {
+  const index = openSessionIndex({ stateHome: mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), "acp-tui-recorder-paseo-")) });
+  const run = (id: string, events: (withdraw: () => Record<string, unknown>, turn: (state: string) => Record<string, unknown>) => Record<string, unknown>[]) => {
+    const recorder = createSessionRecorder(index, { agent: "paseo", transport: "paseo" });
+    let session: Session = createSession();
+    let at = 1;
+    const step = (event: Record<string, unknown>) => {
+      session = reduce(session, { ...event, at: at++ } as unknown as ModelEvent);
+      recorder.observe(session);
+    };
+    step({ type: "session_created", cwd: "/work/a", agentCapabilitiesMeta: { paseo: { version: "0.2.0", extensions: ["turn"] } }, response: { sessionId: id } });
+    let userId = "";
+    const turn = (state: string) => ({ type: "paseo_notification", method: "_paseo/turn", params: { sessionId: id, turnId: "t-1", state, origin: "other" } });
+    for (const event of events(() => ({ type: "prompt_withdrawn" }), turn)) {
+      step(event["type"] === "prompt_withdrawn" ? { ...event, itemId: userId } : event);
+      if (event["type"] === "prompt_sent") userId = session.order.at(-1)!;
+    }
+    return recorder;
+  };
+  const phone = { type: "session_update", update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "from the phone" } } };
+  const after = run("w-1", (w, turn) => [turn("started"), phone, turn("completed"), { type: "prompt_sent", text: "queued" }, w()]);
+  expect(after.answered).toBe(false);
+  expect(index.find("w-1").record?.sessionId ?? null).toBeNull();
+  const during = run("w-2", (w, turn) => [{ type: "prompt_sent", text: "queued" }, turn("started"), w(), phone]);
+  expect(during.answered).toBe(false);
+});
