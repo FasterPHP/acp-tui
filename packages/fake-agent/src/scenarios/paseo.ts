@@ -88,6 +88,9 @@ export interface PaseoOptions {
   /** `--paseo-providers id[:label[:status]],...`: what `_paseo/providers/list` answers (default `fake` and `fake2`, both
    *  `ready`, with their models). */
   readonly providers?: readonly PaseoListedProvider[];
+  /** `--paseo-refuse-prompts <n>`: the next `n` `session/prompt` requests are refused with the bridge's `turn_running`
+   *  error and message, as when another client started a turn first. */
+  readonly refusePrompts?: number;
 }
 
 /** One provider as `_paseo/providers/list` gives it (the bridge's shape). */
@@ -221,6 +224,8 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
   const { runtime, target } = options;
   const extensions = options.extensions;
   let host: ScenarioHost | undefined;
+  /** `--paseo-refuse-prompts`: the prompts still to refuse with `turn_running`. */
+  let refusalsLeft = options.refusePrompts ?? 0;
   let failedRequests = 0;
   let turnCounter = 0;
   let importCounter = 0;
@@ -791,6 +796,10 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     },
 
     async prompt(ctx: ScenarioContext): Promise<PromptResponse> {
+      if (refusalsLeft > 0) {
+        refusalsLeft -= 1;
+        throw paseoError("turn_running", "A turn is already running; wait for it to end or cancel it", target);
+      }
       if (foreign.has(ctx.sessionId)) {
         throw paseoError("turn_running", "A turn is already running; wait for it to end or cancel it", target);
       }

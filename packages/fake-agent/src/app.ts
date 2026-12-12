@@ -12,7 +12,7 @@ import type { FakeAgent } from "./agent.ts";
 
 /** The requests that reach `FakeAgent.extMethod`: the untyped model selection and the extension
  *  methods of the `paseo` scenario. */
-export const EXTENSION_METHODS = ["session/set_model", "_paseo/import", "_paseo/providers/list", "_paseo/workspaces/list"] as const;
+export const EXTENSION_METHODS = ["session/set_model", "_session/steering", "_paseo/import", "_paseo/providers/list", "_paseo/workspaces/list"] as const;
 
 const rawParams = (params: unknown): Record<string, unknown> => (typeof params === "object" && params !== null ? (params as Record<string, unknown>) : {});
 

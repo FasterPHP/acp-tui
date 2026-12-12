@@ -31,7 +31,7 @@ import {
   type SetSessionModeResponse,
 } from "@agentclientprotocol/sdk";
 import { existsSync } from "node:fs";
-import type { AuthRequiredMode } from "./cli.ts";
+import type { AuthRequiredMode, SteerOutcomeOption } from "./cli.ts";
 import type { ScenarioLogger } from "./logger.ts";
 import { redactPromptParams } from "./redact.ts";
 import { createScenarioContext, type Scenario, type ScenarioHost } from "./scenario.ts";
@@ -116,6 +116,8 @@ export interface FakeAgentOptions {
   readonly indexing?: IndexingOptions;
   /** Everything off, an empty in-memory store: the behaviour before mvp-sessions. */
   readonly sessions?: FakeAgentSessionOptions;
+  /** `--steering` with `--steer-outcome` and `--steer-delay`: advertise and serve `_session/steering`. */
+  readonly steering?: { readonly outcome: SteerOutcomeOption; readonly delayMs: number };
 }
 
 /**
@@ -140,7 +142,13 @@ export interface FakeAgent {
 
 interface TurnState {
   readonly controller: AbortController;
+  /** The texts of the steers `injected` into this turn (`--steering`): once there is one, the scenario is
+   *  stopped, nothing more it sends goes out, and the turn ends with `steered: <text>` for each. */
+  readonly steered: string[];
 }
+
+/** The steering extension request (`claude-agent-acp` and `codex-acp`'s `_session/steering`). */
+export const STEERING_METHOD = "_session/steering";
 
 let sessionCounter = 0;
 
@@ -344,6 +352,60 @@ export function createFakeAgent(
     return session.generated?.turnCount ?? session.turns.length;
   }
 
+  /**
+   * `_session/steering` (`--steering`), answered as `claude-agent-acp` 0.94.0 and `codex-acp` 2.13.0 do: an
+   * `idleBehavior` other than `promptRequired` is invalid params; with no turn running (checked after
+   * `--steer-delay`) the answer is `promptRequired` when the client opted in, else `startedNewTurn` (no turn is
+   * started); while a turn runs the answer is `--steer-outcome`'s. Without `--steering`, or with `unserved`,
+   * method not found. The log has the request without its text.
+   */
+  async function steer(params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const sessionId = typeof params["sessionId"] === "string" ? params["sessionId"] : "";
+    const prompt = Array.isArray(params["prompt"]) ? (params["prompt"] as unknown[]) : null;
+    const meta = params["_meta"] as { steering?: { idleBehavior?: unknown } } | null | undefined;
+    const idleBehavior = meta?.steering?.idleBehavior;
+    logger.record(STEERING_METHOD, { sessionId, promptBlockCount: prompt?.length ?? 0, ...(idleBehavior === undefined ? {} : { idleBehavior }) });
+    const steering = options.steering;
+    if (!steering || steering.outcome === "unserved") {
+      throw RequestError.methodNotFound(STEERING_METHOD);
+    }
+    if (idleBehavior !== undefined && idleBehavior !== "promptRequired") {
+      throw RequestError.invalidParams(params, "idleBehavior must be promptRequired");
+    }
+    if (prompt === null || prompt.length === 0) {
+      throw RequestError.invalidParams(params, "prompt must be a non-empty array");
+    }
+    if (steering.delayMs > 0) {
+      await new Promise<void>((resolve) => setTimeout(resolve, steering.delayMs));
+    }
+    const turn = turns.get(sessionId);
+    const answer = (result: Record<string, unknown>): Record<string, unknown> => {
+      logger.record(`${STEERING_METHOD}/response`, result);
+      return result;
+    };
+    if (!turn || (turn.controller.signal.aborted && turn.steered.length === 0)) {
+      return answer(idleBehavior === "promptRequired" ? { outcome: "promptRequired", reason: "noRunningTurn" } : { outcome: "startedNewTurn" });
+    }
+    switch (steering.outcome) {
+      case "injected": {
+        const text = prompt.map((block) => (block as { type?: unknown; text?: unknown }).type === "text" ? String((block as { text?: unknown }).text ?? "") : "").join("");
+        turn.steered.push(text);
+        turn.controller.abort();
+        return answer({ outcome: "injected" });
+      }
+      case "promptRequired":
+        return answer({ outcome: "promptRequired", reason: "noRunningTurn" });
+      case "failed":
+        return answer({ outcome: "failed", reason: "fake-agent could not steer this turn" });
+      case "startedNewTurn":
+        return answer({ outcome: "startedNewTurn" });
+      case "error":
+        logger.record(`${STEERING_METHOD}/error`, { code: -32603 });
+        throw new RequestError(-32603, "Internal error", { details: "fake-agent could not steer this turn" });
+    }
+    throw RequestError.methodNotFound(STEERING_METHOD);
+  }
+
   if (scenario.attach) {
     const host: ScenarioHost = {
       delayScale,
@@ -405,10 +467,12 @@ export function createFakeAgent(
         ...(title === undefined || title === null ? {} : { title }),
         version: agentInfo?.version ?? base.version,
       };
+      const meta = options.steering ? { _meta: { ...(overrides._meta ?? {}), steering: { supported: true } } } : {};
       return {
         protocolVersion: 1,
         agentInfo: info,
         ...overrides,
+        ...meta,
         agentCapabilities: {
           loadSession: canLoad,
           promptCapabilities: { image: false, audio: false, embeddedContext: true },
@@ -561,6 +625,9 @@ export function createFakeAgent(
      * here by their raw method name (`app.ts` registers each). Anything else is method not found.
      */
     async extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+      if (method === STEERING_METHOD) {
+        return steer(params);
+      }
       if (method !== "session/set_model") {
         const handled = await scenario.extMethod?.(method, params);
         if (handled !== undefined) {
@@ -606,7 +673,8 @@ export function createFakeAgent(
       await historySends.get(request.sessionId);
       await startedSends.get(request.sessionId);
       const controller = new AbortController();
-      turns.set(request.sessionId, { controller });
+      const turn: TurnState = { controller, steered: [] };
+      turns.set(request.sessionId, turn);
       const base = createScenarioContext(
         client,
         request.sessionId,
@@ -635,6 +703,8 @@ export function createFakeAgent(
           logger.record(method, params);
         },
         async send(update: SessionUpdate) {
+          // A steered turn sends nothing more of the scenario's own.
+          if (turn.steered.length > 0) return;
           recorded.push(update);
           if (LOGGED_UPDATES.has(update.sessionUpdate)) {
             logger.record("session/update/sent", { sessionId: request.sessionId, update });
@@ -668,7 +738,26 @@ export function createFakeAgent(
       const stored = store.get(request.sessionId);
       let response: PromptResponse;
       try {
-        response = await scenario.prompt(ctx);
+        try {
+          response = await scenario.prompt(ctx);
+        } catch (error) {
+          if (turn.steered.length === 0) throw error;
+          response = { stopReason: "end_turn" };
+        }
+        if (turn.steered.length > 0) {
+          // After the steer's answer has gone out (the next macrotask), as a real adapter streams the steered work.
+          await new Promise<void>((resolve) => setTimeout(resolve, 0));
+          for (const [index, steeredText] of turn.steered.entries()) {
+            const update: SessionUpdate = {
+              sessionUpdate: "agent_message_chunk",
+              messageId: `steered-${request.sessionId}-${index + 1}`,
+              content: { type: "text", text: `steered: ${steeredText}\n` },
+            };
+            recorded.push(update);
+            await base.send(update);
+          }
+          response = { stopReason: "end_turn" };
+        }
       } finally {
         turns.delete(request.sessionId);
         if (stored && recorded.length > 0) {

@@ -83,7 +83,19 @@ export interface FakeAgentCliOptions {
   readonly sessionPermission: boolean;
   /** The `--paseo-*` options (only with `--scenario paseo`). */
   readonly paseo: PaseoOptions;
+  /** `--steering`: advertise `_meta.steering.supported: true` in `initialize` and serve `_session/steering`. */
+  readonly steering: boolean;
+  /** `--steer-outcome <outcome>` (with `--steering`): how a steer during a running turn is answered. */
+  readonly steerOutcome: SteerOutcomeOption;
+  /** `--steer-delay <ms>` (with `--steering`): how long a steer's answer is held. Absolute, never scaled. */
+  readonly steerDelayMs: number;
 }
+
+/** What `--steer-outcome` makes `_session/steering` answer while a turn runs: `injected` (the default), the
+ *  outcomes `promptRequired`, `failed` and `startedNewTurn`, a JSON-RPC error (`error`), or method not found
+ *  although steering is advertised (`unserved`). */
+export const STEER_OUTCOMES = ["injected", "promptRequired", "failed", "error", "startedNewTurn", "unserved"] as const;
+export type SteerOutcomeOption = (typeof STEER_OUTCOMES)[number];
 
 export type PrintTerminalMode = "escape" | "lines";
 
@@ -196,6 +208,10 @@ export function parseArgs(
   let sessionDelayMs = 0;
   let sessionHeartbeatMs: number | undefined;
   let sessionPermission = false;
+  let steering = false;
+  let steerOutcome: SteerOutcomeOption = "injected";
+  let steerDelayMs = 0;
+  let steerUsed: string | undefined;
   let paseo: PaseoOptions = DEFAULT_PASEO_OPTIONS;
   let paseoUsed: string | undefined;
   const setPaseo = (flag: string, change: Partial<{ -readonly [K in keyof PaseoOptions]: PaseoOptions[K] }>): void => {
@@ -398,6 +414,26 @@ export function parseArgs(
         setPaseo(arg, { cutMs: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
         i += 1;
         break;
+      case "--steering":
+        steering = true;
+        break;
+      case "--steer-outcome": {
+        const value = requireValue(arg, argv, i);
+        if (!(STEER_OUTCOMES as readonly string[]).includes(value)) throw new Error(`--steer-outcome must be one of ${STEER_OUTCOMES.join(", ")}, got '${value}'`);
+        steerOutcome = value as SteerOutcomeOption;
+        steerUsed ??= arg;
+        i += 1;
+        break;
+      }
+      case "--steer-delay":
+        steerDelayMs = parseDelayMs(arg, requireValue(arg, argv, i));
+        steerUsed ??= arg;
+        i += 1;
+        break;
+      case "--paseo-refuse-prompts":
+        setPaseo(arg, { refusePrompts: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
+        i += 1;
+        break;
       case "--paseo-on-open":
         setPaseo(arg, { onOpen: requireValue(arg, argv, i) });
         i += 1;
@@ -460,6 +496,10 @@ export function parseArgs(
     throw new Error(`${paseoUsed} needs --scenario paseo`);
   }
 
+  if (steerUsed !== undefined && !steering) {
+    throw new Error(`${steerUsed} needs --steering`);
+  }
+
   if (persist && sessionsPath === undefined) {
     throw new Error("--persist requires --sessions <file>");
   }
@@ -505,5 +545,8 @@ export function parseArgs(
     sessionHeartbeatMs,
     sessionPermission,
     paseo,
+    steering,
+    steerOutcome,
+    steerDelayMs,
   };
 }

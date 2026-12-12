@@ -76,6 +76,7 @@ function main(): void {
         sessionDelayMs: options.sessionDelayMs,
         ...(options.sessionHeartbeatMs === undefined ? {} : { sessionHeartbeatMs: options.sessionHeartbeatMs }),
         sessionPermission: options.sessionPermission,
+        ...(options.steering ? { steering: { outcome: options.steerOutcome, delayMs: options.steerDelayMs } } : {}),
         ...(options.authRequired === undefined ? {} : { authRequired: options.authRequired }),
         ...(options.agentInfo === undefined ? {} : { agentInfo: options.agentInfo }),
         ...(options.agentTitle === undefined ? {} : { agentTitle: options.agentTitle }),
