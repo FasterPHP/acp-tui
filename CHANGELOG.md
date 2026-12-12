@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Colour in tool cards
+
+- A file an agent reads is highlighted in the language of its path (`.py`, `.php`, `.ts`, `.json` and the others acp-tui has grammars for), when the agent sends it as a plain code block or as unfenced text. Line numbers in front of each line are drawn muted and are still copied as sent; Markdown and text files stay plain.
+- Command output that is a unified diff (`git diff`, `git show`, `git log -p`, `diff -u`) is drawn in the diff colours, fenced or not, and inside a command result. Output that only looks like a diff (test runner lines with `-` and `+`, a cut-off hunk) stays as it was.
+- An edit's diff keeps its green and red line fills, signs and numbers, and its text is now in syntax colours when the file's language is known. Under the flat theme the lines keep their diff colours.
+
 ## 0.11.0
 
 acp-tui moves to version 2.14.0 of the Agent Client Protocol library. Nothing changes on screen.
