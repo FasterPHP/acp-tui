@@ -129,4 +129,23 @@ describe("fake-agent steering options", () => {
     expect((error.data as { paseo?: { error?: unknown } }).paseo?.error).toBe("turn_running");
     expect((await run.handle.conn.prompt({ sessionId: run.sessionId, prompt: [{ type: "text", text: "hello" }] })).stopReason).toBe("end_turn");
   });
+
+  test("--paseo-refuse-from 2: the first prompt is answered, the second refused with turn_running, the third answered", async () => {
+    expect(parseArgs(["--scenario", "paseo", "--paseo-refuse-prompts", "1", "--paseo-refuse-from", "2", "--paseo-foreign-gap", "500"], {}).paseo).toMatchObject({ refusePrompts: 1, refuseFrom: 2, foreignGapMs: 500 });
+    const run = await start(["--paseo-refuse-prompts", "1", "--paseo-refuse-from", "2"], "paseo", 0);
+    const prompt = () => run.handle.conn.prompt({ sessionId: run.sessionId, prompt: [{ type: "text", text: "hello" }] });
+    expect((await prompt()).stopReason).toBe("end_turn");
+    const error = (await rejectionOf(prompt())) as RequestError;
+    expect((error.data as { paseo?: { error?: unknown } }).paseo?.error).toBe("turn_running");
+    expect((await prompt()).stopReason).toBe("end_turn");
+  });
+
+  test("--paseo-foreign-gap: the foreign turn's tool call stays in progress for the gap before the turn completes", async () => {
+    const run = await start(["--paseo-foreign-gap", "1500"], "paseo", 0);
+    await run.handle.conn.prompt({ sessionId: run.sessionId, prompt: [{ type: "text", text: "foreign" }] });
+    await run.waitFor(() => run.updates.some((u) => u.sessionUpdate === "tool_call"), "the foreign tool call");
+    const started = Date.now();
+    await run.waitFor(() => run.updates.some((u) => u.sessionUpdate === "tool_call_update"), "the tool call's end");
+    expect(Date.now() - started).toBeGreaterThan(1000);
+  });
 });

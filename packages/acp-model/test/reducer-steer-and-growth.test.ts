@@ -130,3 +130,35 @@ describe("context growth recorded at a turn's end", () => {
     expect(turnEnds(session)[1]?.contextGrowth).toBe(3_000);
   });
 });
+
+describe("a prompt withdrawn by its sender (queue-and-steer: a refused queued send)", () => {
+  const foreign = (state: string, at: number): ModelEvent => ({ type: "paseo_notification", method: "_paseo/turn", params: { sessionId: "s1", turnId: "turn-1", state, origin: "other" }, at });
+  const withdrawn = (session: Session, at: number): ModelEvent => ({ type: "prompt_withdrawn", itemId: session.order.at(-1)!, at });
+
+  test("the user message goes, the own turn ends with no marker and no error line, and the state is idle", () => {
+    let session = run(created(true), [{ type: "prompt_sent", text: "queued", at: 1 }]);
+    session = reduce(session, withdrawn(session, 2));
+    expect(items(session).filter((i) => i.kind === "user_message")).toEqual([]);
+    expect(items(session).filter((i) => i.kind === "marker")).toEqual([]);
+    expect(session.state).toBe("idle");
+    expect(session.turn).toBeNull();
+    expect([...session.items.keys()]).toEqual([...session.order]);
+  });
+
+  test("a foreign turn that started before the refusal arrived keeps running: only the own turn ends", () => {
+    let session = run(created(true), [{ type: "prompt_sent", text: "queued", at: 1 }]);
+    const userId = session.order.at(-1)!;
+    session = run(session, [foreign("started", 2), { type: "session_update", update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "from the phone" } }, at: 3 }]);
+    session = reduce(session, { type: "prompt_withdrawn", itemId: userId, at: 4 });
+    expect(items(session).filter((i) => i.kind === "user_message").map((i) => (i as { text: string }).text)).toEqual(["from the phone"]);
+    expect(session.foreignTurn).not.toBeNull();
+    expect(session.state).not.toBe("idle");
+  });
+
+  test("an item that is not an own user message is left alone", () => {
+    let session = run(created(), [{ type: "prompt_sent", text: "go", at: 1 }, { type: "session_update", update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "hi" } }, at: 2 }]);
+    const agentId = session.order.at(-1)!;
+    session = reduce(session, { type: "prompt_withdrawn", itemId: agentId, at: 3 });
+    expect(session.order).toContain(agentId);
+  });
+});

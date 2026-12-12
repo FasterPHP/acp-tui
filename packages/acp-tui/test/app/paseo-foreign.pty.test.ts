@@ -109,9 +109,49 @@ describe("Prompts and interrupts during a foreign turn", () => {
     expect(r.methods("session/prompt")).toEqual([]);
   }, 40000);
 
-  // "Sent when the foreign turn ends" and "Another client wins the race" are tested without the
-  // screen (test/session/queue.test.ts): fake-agent's `foreign` turn plays its steps with no gap
-  // between them, so no draft can be typed while it runs.
+  /** Queues `text` with Tab during a foreign turn that `--paseo-foreign-gap` holds open. */
+  async function queueDuringForeign(r: Run, text: string): Promise<void> {
+    await r.s.waitFor((p) => /^ +Read src\/other\.ts +running \d+s$/.test(activity(p)), 15000);
+    r.s.sendKeys({ text });
+    await r.s.waitFor((p) => promptText(p)[0] === text, 5000);
+    r.s.sendKeys("Tab");
+    await r.s.waitFor((p) => p.screenText().some((line) => line.trimEnd() === `  queued  ${text}`), 5000);
+  }
+  /** The places `text` is shown as the user's: a user message, or a queue row (the agent's echo aside). */
+  const occurrences = (s: PtySession, text: string) => s.screenText().filter((line) => [text, `queued  ${text}`, `paused  ${text}`].includes(line.trim())).length;
+
+  test("Sent when the foreign turn ends: the queued prompt goes as session/prompt once and is drawn as the user's message", async () => {
+    const r = startPaseo(["--paseo-on-open", "foreign", "--paseo-foreign-gap", "4000"]);
+    await queueDuringForeign(r, "after the phone");
+    expect(r.methods("session/prompt")).toEqual([]);
+    await r.s.waitFor("Finished on the other client.", 15000);
+    await r.s.waitFor(() => r.methods("session/prompt").length === 1, 10000);
+    await r.s.waitFor((p) => p.screenText().every((line) => !line.includes("queued  after the phone")), 5000);
+    await r.s.waitFor(READY, 10000);
+    expect(occurrences(r.s, "after the phone")).toBe(1);
+    expect(r.methods("session/prompt")).toHaveLength(1);
+  }, 40000);
+
+  test("Another client wins the race: the refused queued prompt is shown once, as the paused queue's first row, with no error line; resuming sends it once more", async () => {
+    // The queued send is the first session/prompt, which the fake bridge refuses with turn_running.
+    const r = startPaseo(["--paseo-on-open", "foreign", "--paseo-foreign-gap", "4000", "--paseo-refuse-prompts", "1"], { cols: 120, rows: 30 });
+    await queueDuringForeign(r, "lost the race");
+    await r.s.waitFor(() => r.methods("session/prompt").length === 1, 15000);
+    await r.s.waitFor("another client's turn started first; queued, paused", 10000);
+    await r.s.waitFor((p) => p.screenText().some((line) => line.trimEnd() === "  paused  lost the race"), 5000);
+    await r.s.waitFor(READY, 10000);
+    expect(occurrences(r.s, "lost the race")).toBe(1);
+    expect(screen(r.s)).not.toContain("error:");
+    expect(screen(r.s)).not.toContain("wait for it to end");
+    // Nothing more is sent until the user resumes; then exactly one more prompt, drawn once.
+    expect(r.methods("session/prompt")).toHaveLength(1);
+    r.s.sendKeys("Enter");
+    await r.s.waitFor(() => r.methods("session/prompt").length === 2, 10000);
+    await r.s.waitFor((p) => p.screenText().every((line) => !line.includes("paused  lost the race")), 5000);
+    await r.s.waitFor(READY, 10000);
+    expect(occurrences(r.s, "lost the race")).toBe(1);
+    expect(r.methods("session/prompt")).toHaveLength(2);
+  }, 40000);
 
   test("Interrupt a foreign turn: the double Esc sends session/cancel once; the end line reads `interrupted` as for an own turn, idle", async () => {
     const r = startPaseo(["--paseo-on-open", "foreign-hold"]);

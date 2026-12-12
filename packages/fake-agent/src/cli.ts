@@ -434,6 +434,14 @@ export function parseArgs(
         setPaseo(arg, { refusePrompts: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
         i += 1;
         break;
+      case "--paseo-refuse-from":
+        setPaseo(arg, { refuseFrom: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
+        i += 1;
+        break;
+      case "--paseo-foreign-gap":
+        setPaseo(arg, { foreignGapMs: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
+        i += 1;
+        break;
       case "--paseo-on-open":
         setPaseo(arg, { onOpen: requireValue(arg, argv, i) });
         i += 1;
