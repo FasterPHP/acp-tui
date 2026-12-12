@@ -93,6 +93,13 @@ export interface Span extends SpanStyle {
   /** Highlightable code: the span's text is `code.source.text` from `code.at` on. */
   readonly code?: CodeRef;
   /**
+   * A diff line's role token (an expanded tool card's diff: content.ts `diffCardLines`). Once its
+   * source's highlight arrives the text is drawn in `code.default` and the `code.*` colours, the
+   * fill, sign and number carrying the role; under the flat theme, which has no fills, it keeps
+   * this token and is not recoloured.
+   */
+  readonly diffRole?: TokenName;
+  /**
    * An emoji drawn as its name (emoji.ts; task 14.5): `text` is the name, `projection` the emoji
    * (`""` on the pieces after the first of a name broken at the width). Wrapped as one word, and
    * broken like a word only when it is longer than a row.

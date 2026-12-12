@@ -241,8 +241,9 @@ function LayoutCard(props: { layout: (inner: number) => CardLayout; id?: string;
   const { ctx } = props;
   const { theme, glyphs } = ctx;
   const layout = createMemo(() => props.layout(cardInner(ctx)));
-  // Code blocks in the card coloured as their highlights arrive (no row count changes).
-  const highlighted = createHighlightedRows(() => layout().rows);
+  // Code blocks in the card coloured as their highlights arrive (no row count changes); a diff
+  // line keeps its role colour under the flat theme, which draws no fills.
+  const highlighted = createHighlightedRows(() => layout().rows, () => theme.flat);
   // Where the marker row's `here` is drawn (the hover mark, hover.tsx); only a tool card's is
   // clickable.
   let here: MarkerCells | null = null;
