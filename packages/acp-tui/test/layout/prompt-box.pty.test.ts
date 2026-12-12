@@ -7,7 +7,7 @@
 // from its --log.
 import { afterEach, describe, expect, test } from "bun:test";
 import { bracketedPaste, type PtySession } from "../pty/harness.ts";
-import { blankAbovePrompt, promptBox, promptRows, promptText, READY, RUNNING, statusRow } from "../pty/regions.ts";
+import { blankAbovePrompt, promptBox, promptRows, promptText, READY, RUNNING, statusRow, withoutBar } from "../pty/regions.ts";
 import { startCli } from "../keys/cli-pty.ts";
 import { configEnv } from "../pty/config-home.ts";
 
@@ -159,10 +159,11 @@ describe("queue and steer under a PTY (queue-and-steer)", () => {
     run.s.sendKeys("Enter");
     await run.s.waitFor("steered: use the pool", 10000);
     // The steered message's card and its receipt, drawn by the next frames.
-    await run.s.waitFor((p) => p.screenText().some((r) => r.trim() === "steered"), 5000);
+    // The scrollbar may be drawn beside it once the turn's rows overflow, so the bar's column is left out.
+    await run.s.waitFor((p) => withoutBar(p.screenText()).some((r) => r.trim() === "steered"), 5000);
     expect(run.methods().filter((m) => m === "session/prompt")).toHaveLength(1);
     expect(run.methods().filter((m) => m === "_session/steering")).toHaveLength(1);
-    const text = run.s.screenText().map((r) => r.trimEnd());
+    const text = withoutBar(run.s.screenText()).map((r) => r.trimEnd());
     const message = text.findIndex((r) => r.endsWith("use the pool") && !r.includes("steered:"));
     expect(message).toBeGreaterThan(-1);
     // Below the card (its padding row between), the muted receipt.
