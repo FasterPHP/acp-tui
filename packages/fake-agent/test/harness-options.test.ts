@@ -5,8 +5,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "bun:test";
-import type { Client, RequestPermissionRequest, SessionUpdate } from "@agentclientprotocol/sdk";
-import { makeTempDir, readLog, recordingClient, spawnFakeAgent } from "./helpers.ts";
+import type { RequestPermissionRequest, SessionUpdate } from "@agentclientprotocol/sdk";
+import { makeTempDir, readLog, recordingClient, spawnFakeAgent, type TestClient } from "./helpers.ts";
 import { SLACK_MS, timed } from "./delays-helpers.ts";
 
 const MAIN_TS = fileURLToPath(new URL("../src/main.ts", import.meta.url));
@@ -129,7 +129,7 @@ describe("fake-agent --print-terminal", () => {
 });
 
 describe("fake-agent --session-delay, --session-heartbeat and --session-permission", () => {
-  function chunkClient(texts: string[], permissions: RequestPermissionRequest[] = []): Client {
+  function chunkClient(texts: string[], permissions: RequestPermissionRequest[] = []): TestClient {
     return {
       async sessionUpdate(params) {
         const update: SessionUpdate = params.update;
@@ -197,7 +197,7 @@ describe("fake-agent --session-delay, --session-heartbeat and --session-permissi
     const permissions: RequestPermissionRequest[] = [];
     let answeredAt = 0;
     const client = chunkClient([], permissions);
-    const slow: Client = {
+    const slow: TestClient = {
       ...client,
       async requestPermission(params) {
         permissions.push(params);

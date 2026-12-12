@@ -6,18 +6,19 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { AgentSideConnection, ndJsonStream, type Agent, type Client } from "@agentclientprotocol/sdk";
+import { agent as agentApp, ndJsonStream } from "@agentclientprotocol/sdk";
 import {
   createConnection,
   createNewSession,
   initializeAgent,
   ProtocolVersionMismatchError,
+  type AcpClient,
 } from "../../src/agent/connection.ts";
 import { launchAgent, type LaunchedAgent } from "../../src/agent/launch.ts";
 import { RingBuffer } from "../../src/agent/ring-buffer.ts";
 import { fakeAgentCommand, rejectionOf } from "./fake-agent-command.ts";
 
-function noopClient(): Client {
+function noopClient(): AcpClient {
   return {
     async requestPermission() {
       throw new Error("not expected in this test");
@@ -104,29 +105,11 @@ describe("agent/connection (task 5.3)", () => {
     const toAgent = new TransformStream<Uint8Array, Uint8Array>();
     const toClient = new TransformStream<Uint8Array, Uint8Array>();
 
-    const wrongVersionAgent: Agent = {
-      async initialize() {
-        return { protocolVersion: 2 };
-      },
-      async newSession() {
-        throw new Error("not expected in this test");
-      },
-      async prompt() {
-        throw new Error("not expected in this test");
-      },
-      async cancel() {
-        // not expected
-      },
-      async authenticate() {
-        throw new Error("not expected in this test");
-      },
-    };
-
-    const agentSideConnection = new AgentSideConnection(
-      () => wrongVersionAgent,
-      ndJsonStream(toClient.writable, toAgent.readable),
-    );
-    agentSideConnection.closed.catch(() => {
+    // Only `initialize` is handled; any other request is method not found.
+    const agentConnection = agentApp()
+      .onRequest("initialize", () => ({ protocolVersion: 2 }))
+      .connect(ndJsonStream(toClient.writable, toAgent.readable));
+    agentConnection.closed.catch(() => {
       // closing at test teardown is expected
     });
 

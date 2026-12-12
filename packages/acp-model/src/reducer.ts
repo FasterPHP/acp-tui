@@ -182,21 +182,27 @@ function movedWindow(previous: string[] | null, next: string[] | null): boolean 
 
 function mapToolCallContent(content: readonly ToolCallContent[] | null | undefined): ToolCallItemContent[] | undefined {
   if (content == null) return undefined;
-  return content.map((entry): ToolCallItemContent => {
+  return content.flatMap((entry): ToolCallItemContent[] => {
     switch (entry.type) {
       case "content":
-        return { type: "text", text: contentBlockText(entry.content) };
+        return [{ type: "text", text: contentBlockText(entry.content) }];
       case "diff":
-        return {
-          type: "diff",
-          path: sanitise(entry.path),
-          oldText: entry.oldText != null ? sanitise(entry.oldText) : null,
-          newText: sanitise(entry.newText),
-        };
+        return [
+          {
+            type: "diff",
+            path: sanitise(entry.path),
+            oldText: entry.oldText != null ? sanitise(entry.oldText) : null,
+            newText: sanitise(entry.newText),
+          },
+        ];
       case "terminal":
         // Client terminals are not supported (design 5.1): recorded so the renderer can show
         // "terminal output unavailable" instead of trying to embed anything from it.
-        return { type: "terminal_unavailable" };
+        return [{ type: "terminal_unavailable" }];
+      default:
+        // `session` content (a subagent's session) is sent only to a client that advertises
+        // `subagents`, which acp-tui does not; any other kind is left out, as unknown updates are.
+        return [];
     }
   });
 }
@@ -349,9 +355,9 @@ function sanitiseModes(modes: SessionModeState): SessionModeState {
 
 // -- The older model state (`models`), a compatibility fallback (design 5.5, Models) -----------------
 //
-// `@agentclientprotocol/sdk` 1.5.0 no longer types `models`, so the response field is read as
-// `unknown` and accepted only in the shape the older unstable API gave it. Anything else is
-// ignored and reported, never raised.
+// `@agentclientprotocol/sdk` has not typed `models` since 1.5.0 (nor does 2.x), so the response
+// field is read as `unknown` and accepted only in the shape the older unstable API gave it.
+// Anything else is ignored and reported, never raised.
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);

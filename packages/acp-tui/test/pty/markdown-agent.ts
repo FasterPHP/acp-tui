@@ -5,7 +5,7 @@
 // in explicit white when `content` was set before the style (conversation/items.tsx), and covers
 // headings, emphasis, inline code, a fenced block, a link, a quote and an ordered, nested list.
 import { Writable } from "node:stream";
-import { AgentSideConnection, ndJsonStream, PROTOCOL_VERSION, type Agent } from "@agentclientprotocol/sdk";
+import { agent, ndJsonStream, PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 
 export const MARKDOWN_CHUNKS = [
   "- first item\n- second item with **bold** and *italic*\n- third item with `code`\n\n",
@@ -19,29 +19,19 @@ export const MARKDOWN_CHUNKS = [
 if (import.meta.main) {
   const output = Writable.toWeb(process.stdout) as WritableStream<Uint8Array>;
   const stream = ndJsonStream(output, Bun.stdin.stream());
-  new AgentSideConnection(
-    (conn): Agent => ({
-      async initialize() {
-        return { protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, agentInfo: { name: "markdown-agent", version: "1" } };
-      },
-      async newSession() {
-        return { sessionId: "markdown-session-1" };
-      },
-      async authenticate() {
-        return {};
-      },
-      async prompt(params) {
-        for (const text of MARKDOWN_CHUNKS) {
-          await conn.sessionUpdate({
-            sessionId: params.sessionId,
-            update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
-          });
-          await Bun.sleep(20);
-        }
-        return { stopReason: "end_turn" };
-      },
-      async cancel() {},
-    }),
-    stream,
-  );
+  agent()
+    .onRequest("initialize", () => ({ protocolVersion: PROTOCOL_VERSION, agentCapabilities: {}, agentInfo: { name: "markdown-agent", version: "1" } }))
+    .onRequest("session/new", () => ({ sessionId: "markdown-session-1" }))
+    .onRequest("session/prompt", async ({ params, client: conn }) => {
+      for (const text of MARKDOWN_CHUNKS) {
+        await conn.notify("session/update", {
+          sessionId: params.sessionId,
+          update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text } },
+        });
+        await Bun.sleep(20);
+      }
+      return { stopReason: "end_turn" as const };
+    })
+    .onNotification("session/cancel", () => {})
+    .connect(stream);
 }

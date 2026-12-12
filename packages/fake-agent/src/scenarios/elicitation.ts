@@ -1,9 +1,9 @@
 // The "elicitation" scenario (design D11, phase-1a task 1.7): a three-question
 // form (single choice, multiple choice, free text) followed by a URL request,
-// for spike S6's elicitation card. @agentclientprotocol/sdk 1.5.0 exposes
-// elicitation on both sides (AgentSideConnection.createElicitation and
-// completeElicitation; the Client's createElicitation handler), so the
-// scenario uses the SDK's own methods. If the client does not implement
+// for spike S6's elicitation card. @agentclientprotocol/sdk types elicitation
+// on both sides (`elicitation/create` and `elicitation/complete`, sent through
+// the agent context's `request` and `notify`), so the scenario uses the SDK's
+// own methods. If the client does not implement
 // elicitation the request fails; the scenario reports that as a message and
 // ends the turn instead of crashing.
 import type { CreateElicitationResponse, ElicitationSchema, PromptResponse } from "@agentclientprotocol/sdk";

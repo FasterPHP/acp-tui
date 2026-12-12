@@ -1,20 +1,115 @@
 // Test-only helpers for spawning fake-agent as a real child process and
-// driving it with the SDK's ClientSideConnection, the same shape of
-// round trip acp-tui performs in production. Bun.spawn's stdin/stdout stay
-// open for the whole test so the connection never sees an early EOF (which
-// would otherwise race the read loop's close-on-done against in-flight
-// notification handlers -- see docs/phase-0-notes/fake-agent.md).
+// driving it with the SDK's client() app, the same shape of round trip
+// acp-tui performs in production. Bun.spawn's stdin/stdout stay open for the
+// whole test so the connection never sees an early EOF (which would otherwise
+// race the read loop's close-on-done against in-flight notification handlers
+// -- see docs/phase-0-notes/fake-agent.md).
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ClientSideConnection, ndJsonStream, type Client, type SessionUpdate, type Stream } from "@agentclientprotocol/sdk";
+import {
+  client as clientApp,
+  ndJsonStream,
+  type CancelNotification,
+  type ClientConnection,
+  type CloseSessionRequest,
+  type CloseSessionResponse,
+  type CompleteElicitationNotification,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
+  type InitializeRequest,
+  type InitializeResponse,
+  type ListSessionsRequest,
+  type ListSessionsResponse,
+  type LoadSessionRequest,
+  type LoadSessionResponse,
+  type NewSessionRequest,
+  type NewSessionResponse,
+  type PromptRequest,
+  type PromptResponse,
+  type RequestPermissionRequest,
+  type RequestPermissionResponse,
+  type ResumeSessionRequest,
+  type ResumeSessionResponse,
+  type SessionNotification,
+  type SessionUpdate,
+  type SetSessionConfigOptionRequest,
+  type SetSessionConfigOptionResponse,
+  type SetSessionModeRequest,
+  type SetSessionModeResponse,
+  type Stream,
+} from "@agentclientprotocol/sdk";
+
+/** What a test's client handles: the agent's requests and notifications, as callbacks (the shape of
+ *  the legacy SDK `Client` interface, removed in SDK 2.0). */
+export interface TestClient {
+  sessionUpdate(params: SessionNotification): Promise<void> | void;
+  requestPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> | RequestPermissionResponse;
+  createElicitation?(params: CreateElicitationRequest): Promise<CreateElicitationResponse> | CreateElicitationResponse;
+  completeElicitation?(params: CompleteElicitationNotification): Promise<void> | void;
+  /** Any other notification, with its method string as sent. */
+  extNotification?(method: string, params: Record<string, unknown>): Promise<void> | void;
+}
+
+/** The agent methods the tests call, sent through the connection's `agent.request` and `notify`. */
+export class TestAgentConnection {
+  constructor(readonly connection: ClientConnection) {}
+  initialize(params: InitializeRequest): Promise<InitializeResponse> {
+    return this.connection.agent.request("initialize", params);
+  }
+  newSession(params: NewSessionRequest): Promise<NewSessionResponse> {
+    return this.connection.agent.request("session/new", params);
+  }
+  loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
+    return this.connection.agent.request("session/load", params);
+  }
+  resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
+    return this.connection.agent.request("session/resume", params);
+  }
+  listSessions(params: ListSessionsRequest): Promise<ListSessionsResponse> {
+    return this.connection.agent.request("session/list", params);
+  }
+  closeSession(params: CloseSessionRequest): Promise<CloseSessionResponse> {
+    return this.connection.agent.request("session/close", params);
+  }
+  setSessionMode(params: SetSessionModeRequest): Promise<SetSessionModeResponse> {
+    return this.connection.agent.request("session/set_mode", params);
+  }
+  setSessionConfigOption(params: SetSessionConfigOptionRequest): Promise<SetSessionConfigOptionResponse> {
+    return this.connection.agent.request("session/set_config_option", params);
+  }
+  prompt(params: PromptRequest): Promise<PromptResponse> {
+    return this.connection.agent.request("session/prompt", params);
+  }
+  cancel(params: CancelNotification): Promise<void> {
+    return this.connection.agent.notify("session/cancel", params);
+  }
+  /** A method the SDK does not type (`session/set_model`, `_paseo/import`, ...). */
+  extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+    return this.connection.agent.request<Record<string, unknown>>(method, params);
+  }
+}
+
+/** A `client()` app that forwards to `client`'s callbacks, connected over `stream`. */
+export function connectTestClient(stream: Stream, client: TestClient): TestAgentConnection {
+  const app = clientApp()
+    .onNotification("session/update", (ctx) => client.sessionUpdate(ctx.params))
+    .onRequest("session/request_permission", (ctx) => client.requestPermission(ctx.params));
+  const create = client.createElicitation?.bind(client);
+  if (create) app.onRequest("elicitation/create", (ctx) => create(ctx.params));
+  const complete = client.completeElicitation?.bind(client);
+  if (complete) app.onNotification("elicitation/complete", (ctx) => complete(ctx.params));
+  const ext = client.extNotification?.bind(client);
+  if (ext) app.onNotification("*", (ctx) => ext(ctx.method, (ctx.params ?? {}) as Record<string, unknown>));
+  return new TestAgentConnection(app.connect(stream));
+}
 
 const REPO_ROOT = fileURLToPath(new URL("../../../", import.meta.url));
 const MAIN_TS = "packages/fake-agent/src/main.ts";
 
 export interface FakeAgentHandle {
-  readonly conn: ClientSideConnection;
+  readonly conn: TestAgentConnection;
   readonly proc: ReturnType<typeof Bun.spawn>;
   /** Ends the child's stdin and kills the process. Safe to call once. */
   stop(): void;
@@ -30,12 +125,12 @@ export interface SpawnFakeAgentOptions {
   readonly args?: readonly string[];
   /** The child's working directory (default: the repository root). */
   readonly cwd?: string;
-  readonly client: Client;
+  readonly client: TestClient;
 }
 
 export function spawnFakeAgent(options: SpawnFakeAgentOptions): FakeAgentHandle {
   const { stream, proc, stop } = spawnFakeAgentStream(options);
-  const conn = new ClientSideConnection(() => options.client, stream);
+  const conn = connectTestClient(stream, options.client);
   return { conn, proc, stop };
 }
 
@@ -49,10 +144,10 @@ export interface FakeAgentStreamHandle {
 /**
  * Starts fake-agent as `spawnFakeAgent` does but returns the stream instead of a connection, so a
  * test can use the SDK's `client()` API, whose request handlers see the request's abort signal
- * (the legacy `Client` interface does not pass it: needed to see a `$/cancel_request`).
+ * (`TestClient` does not pass it on: needed to see a `$/cancel_request`).
  * `options.client` is ignored.
  */
-export function spawnFakeAgentStream(options: Omit<SpawnFakeAgentOptions, "client"> & { readonly client?: Client }): FakeAgentStreamHandle {
+export function spawnFakeAgentStream(options: Omit<SpawnFakeAgentOptions, "client"> & { readonly client?: TestClient }): FakeAgentStreamHandle {
   const args = ["bun", join(REPO_ROOT, MAIN_TS), "--scenario", options.scenario];
   args.push("--delay-scale", String(options.delayScale ?? 0));
   if (options.items !== undefined) {
@@ -113,9 +208,9 @@ export async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
 }
 
 /** A client that keeps every `session/update` it receives, in order, and allows every permission request once. */
-export function recordingClient(): { readonly client: Client; readonly updates: SessionUpdate[] } {
+export function recordingClient(): { readonly client: TestClient; readonly updates: SessionUpdate[] } {
   const updates: SessionUpdate[] = [];
-  const client: Client = {
+  const client: TestClient = {
     async sessionUpdate(params) {
       updates.push(params.update);
     },

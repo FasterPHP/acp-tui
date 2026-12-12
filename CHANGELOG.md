@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Other changes
+
+- acp-tui now uses version 2.14.0 of the Agent Client Protocol library (it was 1.5.0). Nothing changes on screen; messages from an agent are still applied in the order they were sent.
+
 ## 0.10.1
 
 The context gauge is shown once, in the prompt box, and the prompt box's pills are named `Mode`, `Model` and `Effort`.

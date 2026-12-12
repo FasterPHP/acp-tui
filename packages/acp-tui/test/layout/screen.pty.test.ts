@@ -195,10 +195,13 @@ describe("activity bar (task 6.4)", () => {
     session = run.s;
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "go" }, "Enter");
-    await run.s.waitFor((p) => activityRow(p) !== null, 5000);
+    // The running search's line itself: an earlier frame of the turn can show the activity row
+    // with another call, or before the plan's count.
+    const searching = /^ +(?:\w+ )?Search routes · plan \d+\/\d+/;
+    await run.s.waitFor((p) => p.screenText().some((r) => searching.test(r)), 5000);
     await run.s.flush();
     const rows = run.s.screenText();
-    const line = rows.findIndex((r) => /^ +(?:\w+ )?Search routes · plan \d+\/\d+/.test(r));
+    const line = rows.findIndex((r) => searching.test(r));
     expect(line).toBeGreaterThan(2);
     // The blank row (the conversation need not fill its rows at 90x24; the row counts are
     // covered by test/layout/layout.test.ts "spacing").

@@ -6,16 +6,18 @@
 // like `session/new`.
 //
 // mvp-chrome-and-keys (task 5.5): the connection is built with the SDK's
-// `client()` API rather than the legacy `ClientSideConnection`, whose
-// `Client.requestPermission(params)` never sees the abort signal the SDK
-// raises when the agent sends `$/cancel_request`. `AgentConnection` offers the
-// same agent methods acp-tui calls, and hands the permission handler the
-// request's signal and JSON-RPC id (`AcpClient`).
+// `client()` API, whose request handlers see the abort signal the SDK raises
+// when the agent sends `$/cancel_request` (the legacy `ClientSideConnection`,
+// removed in SDK 2.0, never passed it on). `AgentConnection` offers the agent
+// methods acp-tui calls, and hands the permission handler the request's signal
+// and JSON-RPC id (`AcpClient`).
 import {
   client as clientApp,
   ndJsonStream,
-  type Client,
   type ClientConnection,
+  type CompleteElicitationNotification,
+  type CreateElicitationRequest,
+  type CreateElicitationResponse,
   type InitializeRequest,
   type InitializeResponse,
   type ListSessionsRequest,
@@ -36,6 +38,7 @@ import {
   type SetSessionModeRequest,
   type SetSessionModeResponse,
   type SendRequestOptions,
+  type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { sanitise } from "acp-model";
 import { agentErrorText } from "./errors.ts";
@@ -139,8 +142,14 @@ interface StampedMessage {
 
 /**
  * Runs the work for incoming messages one item at a time in wire order, however late the SDK
- * hands each message to its handler (1.5.0 starts every message's dispatch at once and walks the
- * handlers one await at a time, so a handler registered later is entered later).
+ * hands each message to its handler. SDK 1.5.0 started every message's dispatch at once and walked
+ * the handlers one await at a time, so a handler registered later was entered later. SDK 2.x reads
+ * one message per event-loop task, so each handler's synchronous start is already in wire order
+ * (test/agent/sdk-order.test.ts), but it still does not wait for an async handler to settle, still
+ * applies `$/cancel_request` the moment it is read and still resolves a request the moment its
+ * response is read. The queue keeps all three in order: the work of each message runs after the
+ * work before it has finished, a cancel's abort waits for the messages read before it, and `send`
+ * returns an answer only once the messages before it are done.
  *
  * The readable, before the SDK, `stamp`s each message the connection will handle with the next
  * sequence number, held in side tables (the message is not altered): by method for notifications
@@ -287,11 +296,11 @@ export class OrderedQueue {
     })();
   }
 
-  /** Something waits for a slot nobody has filled. The SDK reaches a message's handler through
-   *  promise callbacks only (each earlier handler in its walk answers "not mine" at once), so a
-   *  late handler is entered within the same event-loop task; a slot still empty one task later
-   *  belongs to a message the SDK refused to parse (an update variant it does not know) and is
-   *  skipped. Nothing waits on a clock, so a gap costs one task, not a delay. */
+  /** Something waits for a slot nobody has filled. The SDK enters a message's handler within the
+   *  event-loop task in which it reads the message (SDK 2.x then waits a task before reading the
+   *  next; 1.5.0 reached a late handler through promise callbacks only), so a slot still empty one
+   *  task later belongs to a message the SDK refused to parse (an update variant it does not know)
+   *  and is skipped. Nothing waits on a clock, so a gap costs one task, not a delay. */
   private watchGap(): void {
     if (this.gapCheck || (this.slots.size === 0 && this.after.length === 0 && this.drainWaiters.length === 0)) return;
     const waitingFor = this.nextRun;
@@ -329,15 +338,23 @@ export interface PermissionRequestContext {
   readonly signal: AbortSignal;
 }
 
-/** The client side acp-tui implements: `Client`, with the permission handler given the request's
- *  context. A handler that rejects with `RequestError.requestCancelled()` answers -32800. */
-export interface AcpClient extends Omit<Client, "requestPermission"> {
+/** The client side acp-tui implements: the agent's requests and notifications it handles, with the
+ *  permission handler given the request's context. A handler that rejects with
+ *  `RequestError.requestCancelled()` answers -32800. The optional handlers are registered only
+ *  when given: elicitation (advertised in `initialize` only then) and the `_paseo/*` notifications,
+ *  forwarded with their method string as sent. */
+export interface AcpClient {
   requestPermission(params: RequestPermissionRequest, context?: PermissionRequestContext): Promise<RequestPermissionResponse> | RequestPermissionResponse;
+  sessionUpdate(params: SessionNotification): Promise<void> | void;
+  createElicitation?(params: CreateElicitationRequest): Promise<CreateElicitationResponse> | CreateElicitationResponse;
+  completeElicitation?(params: CompleteElicitationNotification): Promise<void> | void;
+  extNotification?(method: string, params: Record<string, unknown>): Promise<void> | void;
 }
 
 /**
- * The connection to the agent: the agent methods acp-tui sends, as `ClientSideConnection` named
- * them, over an SDK `client()` app whose handlers forward to the `AcpClient`.
+ * The connection to the agent: the agent methods acp-tui sends, named as the legacy
+ * `ClientSideConnection` named them, over an SDK `client()` app whose handlers forward to the
+ * `AcpClient`.
  */
 export class AgentConnection {
   private readonly connection: ClientConnection;
@@ -449,10 +466,11 @@ export class AgentConnection {
     return this.send("session/set_mode", params) as Promise<SetSessionModeResponse>;
   }
   /**
-   * `session/set_model`, the older unstable model selection. `@agentclientprotocol/sdk` 1.5.0 no
-   * longer types it, so it is sent through the untyped `request` overload. The result is not
-   * read: Auggie answers `null`, and the old response carried only `_meta`, so any result is a
-   * success; an error rejects. A compatibility fallback (technical design 5.5, Models).
+   * `session/set_model`, the older unstable model selection. `@agentclientprotocol/sdk` has not
+   * typed it since 1.5.0 (nor does 2.x), so it is sent through the untyped `request` overload.
+   * The result is not read: Auggie answers `null`, and the old response carried only `_meta`, so
+   * any result is a success; an error rejects. A compatibility fallback (technical design 5.5,
+   * Models).
    */
   setSessionModel(params: { readonly sessionId: string; readonly modelId: string }): Promise<void> {
     return this.send("session/set_model", params).then(() => undefined);

@@ -2,7 +2,7 @@
 // A wait with an upper bound, so it runs in the serial pass (parallel-tests).
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
-import { recordingClient, spawnFakeAgent } from "./helpers.ts";
+import { recordingClient, rejectionOf, spawnFakeAgent } from "./helpers.ts";
 
 describe("fake-agent --no-initialize", () => {
   test("initialize gets no answer within 2 s while the process stays alive and keeps reading", async () => {
@@ -16,9 +16,9 @@ describe("fake-agent --no-initialize", () => {
       expect(outcome).toBe("silent");
       expect(handle.proc.killed).toBe(false);
       expect(handle.proc.exitCode).toBeNull();
-      // Still reading: another request is answered (here a session, which needs no initialize).
-      const session = await handle.conn.newSession({ cwd: tmpdir(), mcpServers: [] });
-      expect(session.sessionId).toMatch(/^fake-session-/);
+      // Still reading: another request is answered. Since SDK 2.0 an agent that handles
+      // `initialize` refuses every other request with -32600 until it has answered one.
+      expect(await rejectionOf(handle.conn.newSession({ cwd: tmpdir(), mcpServers: [] }))).toMatchObject({ code: -32600 });
     } finally {
       handle.stop();
     }

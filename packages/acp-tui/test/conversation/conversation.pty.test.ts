@@ -120,13 +120,17 @@ describe("items in start order, updated in place (task 7.1)", () => {
     await s.waitFor((p) => p.screenText().some((l) => one.test(l)), 10000);
     await answerPermission(s, "1");
     await s.waitFor(/^ {2}← ✓ edit/m, 10000);
+    // The activity row turns to #1 once #2's completion is drawn there too, which can be a frame
+    // after the conversation's line.
+    const readRunning = /^ {4}(?:\w+ )?Read src\/index\.ts +running \d+s$/;
+    await s.waitFor((p) => readRunning.test(activityLine(p).trimEnd()), 5000);
     await s.flush();
     const lines = s.screenText();
     const running = lines.findIndex((l) => one.test(l));
     const done = lines.findIndex((l) => /^ {2}← ✓ edit .*#2$/.test(l));
     expect(running).toBeGreaterThan(0);
     expect(done).toBe(running + 1);
-    expect(activityLine(s).trimEnd()).toMatch(/^ {4}(?:\w+ )?Read src\/index\.ts +running \d+s$/);
+    expect(activityLine(s).trimEnd()).toMatch(readRunning);
 
     await s.waitFor(/end turn/, 10000);
     await settle(s);
