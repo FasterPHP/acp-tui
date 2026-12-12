@@ -1094,6 +1094,15 @@ export function reduce(
       return appendNoticeOrError(next, "error", event.message);
     }
 
+    case "prompt_withdrawn": {
+      const next = endTurn(session, event.at, null);
+      const item = next.items.get(event.itemId);
+      if (item?.kind !== "user_message" || item.origin !== "self") return next;
+      const items = new Map(next.items);
+      items.delete(event.itemId);
+      return { ...next, items, order: next.order.filter((id) => id !== event.itemId) };
+    }
+
     case "permission_opened":
       return handlePermissionOpened(session, event.toolCallId, event.request, event.at);
 

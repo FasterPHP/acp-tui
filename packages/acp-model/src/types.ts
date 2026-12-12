@@ -432,6 +432,11 @@ export type ModelEvent =
   | { readonly type: "interrupt_requested"; readonly at: number }
   | { readonly type: "prompt_response"; readonly stopReason: StopReason; readonly at: number }
   | { readonly type: "prompt_error"; readonly message: string; readonly at: number }
+  /** A prompt the harness refused before it began (the Paseo bridge's `turn_running`: another
+   *  client's turn started first) whose sender takes it back (acp-tui's queue): the own turn ends
+   *  with no marker and no error line, and the user message `prompt_sent` appended (`itemId`) is
+   *  removed, so the text is shown once, where the sender keeps it. */
+  | { readonly type: "prompt_withdrawn"; readonly itemId: string; readonly at: number }
   | {
       readonly type: "permission_opened";
       readonly toolCallId: string;

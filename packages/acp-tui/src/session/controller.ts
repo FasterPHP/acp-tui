@@ -68,6 +68,10 @@ export type PromptSettlement =
 export interface PromptOptions {
   readonly onSettled?: (settlement: PromptSettlement) => void;
   readonly receipt?: "sent_as_new_prompt";
+  /** Sent from the queue: refused by the bridge's `turn_running` (another client's turn started
+   *  first), its message is withdrawn from the conversation with no error line, since the queue
+   *  puts it back at its head (spec tui-paseo "Refused queued prompt pauses the queue"). */
+  readonly fromQueue?: boolean;
 }
 
 /**
@@ -785,6 +789,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
           }
         };
         dispatch({ type: "prompt_sent", text, at: now(), ...(promptOptions?.receipt ? { receipt: promptOptions.receipt } : {}) });
+        // The user message `prompt_sent` appended, for a withdrawal.
+        const itemId = core.session.order.at(-1) ?? null;
         logger.log({ event: "prompt_request", sessionId });
         void conn.prompt({ sessionId, prompt: [{ type: "text", text }, ...links] }).then(
           (response) => {
@@ -800,8 +806,14 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
               logger.log({ event: "prompt_closed_by_detach", sessionId });
               return settled({ kind: "closed" });
             }
+            const paseo = paseoErrorKind(error);
+            if (promptOptions?.fromQueue && paseo === "turn_running" && itemId !== null) {
+              logger.log({ event: "prompt_withdrawn", sessionId, reason: "turn_running" });
+              dispatch({ type: "prompt_withdrawn", itemId, at: now() });
+              return settled({ kind: "error", message: FOREIGN_TURN_NOTICE, paseo });
+            }
             const message = recordPromptError(sessionId, error);
-            settled({ kind: "error", message, paseo: paseoErrorKind(error) });
+            settled({ kind: "error", message, paseo });
           },
         );
         return { accepted: true };
