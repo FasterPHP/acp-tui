@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { turnEndLine } from "../../src/conversation/format.ts";
 import { totalsOf, turnTotals } from "../../src/conversation/turn-totals.ts";
+import { focusGaps } from "../../src/conversation/window/entries.ts";
 import { conversationMarkdown } from "../../src/selection/export.ts";
 import { itemText } from "../../src/selection/projection.ts";
 import { agent, conversation, thought, tool, turnEnd, user } from "../selection/items.ts";
@@ -47,6 +48,16 @@ describe("turnTotals", () => {
     const { order, lookup } = conversation(user("u", "hi"), tool("tool:1", { toolStatus: "in_progress" }), agent("a", "m"), thought("t", "  "), tool("tool:2"), turnEnd("m"));
     const totals = turnTotals(order, lookup).get("m");
     expect(totals?.counts).toMatchObject({ tools: 2, stopped: 1, thoughts: 0 });
+  });
+
+  test("a steered message splits the turn's gaps without starting a turn (spec tui-conversation \"Steered messages drawn in their turn\")", () => {
+    const steered = { ...user("s", "use the pool"), steered: true as const };
+    const { order, lookup } = conversation(user("u", "hi"), tool("tool:1"), tool("tool:2"), steered, tool("tool:3"), turnEnd("m"));
+    const slots = focusGaps(order.slice(1, 5), lookup).map((slot) => slot.kind);
+    expect(slots).toEqual(["group", "item", "group"]);
+    const totals = turnTotals(order, lookup).get("m");
+    expect(totals?.gaps).toBe(2);
+    expect(totals?.counts.tools).toBe(3);
   });
 
   test("items before the first user message belong to the first turn", () => {
