@@ -5,7 +5,7 @@
 // Everything returns styled segments (text plus theme token) so it is unit
 // testable and never holds a literal colour. Text is already sanitised by
 // acp-model; only whitespace is flattened for one-line layouts.
-import type { PlanEntry, UsageUpdate } from "@agentclientprotocol/sdk";
+import type { PlanEntry } from "@agentclientprotocol/sdk";
 import type { MarkerItem, PermissionRecordItem, ThoughtItem, ToolCallItem } from "acp-model";
 import { formatCount } from "../layout/modules.ts";
 import { displayWidth, fitSegments, segmentsWidth, truncateEnd, type Segment } from "../layout/segments.ts";
@@ -316,7 +316,8 @@ function turnEndReason(marker: Extract<MarkerItem, { markerKind: "turn_end" }>):
   return marker.interrupted ? "interrupted" : stopReasonLabel(marker.stopReason);
 }
 
-/** Turn-end marker without its gutter: `end turn · 1.2s · ctx 38k/200k`; `interrupted` replaces
+/** Turn-end marker without its gutter: `end turn · 1.2s · ctx +12k`, the context part being the turn's
+ *  context growth and left out without one; `interrupted` replaces
  *  the stop reason when the user interrupted the turn, whatever the agent answered. With `totals`
  *  of a turn whose hidden items form more than one gap, its counts stand between the stop reason
  *  and the duration (`end turn · 12 tool calls (1 failed) · 3 thoughts · 4m 10s`). With a `width`
@@ -328,10 +329,11 @@ export function turnEndLine(
   width: number = Infinity,
 ): Segment[] {
   const separator = glyphs.separator;
-  const usage: UsageUpdate | null = marker.usage;
   const reason = turnEndReason(marker);
   const counts = totals !== null && totals.gaps > 1 ? countSegments(totals.counts, { states: ["failed", "stopped"], kinds: ["thoughts"], separator }) : [];
-  const context = usage && usage.size > 0 ? `ctx ${formatCount(usage.used)}/${formatCount(usage.size)}` : null;
+  // What the turn added to the context (model-session "Context growth recorded at a turn's end"); the
+  // absolute figure is the prompt box's gauge only.
+  const context = marker.contextGrowth !== undefined ? `ctx +${formatCount(marker.contextGrowth)}` : null;
   const build = (withCounts: boolean, withContext: boolean): Segment[] => {
     const out: Segment[] = [{ text: reason, token: "muted" }];
     if (withCounts && counts.length > 0) out.push({ text: separator, token: "muted" }, ...counts);
