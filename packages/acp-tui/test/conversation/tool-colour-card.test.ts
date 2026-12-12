@@ -5,7 +5,9 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import type { ToolCallItem } from "acp-model";
-import { toolCardHeight, toolCardLayout, type CardLayout } from "../../src/conversation/card.ts";
+import { CARD_FILL, toolCardHeight, toolCardLayout, type CardLayout } from "../../src/conversation/card.ts";
+import { codeRows } from "../../src/conversation/markdown/code.ts";
+import { terminalFlags } from "../../src/conversation/markdown/context.ts";
 import { diffCardLines, wrapLine } from "../../src/conversation/content.ts";
 import { DEFAULT_GLYPHS } from "../../src/conversation/glyphs.ts";
 import { cachedHighlight, codeSources, highlightNow, highlightRows, highlightRuns, requestHighlights, type Highlight } from "../../src/conversation/markdown/highlight.ts";
@@ -172,10 +174,15 @@ describe("unfenced read contents drawn as code", () => {
 describe("diff output recognised", () => {
   test("Claude runs git diff: roles, header lines muted, label console, height unchanged", () => {
     const item = byId(TC.TOOL_COLOUR_IDS.gitDiffFenced!);
-    const before = toolItem({ kind: "execute", texts: [fence("console", TC.TOOL_COLOUR_GIT_DIFF)], title: item.title });
+    // Laid out as the console fence was before: the same rows, breaks and label as a plain code
+    // block, at a narrow and a wide width.
+    for (const width of [30, 100]) {
+      const part = layout(item, width).parts.find((p) => p.kind === "markdown")!;
+      const plain = codeRows(TC.TOOL_COLOUR_GIT_DIFF, "console", { width, glyphs: DEFAULT_GLYPHS.markdown, flags: terminalFlags() }, { fill: CARD_FILL, inCard: true });
+      const shape = (rows: readonly Row[]) => rows.map((r) => [rowText(r), r.joined, r.label?.text, r.fill]);
+      expect(shape(part.rows)).toEqual(shape(plain));
+    }
     const l = layout(item);
-    // Laid out like a console fence with no roles: the same rows.
-    expect(l.rows.length).toBe(layout(before).rows.length);
     expect(l.rows.some((r) => r.label?.text === "console")).toBe(true);
     const token = (start: string) => l.rows.find((r) => rowText(r).startsWith(start))!.spans[0]!.token;
     expect(token("@@ -8,3")).toBe("diff.hunk");

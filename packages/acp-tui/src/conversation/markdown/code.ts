@@ -426,9 +426,10 @@ export function codeRows(text: string, lang: string, layout: CodeLayout, options
   const prefixes = options.prefixes ?? null;
   const lineTokens = options.lineTokens ?? null;
   const filetype = options.filetype !== undefined ? options.filetype : isDiffLang(lang) ? null : codeFiletype(lang);
-  // The highlighted source: the code without its line-number prefixes (the grammar sees valid
-  // code; the drawn columns do not move).
-  const sourceText = prefixes ? lines.map((line, n) => line.slice(prefixes[n] ?? 0)).join("\n") : text;
+  // The highlighted source: the code without its line-number prefixes and without the lines in a
+  // token of their own (a truncation note), so the grammar sees valid code; the drawn columns do
+  // not move.
+  const sourceText = prefixes || lineTokens ? lines.flatMap((line, n) => (lineTokens?.[n] ? [] : [line.slice(prefixes?.[n] ?? 0)])).join("\n") : text;
   const source: CodeSource | undefined = filetype ? { filetype, text: sourceText } : undefined;
   const tokens = isDiffLang(lang) ? diffLineTokens(lines) : null;
   const breaking = codeBreaking(lang, layout.flags?.codeWrap);
@@ -451,7 +452,7 @@ export function codeRows(text: string, lang: string, layout: CodeLayout, options
       if (piece.broken && breaking.mark) spans.push(mark);
       rows.push(i === 0 ? { spans, fill } : { spans, fill, joined: piece.joined });
     });
-    at += line.length - prefix + 1;
+    if (!own) at += line.length - prefix + 1;
   });
 
   // The padding rows: decorative, never projected, on the block's fill (and the flat rule).

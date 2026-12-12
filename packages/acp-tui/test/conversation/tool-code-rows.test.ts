@@ -117,5 +117,7 @@ describe("line tokens", () => {
     const rows = codeRows("1\tx = 1\n[File truncated: showing 1 of 9 lines]", "", layout(60), { inCard: true, filetype: "python", prefixes: [2, 0], lineTokens: [null, "muted"] });
     expect(rows[1]!.spans.every((s) => s.token === "muted" && s.code === undefined)).toBe(true);
     expect(rows[0]!.spans.some((s) => s.code)).toBe(true);
+    // The note is not part of the highlighted source.
+    expect(rows[0]!.spans.find((s) => s.code)!.code!.source.text).toBe("x = 1");
   });
 });
