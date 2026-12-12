@@ -46,7 +46,8 @@ describe("Foreign turns mirrored", () => {
     const r = startPaseo(["--paseo-on-open", "foreign-hold"]);
     await r.s.waitFor((p) => RUNNING_RIGHT.test(activity(p)), 15000);
     await r.s.waitFor("Question from the phone", 5000);
-    expect(activity(r.s)).toMatch(/^ +Read src\/other\.ts +running \d+s$/);
+    // The tool call follows the user message at once, but may reach the screen a frame later.
+    await r.s.waitFor((p) => /^ +Read src\/other\.ts +running \d+s$/.test(activity(p)), 5000);
     expect(statusRow(r.s)).not.toMatch(/\brunning\b/);
     expect(screen(r.s)).not.toMatch(/another (Paseo )?client/);
   }, 40000);
@@ -64,7 +65,8 @@ describe("Foreign turns mirrored", () => {
 
   test("Foreign turn in a narrow pane reads as an own turn: `running <time>` at 50 columns; at 26 `running` has gone and the time stays", async () => {
     const r = startPaseo(["--paseo-on-open", "foreign-hold"], { cols: 50, rows: 30 });
-    await r.s.waitFor((p) => RUNNING_RIGHT.test(activity(p)), 15000);
+    // `running` shows from the turn's start; the tool call follows in a later message, so wait for it.
+    await r.s.waitFor((p) => /^ +Read src\/\S* +running \d+s$/.test(activity(p)), 15000);
     const wide = activity(r.s);
     expect(wide.length).toBeLessThanOrEqual(47);
     expect(wide).toMatch(/^ +Read src\/\S* +running \d+s$/);
