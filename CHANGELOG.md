@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
+
+acp-tui moves to version 2.14.0 of the Agent Client Protocol library. Nothing changes on screen.
 
 ### Other changes
 
