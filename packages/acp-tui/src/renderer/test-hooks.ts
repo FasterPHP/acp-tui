@@ -28,13 +28,16 @@
 // `short-change-timeout` (oc-model): a config option change the harness has not answered shows its
 // waiting notice after 300 ms instead of 3 s and its warning after 2 s instead of 30 s
 // (`overlay/Overlay.tsx`), so a PTY test can see both.
+//
+// `short-steer-timeout` (queue-and-steer): a steer the harness has not answered is given up on
+// after 2 s instead of 30 s (`session/controller.ts`), so a PTY test can see the outcome.
 import type { CliRenderer, KeyEvent } from "@opentui/core";
 
 /** The variable that names the test hooks to install. */
 export const TEST_HOOKS_VAR = "ACP_TUI_TEST_HOOKS";
 
-export type TestHook = "crash" | "no-host-clipboard" | "no-native-clipboard" | "short-change-timeout";
-const TEST_HOOK_NAMES: readonly TestHook[] = ["crash", "no-host-clipboard", "no-native-clipboard", "short-change-timeout"];
+export type TestHook = "crash" | "no-host-clipboard" | "no-native-clipboard" | "short-change-timeout" | "short-steer-timeout";
+const TEST_HOOK_NAMES: readonly TestHook[] = ["crash", "no-host-clipboard", "no-native-clipboard", "short-change-timeout", "short-steer-timeout"];
 
 /** The hooks `ACP_TUI_TEST_HOOKS` names; unknown names are ignored. */
 export function testHooks(env: Readonly<Record<string, string | undefined>> = process.env): ReadonlySet<TestHook> {

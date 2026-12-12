@@ -39,6 +39,8 @@ import {
   type SetSessionModeResponse,
   type SendRequestOptions,
   type SessionNotification,
+  type AnyMessage,
+  type ContentBlock,
 } from "@agentclientprotocol/sdk";
 import { sanitise } from "acp-model";
 import { agentErrorText } from "./errors.ts";
@@ -134,6 +136,35 @@ function raceWithExit<T>(conn: AgentConnection, agent: LaunchedAgent, command: r
   return Promise.race(racers).finally(() => guard?.end());
 }
 
+/** The steering extension request served by `claude-agent-acp` and `codex-acp`. */
+export const STEERING_METHOD = "_session/steering";
+/** The queue's tag for the responses to `_session/steering`. */
+const STEERING_RESPONSE = "response:_session/steering";
+
+/** The params of `_session/steering`: the prompt built as `session/prompt`'s, and the opt-in that makes
+ *  a steer with no turn running come back as `promptRequired` instead of starting a turn. */
+export interface SteeringRequest {
+  readonly sessionId: string;
+  readonly prompt: readonly ContentBlock[];
+  readonly _meta: { readonly steering: { readonly idleBehavior: "promptRequired" } };
+}
+
+/** Whether `initialize`'s response advertises steering: a top-level `_meta.steering.supported`
+ *  that is exactly `true` (spec tui-agent-session "Steering capability read from initialize");
+ *  any other shape, or one under `agentCapabilities._meta`, is no steering. */
+export function steeringSupported(response: Pick<InitializeResponse, "_meta">): boolean {
+  const meta = response._meta;
+  if (typeof meta !== "object" || meta === null) return false;
+  const steering = (meta as Record<string, unknown>)["steering"];
+  return typeof steering === "object" && steering !== null && (steering as Record<string, unknown>)["supported"] === true;
+}
+
+/** The keys of the `initialize` response's top-level `_meta`, for the debug log. */
+function metaKeys(response: Pick<InitializeResponse, "_meta">): string[] {
+  const meta = response._meta;
+  return typeof meta === "object" && meta !== null ? Object.keys(meta) : [];
+}
+
 interface StampedMessage {
   readonly method?: unknown;
   readonly id?: unknown;
@@ -171,14 +202,29 @@ export class OrderedQueue {
   private readonly cancelAfter = new Map<string, number>();
   private readonly after: { after: number; work: () => void }[] = [];
   private readonly drainWaiters: { upTo: number; resolve: () => void }[] = [];
+  /** Requests whose responses take a slot (`expectResponse`), by id, with the tag they are claimed by. */
+  private readonly orderedResponses = new Map<string, string>();
 
   constructor(private readonly handled: (method: string) => boolean) {}
+
+  /** The response to request `id` (seen going out) takes a slot when it is read, claimed in order of
+   *  arrival by `claim(tag)`: so the work done with the answer runs after the messages read before
+   *  it and before those read after it (a steer's answer and the steered work that follows). */
+  expectResponse(id: unknown, tag: string): void {
+    if (typeof id === "string" || typeof id === "number") this.orderedResponses.set(String(id), tag);
+  }
 
   /** Stamps an incoming message (readable side, synchronous). */
   stamp(message: unknown): void {
     if (typeof message !== "object" || message === null) return;
     const { method, id, params } = message as StampedMessage;
-    if (typeof method !== "string") return;
+    if (typeof method !== "string") {
+      const tag = id === undefined || id === null ? undefined : this.orderedResponses.get(String(id));
+      if (tag === undefined) return;
+      this.orderedResponses.delete(String(id));
+      this.byMethod.set(tag, [...(this.byMethod.get(tag) ?? []), this.nextStamp++]);
+      return;
+    }
     if (method === "$/cancel_request") {
       const requestId = (params as { requestId?: unknown } | undefined)?.requestId;
       if (typeof requestId === "string" || typeof requestId === "number") this.cancelAfter.set(String(requestId), this.nextStamp - 1);
@@ -424,7 +470,18 @@ export class AgentConnection {
         });
       }
     }
-    this.connection = app.connect({ writable: stream.writable, readable: stampMessages(stream.readable, queue) });
+    // Outgoing steers are seen on their way out, so their responses are stamped in wire order.
+    const outgoing = new TransformStream<AnyMessage, AnyMessage>({
+      transform(message, controller) {
+        const { method, id } = message as StampedMessage;
+        if (method === STEERING_METHOD) queue.expectResponse(id, STEERING_RESPONSE);
+        controller.enqueue(message);
+      },
+    });
+    void outgoing.readable.pipeTo(stream.writable).catch(() => {
+      // The connection closing ends the pipe; the SDK reports that itself.
+    });
+    this.connection = app.connect({ writable: outgoing.writable, readable: stampMessages(stream.readable, queue) });
   }
 
   /** A request to the agent. Its answer is read from the wire the moment it arrives, ahead of the
@@ -438,6 +495,21 @@ export class AgentConnection {
       await this.queue.drained();
       throw error;
     }
+  }
+
+  /**
+   * `_session/steering` (an extension request; SDK 2.14.0 does not type it). `onAnswer` is given the
+   * agent's result, or the error it answered with, and runs in the answer's place in wire order:
+   * after the updates read before the answer, before those read after it. Resolves with what
+   * `onAnswer` returns. `onAnswer` runs at most once, also for an answer that comes after the
+   * caller stopped waiting.
+   */
+  steer<R>(params: SteeringRequest, onAnswer: (answer: { readonly result: unknown } | { readonly error: unknown }) => R): Promise<R> {
+    const inOrder = (answer: { readonly result: unknown } | { readonly error: unknown }) => this.queue.push(this.queue.claim(STEERING_RESPONSE), () => onAnswer(answer));
+    return this.connection.agent.request<unknown>(STEERING_METHOD, params as never).then(
+      (result) => inOrder({ result }),
+      (error: unknown) => inOrder({ error }),
+    );
   }
 
   /** An extension method (`_paseo/import`, ...): the agent's answer, or a rejection with its error. */
@@ -579,7 +651,7 @@ export async function initializeAgent(
   };
   options.logger?.log({ event: "initialize_request", protocolVersion: REQUESTED_PROTOCOL_VERSION, ...(options.elicitation ? { elicitation: true } : {}) });
   const response = await raceWithExit(conn, agent, command, conn.initialize(request), "initialize");
-  options.logger?.log({ event: "initialize_response", protocolVersion: response.protocolVersion });
+  options.logger?.log({ event: "initialize_response", protocolVersion: response.protocolVersion, metaKeys: metaKeys(response), steering: steeringSupported(response) });
   if (response.protocolVersion !== REQUESTED_PROTOCOL_VERSION) {
     throw new ProtocolVersionMismatchError(REQUESTED_PROTOCOL_VERSION, response.protocolVersion);
   }
