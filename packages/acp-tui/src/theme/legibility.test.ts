@@ -6,7 +6,7 @@ import type { ToolCallItem } from "acp-model";
 import { toolLine } from "../conversation/format.ts";
 import { DEFAULT_THEME } from "./default-theme.ts";
 import { contrastRatio, lightness, parseHex } from "./derive.ts";
-import { drawnColour, EXCUSED, legibilityFailures, MUTED } from "./legibility.ts";
+import { DIFF_FILL_LIMITS, diffFillShortfalls, drawnColour, EXCUSED, legibilityFailures, MUTED } from "./legibility.ts";
 import { ISLANDS_DARK, RECORDED_PALETTES, SOLARIZED_LIGHT, ZED_ONE_LIGHT, type RecordedPalette } from "./palettes.fixture.ts";
 import { effectiveStyle, styleColour, tokenStyle } from "./resolve.ts";
 import { TOOL_KINDS, type Theme, type TokenName } from "./tokens.ts";
@@ -179,6 +179,19 @@ describe("Adjacent segments differ", () => {
     for (const light of [false, true]) {
       const [kind, count, duration, title] = (["tool.kind", "tool.count", "tool.duration", "tool.title"] as const).map((n) => styleColour(tokenStyle(DEFAULT_THEME, n), light));
       expect(new Set([kind, count, duration, title]).size).toBe(4);
+    }
+  });
+});
+
+describe("Code on the diff fills (syntax colour inside edit diffs)", () => {
+  test("every code token meets its floor on the derived added and removed fills, but the named limits", () => {
+    expect(diffFillShortfalls(DEFAULT_THEME).map((s) => `${s.token} on ${s.fill} of ${s.palette}: ${s.ratio.toFixed(2)}:1`)).toEqual([]);
+  });
+
+  test("the named limits are still under their floor (the list is kept true)", () => {
+    const all = diffFillShortfalls(DEFAULT_THEME, undefined, false);
+    for (const [palette, pairs] of DIFF_FILL_LIMITS) {
+      for (const [token, fill] of pairs) expect(all.some((s) => s.palette === palette && s.token === token && s.fill === fill)).toBe(true);
     }
   });
 });
