@@ -180,6 +180,9 @@ interface LineStyle {
   readonly at: number;
   /** The emoji classes drawn as names. */
   readonly named?: readonly EmojiClass[];
+  /** The source offset where the line's code starts after a line-number prefix: text before it
+   *  is the prefix, drawn muted and never highlighted. Absent: no prefix. */
+  readonly prefixEnd?: number;
 }
 
 /** One source line as spans broken into pieces of at most `width` columns (at least one piece):
@@ -229,8 +232,14 @@ function breakCells(cells: readonly Cell[], width: number, style: LineStyle): Pi
   let textAt = style.at;
   let at = style.at;
   let used = 0;
+  // Whether the text being gathered is a line-number prefix (muted, no source).
+  const prefixEnd = style.prefixEnd ?? Number.NEGATIVE_INFINITY;
+  let textPrefix = false;
   const flush = () => {
-    if (text !== "") spans.push({ token: style.token, ...fill, text, ...(style.source ? { code: { source: style.source, at: textAt } } : {}) });
+    if (text !== "") {
+      if (textPrefix) spans.push({ token: "muted", ...fill, text });
+      else spans.push({ token: style.token, ...fill, text, ...(style.source ? { code: { source: style.source, at: textAt } } : {}) });
+    }
     text = "";
     textAt = at;
   };
@@ -269,11 +278,16 @@ function breakCells(cells: readonly Cell[], width: number, style: LineStyle): Pi
     }
     if (cell.tab) {
       flush();
-      spans.push({ token: style.token, ...fill, text: cell.text, projection: "\t" });
+      spans.push({ token: at < prefixEnd ? "muted" : style.token, ...fill, text: cell.text, projection: "\t" });
       at += cell.length;
       textAt = at;
     } else {
-      if (text === "") textAt = at;
+      const inPrefix = at < prefixEnd;
+      if (text !== "" && inPrefix !== textPrefix) flush();
+      if (text === "") {
+        textAt = at;
+        textPrefix = inPrefix;
+      }
       text += cell.text;
       at += cell.length;
     }
@@ -340,6 +354,18 @@ export interface CodeOptions {
    * continuation mark and the label keep the block's last column.
    */
   readonly inCard?: boolean;
+  /**
+   * The filetype of the grammar that highlights the code, when it is not the fence's (a tool
+   * card's file contents take theirs from the call's path: tool-text.ts); null for none. Absent:
+   * from `lang`. The language label, the line breaking and the rows still follow `lang`.
+   */
+  readonly filetype?: string | null;
+  /** Per line, the length of a line-number prefix drawn muted and left out of the highlighted
+   *  source (tool-text.ts `linePrefixes`). */
+  readonly prefixes?: readonly number[] | null;
+  /** Per line, a token that replaces the line's own (null keeps it); such a line is not
+   *  highlighted (a truncation note, a diff role of tool output). */
+  readonly lineTokens?: readonly (TokenName | null)[] | null;
 }
 
 /** What a code block's rows need besides the code: the width, the glyphs, and the emoji classes
@@ -397,21 +423,35 @@ export function codeRows(text: string, lang: string, layout: CodeLayout, options
         ];
   const mark: Span = { token: "muted", fill, text: layout.glyphs.codeContinuation, projection: "" };
   const lines = text.split("\n");
-  const filetype = isDiffLang(lang) ? null : codeFiletype(lang);
-  const source: CodeSource | undefined = filetype ? { filetype, text } : undefined;
+  const prefixes = options.prefixes ?? null;
+  const lineTokens = options.lineTokens ?? null;
+  const filetype = options.filetype !== undefined ? options.filetype : isDiffLang(lang) ? null : codeFiletype(lang);
+  // The highlighted source: the code without its line-number prefixes (the grammar sees valid
+  // code; the drawn columns do not move).
+  const sourceText = prefixes ? lines.map((line, n) => line.slice(prefixes[n] ?? 0)).join("\n") : text;
+  const source: CodeSource | undefined = filetype ? { filetype, text: sourceText } : undefined;
   const tokens = isDiffLang(lang) ? diffLineTokens(lines) : null;
   const breaking = codeBreaking(lang, layout.flags?.codeWrap);
 
   const rows: Row[] = [];
   let at = 0;
   lines.forEach((line, n) => {
-    const style: LineStyle = { token: tokens?.[n] ?? "code.default", fill, source, at, named: layout.flags?.emoji ?? [] };
+    const prefix = prefixes?.[n] ?? 0;
+    const own = lineTokens?.[n] ?? null;
+    const style: LineStyle = {
+      token: own ?? tokens?.[n] ?? "code.default",
+      fill,
+      source: own ? undefined : source,
+      at: at - prefix,
+      named: layout.flags?.emoji ?? [],
+      ...(prefix > 0 ? { prefixEnd: at } : {}),
+    };
     breakLine(line, room, CODE_TAB_WIDTH, style, breaking.words).forEach((piece, i) => {
       const spans = [...pad(), ...piece.spans];
       if (piece.broken && breaking.mark) spans.push(mark);
       rows.push(i === 0 ? { spans, fill } : { spans, fill, joined: piece.joined });
     });
-    at += line.length + 1;
+    at += line.length - prefix + 1;
   });
 
   // The padding rows: decorative, never projected, on the block's fill (and the flat rule).
