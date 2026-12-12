@@ -228,3 +228,57 @@ describe("Queue selection", () => {
     expect(promptBox(run.s).length).toBeGreaterThan(0);
   }, 40000);
 });
+
+describe("acp-tui's own commands, Ctrl+D and a key override during a turn", () => {
+  test("Slash commands while a turn runs: acp-tui's own `/help` runs at once, never queued or steered", async () => {
+    const run = start({ cols: 100, rows: 30 }, [...LONG, "--steering"]);
+    await startTurn(run);
+    // Pasted: a typed `/` in an empty box opens the slash menu.
+    run.s.write(bracketedPaste("/help"));
+    await run.s.waitFor((p) => promptText(p)[0] === "/help", 5000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(/Keys \d+/, 5000);
+    expect(queueRows(run.s)).toEqual([]);
+    expect(count(run, "_session/steering")).toBe(0);
+    expect(count(run, "session/prompt")).toBe(1);
+    // Still running under the key help: the turn-state hint is the running turn's.
+    expect(statusRow(run.s)).toContain("esc esc interrupt");
+  }, 30000);
+
+  test("Ctrl+D with a queue row selected detaches as anywhere else: the confirmation, then the exit, the queued prompt printed as not sent", async () => {
+    const run = start({ cols: 100, rows: 30 });
+    await startTurn(run);
+    await queue(run, "left behind");
+    run.s.sendKeys("Up");
+    await run.s.waitFor((p) => statusRow(p).includes("enter edit"), 5000);
+    run.s.sendKeys("Ctrl+D");
+    await run.s.waitFor((p) => statusRow(p).includes("ctrl+d again to detach"), 5000);
+    run.s.sendKeys("Ctrl+D");
+    expect(await run.s.wait(10000)).toBe(0);
+    // A new session of a harness that cannot reopen it: nothing is kept, so the queue is printed.
+    const raw = run.s.rawOutput();
+    const tail = raw.slice(raw.lastIndexOf("\x1b[?1049l"));
+    expect(tail).toContain("queued (not sent):");
+    expect(tail).toContain("left behind");
+    expect(count(run, "session/prompt")).toBe(1);
+  }, 30000);
+
+  test("The `prompt.steer` key from the configuration steers while Enter queues by setting", async () => {
+    const env = configEnv({ density: "compact", prompt: { enter_while_running: "queue" }, keys: { prompt: { "ctrl+e": "steer" } } });
+    const run = start({ cols: 100, rows: 30 }, [...LONG, "--steering"], env);
+    await startTurn(run);
+    run.s.sendKeys({ text: "by enter" });
+    await run.s.waitFor((p) => promptText(p)[0] === "by enter", 5000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor((p) => queueRows(p).includes("  queued  by enter"), 5000);
+    expect(count(run, "_session/steering")).toBe(0);
+    run.s.sendKeys({ text: "by key" });
+    await run.s.waitFor((p) => promptText(p)[0] === "by key", 5000);
+    run.s.write("\x05"); // Ctrl+E
+    await run.s.waitFor("steered: by key", 10000);
+    expect(count(run, "_session/steering")).toBe(1);
+    // fake-agent ends the turn after a steer; the prompt Enter queued goes next, as a prompt.
+    await run.s.waitFor(() => count(run, "session/prompt") === 2, 10000);
+    expect(count(run, "_session/steering")).toBe(1);
+  }, 40000);
+});
