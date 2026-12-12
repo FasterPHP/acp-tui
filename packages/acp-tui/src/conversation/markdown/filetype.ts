@@ -31,3 +31,34 @@ export function codeFiletype(lang: string | undefined): string | null {
   const mapped = infoStringToFiletype(word) ?? word.toLowerCase();
   return GRAMMAR_OF.get(mapped) ?? GRAMMAR_OF.get(word.toLowerCase()) ?? null;
 }
+
+/** A file extension (lower case) to the filetype of the grammar that highlights the file
+ *  (spec tui-rendering "File language from the tool call's path"). Markdown, text and anything
+ *  else have none. */
+const EXTENSIONS: ReadonlyMap<string, string> = new Map(
+  (
+    [
+      ["javascript", ["js", "mjs", "cjs", "jsx"]],
+      ["typescript", ["ts", "mts", "cts"]],
+      ["typescriptreact", ["tsx"]],
+      ["php", ["php", "phtml", "inc"]],
+      ["json", ["json", "jsonc", "json5"]],
+      ["bash", ["sh", "bash", "zsh", "ksh"]],
+      ["sql", ["sql"]],
+      ["python", ["py", "pyi", "pyw"]],
+      ["yaml", ["yaml", "yml"]],
+      ["java", ["java"]],
+      ["kotlin", ["kt", "kts"]],
+      ["xml", ["xml", "xsd", "svg", "pom", "xsl", "xslt", "plist", "csproj"]],
+    ] as const
+  ).flatMap(([filetype, extensions]) => extensions.map((ext) => [ext, filetype] as const)),
+);
+
+/** The filetype of the grammar that highlights the file at `path` (its extension, any case), or
+ *  null: no extension (`Makefile`, `.bashrc`), or one with no grammar (`README.md`, `notes.txt`). */
+export function filetypeForPath(path: string): string | null {
+  const name = path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0) return null;
+  return EXTENSIONS.get(name.slice(dot + 1).toLowerCase()) ?? null;
+}
