@@ -21,6 +21,15 @@ export interface TerminalSignalsOptions {
   readonly attention?: AttentionSettings | (() => AttentionSettings);
   /** `title.format`, read at each change (default: the title's default format). */
   readonly titleFormat?: () => string;
+  /** `title.busy_marker`, read at each change and followed on a reload (default: on). */
+  readonly busyMarker?: () => boolean;
+  /**
+   * The part of the busy marker the session model does not know: true while the queue is unpaused
+   * and has items, during a turn as well, so the marker holds across a turn's end and the next
+   * send with no flicker. The title ORs it with the turn's own state (title.ts `turnRunning`), and
+   * is set again whenever `onPending` fires. Default: never pending.
+   */
+  readonly busy?: { pending(): boolean; onPending(listener: () => void): () => void };
   /** The directory the session starts in, for the title until the session reports its own. */
   readonly directory?: string | null;
   /** For tests: the title's instance slots (default: the files under the state directory). */
@@ -129,11 +138,13 @@ export function createTerminalSignals(options: TerminalSignalsOptions): Terminal
       const wired = wireAttention(renderer as unknown as AttentionRenderer, store, { settings: given, write, ...(options.now ? { now: options.now } : {}), ...(options.logger ? { logger: options.logger } : {}) });
       removers.push(wired.remove);
       const markerOn = (): boolean => attentionSettings().titleMarker !== false;
+      const busyOn = options.busyMarker ?? ((): boolean => true);
       const installed = installTerminalTitle(renderer, store, write, {
         ...(options.titleFormat ? { format: options.titleFormat } : {}),
         ...(options.directory !== undefined ? { directory: options.directory } : {}),
         slots: options.titleSlots ?? createTitleSlots({ dir: titleSlotDir(env) }),
         attention: { pending: () => wired.attention.pending, onPending: (listener) => wired.attention.onPending(listener), enabled: markerOn },
+        busy: { enabled: busyOn, ...(options.busy ? { pending: () => options.busy!.pending(), onPending: (listener: () => void) => options.busy!.onPending(listener) } : {}) },
       });
       title = installed;
       if (reassertAfterInstall) {
@@ -176,6 +187,15 @@ export function createTerminalSignals(options: TerminalSignalsOptions): Terminal
           return dispose;
         }),
       );
+      // A reload of `title.busy_marker` sets the title again.
+      if (options.busyMarker) {
+        removers.push(
+          createRoot((dispose) => {
+            createEffect(on(busyOn, () => installed.refresh(), { defer: true }));
+            return dispose;
+          }),
+        );
+      }
       removers.push(installNotchFilter(renderer, () => store.ui.mouse));
       if (env["TERM_PROGRAM"] === "zed") {
         const scroll = createAlternateScroll(write);
