@@ -2,6 +2,7 @@
 // queue restored paused"; tui-screen "Unsent draft in the exit text"). fake-agent `slow-turn` with
 // `--long-gap` keeps a turn running, so prompts can be queued before the session is left.
 import { afterEach, describe, expect, test } from "bun:test";
+import { HOLD_MS } from "../../src/app/prompt-hold.ts";
 import { readFileSync } from "node:fs";
 import type { PtySession } from "../pty/harness.ts";
 import { promptText, queueRows, READY, RUNNING, statusRow } from "../pty/regions.ts";
@@ -88,7 +89,9 @@ describe("the queue kept with the draft", () => {
     await s.waitFor("2 queued prompts kept; enter to resume", 5000);
     expect(promptText(s)).toEqual([""]);
     expect(prompts(d)).toBe(0);
-    // Enter on the empty box resumes: the first goes, the second waits for its turn.
+    // Enter on the empty box resumes, once past the hold after a restore: the first goes, the
+    // second waits for its turn.
+    await Bun.sleep(HOLD_MS + 100);
     s.sendKeys("Enter");
     await s.waitFor(() => prompts(d) === 1, 10000);
     await s.waitFor(() => queueRows(s).join("|") === "  queued  second", 5000);

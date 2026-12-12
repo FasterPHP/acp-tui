@@ -1,7 +1,8 @@
 // The queue kept with the draft (spec tui-sessions "Queue kept with the draft", "Kept queue restored
 // paused"; tui-screen "Unsent draft in the exit text"): the draft file's version 2 and the keeper's
 // part, against the real prompt queue.
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
+import { HOLD_MS } from "../../src/app/prompt-hold.ts";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -122,7 +123,8 @@ function world(options: { id?: string; answered?: boolean; enabled?: boolean } =
     for (const l of listeners) l({ session, previous: before, items: [] });
     session = { ...session, turn: null } as Session;
   };
-  return { store, queue, keeper, handle, notices, sent, state, setId, queueTwo, session: () => session };
+  const setOpening = (opening: unknown) => void (session = { ...session, opening } as Session);
+  return { store, queue, keeper, handle, notices, sent, state, setId, setOpening, queueTwo, session: () => session };
 }
 
 /** The session `s-1` as a switch's `leave` sees it: answered, so it can be reopened. */
@@ -164,8 +166,26 @@ describe("the keeper and the queue", () => {
     expect(w.notices).toEqual(["2 queued prompts kept; enter to resume"]);
     expect(w.sent).toEqual([]);
     expect(w.handle.value).toBeNull();
-    expect(w.queue.resume()).toBe(true);
+    // An Enter at once (one meant for the session list) does not resume a queue kept days ago.
+    expect(w.queue.resume()).toBe(false);
+    setSystemTime(new Date(Date.now() + HOLD_MS + 50));
+    try {
+      expect(w.queue.resume()).toBe(true);
+    } finally {
+      setSystemTime();
+    }
     expect(w.sent).toEqual(["read @a.ts"]);
+  });
+
+  test("Enter while the reopened session's history still loads does not resume the queue", () => {
+    const w = world();
+    w.queueTwo();
+    w.setOpening({ kind: "load" });
+    expect(w.queue.resume()).toBe(false);
+    expect(w.queue.paused()).toBe("interrupted");
+    w.setOpening(null);
+    expect(w.queue.resume()).toBe(true);
+    expect(w.sent).toEqual(["first"]);
   });
 
   test("one kept prompt is named in the singular", () => {
@@ -201,12 +221,13 @@ describe("the keeper and the queue", () => {
     expect(w.sent).toEqual([]);
   });
 
-  test("Removed once sent keeps a queue: sending the draft leaves the queued prompts in the file", () => {
+  test("Removed once sent keeps a queue: sending the draft writes the queue as it is now, and with none the file goes", () => {
     const w = world();
-    w.store.save(KEY, draft("older"), [prompt("queued")]);
+    w.store.save(KEY, draft("older"), [prompt("sent already"), prompt("queued")]);
+    w.queueTwo();
     w.keeper.forget();
-    expect(w.store.loadKept(KEY)).toEqual({ draft: null, queue: [prompt("queued")] });
-    w.store.save(KEY, draft("older"));
+    expect(w.store.loadKept(KEY)).toEqual({ draft: null, queue: [prompt("first"), prompt("second")] });
+    for (const item of w.queue.peek("s-1")) w.queue.remove(item.id);
     w.keeper.forget();
     expect(w.store.loadKept(KEY)).toBeNull();
   });

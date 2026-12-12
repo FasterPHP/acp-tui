@@ -175,10 +175,11 @@ export function createDraftKeeper(options: DraftKeeperOptions): DraftKeeper {
       const session = draftSessionOf(options.current());
       if (!session) return;
       const key = { harness: session.harness, sessionId: session.sessionId };
-      // The file goes only when no queued prompt is kept with it; a queue still waiting is written
-      // again when the session is left, so here only the draft is dropped from it.
-      const kept = store.loadKept(key);
-      if (kept !== null && kept.queue.length > 0 && options.enabled()) store.save(key, { text: "", cursor: 0, mentions: [] }, kept.queue);
+      // The file goes only when no queued prompt is kept with it: with a queue waiting, the file is
+      // written again with the queue as it is now and no draft. (A send from the queue itself does
+      // not rewrite the file; leaving the session does.)
+      const prompts = queue?.peek(session.sessionId) ?? [];
+      if (prompts.length > 0 && options.enabled()) store.save(key, { text: "", cursor: 0, mentions: [] }, prompts.map((p) => ({ text: p.text, mentions: p.mentions })));
       else store.remove(key);
     },
 

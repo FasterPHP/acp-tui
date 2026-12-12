@@ -14,6 +14,7 @@ import { createSignal } from "solid-js";
 import type { StopReason } from "@agentclientprotocol/sdk";
 import type { Item, Session } from "acp-model";
 import { NULL_LOGGER, type DebugLogger } from "../log.ts";
+import { HOLD_MS } from "../app/prompt-hold.ts";
 import type { TokenName } from "../theme/index.ts";
 import type { PromptOptions, PromptResult, PromptSettlement, ResourceLinkBlock, SteerOutcome } from "./controller.ts";
 import type { DraftMention, KeptPrompt } from "./drafts.ts";
@@ -120,10 +121,13 @@ interface SessionQueue {
   due: boolean;
   /** The once-per-session notice that the harness cannot steer has been shown. */
   noSteeringShown: boolean;
+  /** When a kept queue was last restored: Enter does not resume it for `HOLD_MS` after (a key meant
+   *  for the session list must not send prompts kept days ago). */
+  restoredAt: number;
 }
 
 function emptyQueue(): SessionQueue {
-  return { items: [], steering: [], paused: null, selected: null, editing: null, due: false, noSteeringShown: false };
+  return { items: [], steering: [], paused: null, selected: null, editing: null, due: false, noSteeringShown: false, restoredAt: -Infinity };
 }
 
 export interface PromptQueue {
@@ -398,6 +402,8 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
     resume() {
       const q = current();
       if (running() || q.items.length === 0 || host.steersOutstanding() > 0) return false;
+      // Not while the session's history is still loading, nor just after a kept queue came back.
+      if (host.session().opening !== null || (q.paused === "restored" && Date.now() - q.restoredAt < HOLD_MS)) return false;
       if (q.paused !== null) {
         q.paused = null;
         logger.log({ event: "queue_resumed", items: q.items.length });
@@ -512,6 +518,7 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
       const q = queueOf(sessionId);
       q.items = [...q.items, ...prompts.map((p) => ({ id: nextId++, text: p.text, mentions: p.mentions, links: null }))];
       q.due = false;
+      q.restoredAt = Date.now();
       if (q.paused === null) {
         q.paused = "restored";
         logger.log({ event: "queue_paused", reason: "restored", items: q.items.length });
