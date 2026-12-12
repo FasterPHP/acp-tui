@@ -152,6 +152,15 @@ describe("Enter while a turn runs", () => {
     expect(w.queue.submit(draft("b"), "steer")).toEqual({ kind: "steering" });
   });
 
+  test("the setting is read on each Enter: changed during a turn, the next Enter queues", () => {
+    const w = running();
+    expect(w.queue.submit(draft("a"), "enter")).toEqual({ kind: "steering" });
+    w.enter.value = "queue";
+    expect(w.queue.submit(draft("b"), "enter")).toEqual({ kind: "queued" });
+    expect(w.steers.map((s) => s.text)).toEqual(["a"]);
+    expect(w.queue.items().map((i) => i.text)).toEqual(["b"]);
+  });
+
   test("an agent command during a turn is queued, never steered", () => {
     const w = running();
     expect(w.queue.submit(draft("/compact"), "enter")).toEqual({ kind: "queued" });
