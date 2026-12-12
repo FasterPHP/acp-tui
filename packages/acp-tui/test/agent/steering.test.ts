@@ -3,8 +3,7 @@
 // fake-agent's --steering options; and what a sent prompt reports when it ends (`onSettled`), which
 // the queue paces and pauses by. Waits end on outcomes (an item, an answer, a log entry).
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Item, Session } from "acp-model";
 import { OrderedQueue, steeringSupported } from "../../src/agent/connection.ts";
@@ -12,6 +11,7 @@ import type { DebugLogger } from "../../src/log.ts";
 import { startSession, type PromptSettlement, type ResourceLinkBlock, type SessionController, type SteerOutcome } from "../../src/session/controller.ts";
 import { fakeAgentCommand } from "./fake-agent-command.ts";
 import { waitFor } from "./wait-for.ts";
+import { scratchDir } from "../scratch.ts";
 
 const controllers: SessionController[] = [];
 afterEach(async () => {
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 function tmpDir(): string {
-  return mkdtempSync(join(tmpdir(), "acp-tui-steering-"));
+  return scratchDir("acp-tui-steering-");
 }
 
 interface Run {

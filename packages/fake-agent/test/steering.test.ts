@@ -114,8 +114,8 @@ describe("fake-agent steering options", () => {
   });
 
   test("--steer-delay decides after the delay: a turn that ended meanwhile answers promptRequired", async () => {
-    // slow-turn at scale 0 ends at once; the steer is held 300 ms and finds no turn.
-    const run = await start(["--steering", "--steer-delay", "300"], "slow-turn", 0);
+    // slow-turn at scale 0 ends at once; the steer is held 1.5 s and finds no turn.
+    const run = await start(["--steering", "--steer-delay", "1500"], "slow-turn", 0);
     const turn = run.handle.conn.prompt({ sessionId: run.sessionId, prompt: [{ type: "text", text: "go" }] });
     const answer = run.steer("too late");
     expect((await turn).stopReason).toBe("end_turn");
