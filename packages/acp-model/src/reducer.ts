@@ -1036,6 +1036,7 @@ export function reduce(
         origin: "self",
         kind: "user_message",
         text: sanitise(event.text),
+        ...(event.receipt ? { receipt: event.receipt } : {}),
       };
       const withItem = { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
       // A request already open (one outside any turn) stays open into the prompt's turn.

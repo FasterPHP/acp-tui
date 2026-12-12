@@ -122,14 +122,43 @@ describe("App in the test renderer", () => {
   });
 
   test("a refused prompt keeps the text, with a notice in the prompt box's top border", async () => {
-    const app = await mount(() => ({ accepted: false, reason: "turn_running" }));
+    const app = await mount(() => ({ accepted: false, reason: "opening" }));
     app.attach();
     await setup!.mockInput.typeText("wait");
     setup!.mockInput.pressEnter();
     const rows = await app.frame();
-    // The notice in the middle of the top border (idle: no busy indicator's track).
-    expect(rows.at(-7)).toBe(`╭${"─".repeat(17)} a turn is running: esc twice to cancel it ${"─".repeat(18)}╮`);
+    // The notice in the middle of the top border.
+    expect(rows.at(-7)).toMatch(/^╭─+ the history is still loading; prompt kept ─+╮$/);
     expect(rows.at(-6)).toBe(`│ wait${" ".repeat(73)}│`);
+  });
+
+  test("Enter while a turn runs queues the draft where the harness cannot steer: the box empties, a queue row and the notice (queue-and-steer)", async () => {
+    const sent: string[] = [];
+    const app = await mount((text) => (sent.push(text), { accepted: true }));
+    app.created();
+    app.attach();
+    app.dispatch({ type: "prompt_sent", text: "first", at: 1 });
+    await setup!.mockInput.typeText("wait");
+    setup!.mockInput.pressEnter();
+    let rows: string[] = [];
+    for (let i = 0; i < 50; i++) {
+      rows = await app.frame();
+      if (rows.some((r) => r.startsWith("  queued  wait"))) break;
+      await Bun.sleep(10);
+    }
+    expect(sent).toEqual([]);
+    // The queue row directly above the frame, the notice in the top border, the box empty.
+    const top = rows.findIndex((r) => r.startsWith("╭"));
+    expect(rows[top - 1]).toBe("  queued  wait");
+    // (Cut beside the busy indicator's track.)
+    expect(rows[top]).toContain(" steering unavailable; queued for the next");
+    expect(rows[top + 1]).toBe(`│${" ".repeat(78)}│`);
+    // The turn ends: the queued prompt is sent and its row goes.
+    app.dispatch({ type: "prompt_response", stopReason: "end_turn", at: 2 });
+    for (let i = 0; i < 50 && sent.length === 0; i++) await Bun.sleep(10);
+    expect(sent).toEqual(["wait"]);
+    rows = await app.frame();
+    expect(rows.some((r) => r.startsWith("  queued"))).toBe(false);
   });
 });
 

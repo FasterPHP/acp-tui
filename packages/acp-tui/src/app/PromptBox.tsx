@@ -25,7 +25,11 @@
 // and newline (./prompt-input.ts; opentui-0-6 design D5). Enter submits through `actions.prompt`; while
 // a turn is running, or while a session is being opened by load or resume
 // (mvp-sessions task 5.5), the controller refuses, the text stays and a notice
-// says so. Keys come from the key map's `prompt` context, registered on the
+// says so. queue-and-steer: every prompt goes through the prompt queue
+// (src/session/queue.ts): while a turn runs Enter steers it or queues the draft, Tab
+// queues it, and Enter on an empty box resumes a paused queue; the queued prompts are
+// drawn as rows above the frame (src/layout/queue-rows.ts), selected with Up on an
+// empty box and driven by the `queue` key context. Keys come from the key map's `prompt` context, registered on the
 // textarea (focus-scoped, so it outranks the textarea's own bindings). An agent
 // command chosen in the slash menu is inserted through the composer handle's
 // `insertCommand`, its input hint drawn muted after it while the draft is
@@ -43,9 +47,11 @@
 // draft (task 6.7); on send each intact mention follows the text as a
 // `resource_link` (./mention-draft.ts).
 import { FOREIGN_TURN_NOTICE } from "../agent/paseo-error.ts";
+import { queueFullRows, queueRows, type QueueRow } from "../layout/queue-rows.ts";
+import { queuePosition, type QueueDraft, type SubmitVia } from "../session/queue.ts";
 import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from "solid-js";
 import { useRenderer } from "@opentui/solid";
-import { CliRenderEvents, decodePasteBytes, type BoxRenderable, type MouseEvent, type OptimizedBuffer, type PasteEvent, type TextareaRenderable, type TextRenderable } from "@opentui/core";
+import { CliRenderEvents, decodePasteBytes, TextAttributes, type BoxRenderable, type MouseEvent, type OptimizedBuffer, type PasteEvent, type TextareaRenderable, type TextRenderable } from "@opentui/core";
 import { bottomBorder, busyTiming, newBelowSpan, pillAt, PROMPT_FRAME, topBorder, type BusyState } from "../layout/border.ts";
 import type { PillCategory } from "../layout/view.ts";
 import { PROMPT_FRAME_ROWS, type BlockComponent, type BlockProps } from "../layout/Screen.tsx";
@@ -107,8 +113,40 @@ function Row(props: { segments: Segment[]; onMouseDown?: (event: MouseEvent, col
   );
 }
 
+/** One queue row: the label in its token, then the prompt's first line; a selected row on the
+ *  overlay lists' highlight (inverse under the flat theme). */
+function QueueLine(props: { row: QueueRow; width: number; onClick: (row: QueueRow) => void }) {
+  const { theme } = useApp();
+  const style = (token: TokenName) => {
+    const base = theme.text(token);
+    if (!props.row.selected) return base;
+    return theme.flat ? spanStyle({ ...base, attributes: (base.attributes ?? 0) | TextAttributes.INVERSE }) : spanStyle({ ...base, bg: theme.color("surface.cursor") });
+  };
+  const pad = () => Math.max(0, props.width - 2 - displayWidth(props.row.label) - (props.row.text === "" ? 0 : 2 + displayWidth(props.row.text)));
+  return (
+    <text
+      wrapMode="none"
+      height={1}
+      flexShrink={0}
+      onMouseDown={(event: MouseEvent) => {
+        if (!isPrimaryPress(event)) return;
+        event.stopPropagation();
+        props.onClick(props.row);
+      }}
+      {...theme.text("text")}
+    >
+      <span style={style("text")}>{"  "}</span>
+      <span style={style(props.row.labelToken)}>{props.row.label}</span>
+      <Show when={props.row.text !== ""}>
+        <span style={style("text")}>{`  ${props.row.text}`}</span>
+      </Show>
+      <span style={style("text")}>{" ".repeat(pad())}</span>
+    </text>
+  );
+}
+
 export const PromptBox: BlockComponent = (props: BlockProps) => {
-  const { store, actions, theme, clipboard, logger, launch, cursorColour, drafts } = useApp();
+  const { store, actions, theme, clipboard, logger, launch, cursorColour, drafts, queue } = useApp();
   const config = useConfig();
   const { keymap, keyMap, controller } = useKeys();
   const renderer = useRenderer();
@@ -168,9 +206,25 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   // At rest the row budget's height; a taller draft grows the box, taking rows from the
   // conversation (spec tui-layout "Margins and row budget").
   const inputRows = () => Math.max(props.promptRows, Math.min(lines(), promptMaxRows(props.rows)));
-  // The frame's two borders; the screen adds the padding row while it is drawn (spec tui-layout
-  // "Prompt box").
-  createEffect(() => props.onHeight(inputRows() + PROMPT_FRAME_ROWS));
+  // The queue's rows above the frame (spec tui-layout "Queue rows in the row budget"): in full while
+  // the conversation keeps its floor with them, else one row `N queued`. Where even that row would
+  // take the floor it takes the padding row's place instead (the padding row is the last of the
+  // decorative rows to give way, spec tui-layout "Spacing gives way before content").
+  const spare = () => props.free - inputRows() - PROMPT_FRAME_ROWS - props.layout.conversationMinRows;
+  const queueState = () =>
+    queue ? { items: queue.items(), steering: queue.steeringRows(), paused: queue.paused() !== null, selected: queue.selected(), editing: queue.editing() } : null;
+  const queueLines = createMemo((): QueueRow[] => {
+    const q = queueState();
+    return q ? queueRows({ ...q, width: props.width, spare: spare() }) : [];
+  });
+  const queueTakesPadding = () => queueLines().length > 0 && props.spacing.promptPadding && spare() < 1 && queueFullRows(queueState()!) > 0;
+  const queueClick = (row: QueueRow): void => {
+    if (!queue || row.itemId === null || !emptyDraft()) return;
+    queue.select(row.itemId);
+  };
+  // The frame's two borders and the queue's rows; the screen adds the padding row while it is drawn
+  // (spec tui-layout "Prompt box").
+  createEffect(() => props.onHeight(inputRows() + PROMPT_FRAME_ROWS + (queueTakesPadding() ? 0 : queueLines().length)));
 
   const focused = () => store.ui.focus === "prompt";
   const frameToken = (): TokenName => (focused() ? "accent" : "muted");
@@ -303,13 +357,41 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       { defer: true },
     ),
   );
-  const submit = () => {
+  /** The box's text as a queue draft: the intact mentions and their links. */
+  const boxDraft = (text: string): QueueDraft => ({
+    text,
+    mentions: mentions.current().filter((m) => text.slice(m.start, m.end) === m.text),
+    links: mentions.links(text),
+  });
+  /** Empties the box after its text was sent, queued or steered. */
+  const consumed = (): void => {
+    input?.clear();
+    // The session's kept draft (restored into this box, or an older one) is no longer wanted.
+    drafts?.forget();
+    // A sent prompt is not undone: the history starts afresh (the prompt history's Up recalls it).
+    undo.reset();
+  };
+  /** Ends an edit of a queued prompt with the box's text (Enter or Tab; an empty box deletes it). */
+  const finishEdit = (): boolean => {
+    if (!input || !queue || queue.editing() === null) return false;
+    queue.finishEdit(boxDraft(input.plainText));
+    input.clear();
+    undo.reset();
+    return true;
+  };
+  const send = (via: SubmitVia) => {
     if (!input) return true;
     if (enterHold.held()) return true;
     const text = input.plainText;
-    if (text.trim() === "") return true;
+    if (finishEdit()) return true;
+    if (text.trim() === "") {
+      // Enter on an empty box resumes a paused queue while idle (spec tui-queue "Queue paused").
+      if (via === "enter") queue?.resume();
+      return true;
+    }
     // Exactly one of acp-tui's slash commands (`/exit`, `/model`, ...), which the agent does not
-    // advertise, runs instead of being sent (tui-palette "Typed acp-tui commands").
+    // advertise, runs instead of being sent, whether or not a turn runs (tui-palette "Typed acp-tui
+    // commands", tui-queue "Slash commands while a turn runs").
     if (controller.runSlash(text)) {
       input.clear();
       undo.reset();
@@ -320,30 +402,102 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     // sent as typed (tui-palette "Slash prompts sent without trailing white space"). The mentions'
     // ranges lie before the trimmed tail.
     const sent = text.startsWith("/") ? text.trimEnd() : text;
-    const result = actions.prompt(sent, mentions.links(sent));
-    if (result === null || (!result.accepted && result.reason === "no_session")) controller.notify(`${launch?.().harness ?? "the harness"} is still starting`, "muted");
-    else if (result.accepted) {
-      input.clear();
-      // The session's kept draft (restored into this box, or an older one) is no longer wanted.
-      drafts?.forget();
-      // A sent prompt is not undone: the history starts afresh (the prompt history's Up recalls it).
-      undo.reset();
-      // Sending reads as a return to the live end: the new message and the reply stay in view.
-      controller.conversation()?.toBottom();
+    const outcome = queue
+      ? queue.submit(boxDraft(sent), via)
+      : via === "enter"
+        ? ((r) => (r?.accepted ? { kind: "sent" as const } : { kind: "refused" as const, result: r }))(actions.prompt(sent, mentions.links(sent)))
+        : ({ kind: "ignored" } as const);
+    switch (outcome.kind) {
+      case "sent":
+        consumed();
+        // Sending reads as a return to the live end: the new message and the reply stay in view.
+        controller.conversation()?.toBottom();
+        return true;
+      case "queued":
+      case "steering":
+        consumed();
+        return true;
+      case "ignored":
+        return true;
     }
+    const result = outcome.result;
+    if (result === null || (!result.accepted && result.reason === "no_session")) controller.notify(`${launch?.().harness ?? "the harness"} is still starting`, "muted");
     // The text stays in the box (spec tui-sessions "Input while history loads").
-    else if (result.reason === "opening") controller.notify(HISTORY_LOADING_NOTICE, "muted");
+    else if (!result.accepted && result.reason === "opening") controller.notify(HISTORY_LOADING_NOTICE, "muted");
     // Enter while another session is being opened, or this one moved to Paseo: nothing is sent to
     // the session being left, and the draft goes with the box.
-    else if (result.reason === "switching") controller.notify(SWITCHING_NOTICE, "muted");
-    // Enter while a turn a different Paseo client started runs: nothing is sent and the draft stays
-    // (spec tui-paseo "Prompts and interrupts during a foreign turn").
-    else if (result.reason === "foreign_turn") controller.notify(FOREIGN_TURN_NOTICE);
-    else {
+    else if (!result.accepted && result.reason === "switching") controller.notify(SWITCHING_NOTICE, "muted");
+    // Not expected (the queue takes a draft while a turn runs), kept for a refusal the queue did not foresee.
+    else if (!result.accepted && result.reason === "foreign_turn") controller.notify(FOREIGN_TURN_NOTICE);
+    else if (!result.accepted) {
       const esc = escLabel();
       controller.notify(esc ? `a turn is running: ${esc} twice to cancel it` : "a turn is running");
     }
     return true;
+  };
+  const submit = () => send("enter");
+  // Tab (`queue`): with a card open it moves focus to the card as before (spec tui-keymap "Focus
+  // cycle"); with the file picker open it does nothing; during an edit it puts the row back.
+  const queueKey = () => {
+    if (controller.cardOpen()) return controller.handlers.toggleFocus();
+    if (mentions.picker.isOpen()) return true;
+    return send("queue");
+  };
+  const steerKey = () => (controller.cardOpen() || mentions.picker.isOpen() ? false : send("steer"));
+
+  // The queue selection's keys (the `queue` context, above the prompt box's own): each acts only
+  // while a row is selected (or, for Up, on an empty box with a queue; for Esc, during an edit) and
+  // otherwise lets the key through.
+  const queueHandlers = {
+    up: () => {
+      if (!queue) return false;
+      if (queue.selected() !== null) return (queue.move(-1), true);
+      if (queue.editing() !== null || !emptyDraft()) return false;
+      return queue.selectLast();
+    },
+    down: () => {
+      if (!queue || queue.selected() === null) return false;
+      queue.move(1);
+      return true;
+    },
+    edit: () => {
+      const id = queue?.selected() ?? null;
+      if (!queue || id === null || !input) return false;
+      const n = queuePosition(queue.items(), id);
+      const item = queue.beginEdit(id);
+      if (!item) return true;
+      wheel?.cancel();
+      mentions.replaceAll(item.text, item.text.length, item.mentions);
+      setCommandHint(null);
+      undo.reset();
+      controller.notify(`editing queued prompt ${n}`, "muted");
+      return true;
+    },
+    delete: () => {
+      const id = queue?.selected() ?? null;
+      if (!queue || id === null) return false;
+      queue.remove(id);
+      return true;
+    },
+    steer: () => {
+      const id = queue?.selected() ?? null;
+      if (!queue || id === null) return false;
+      // Where nothing can be steered, `s` is a printable key: back to the box, typed there.
+      if (!queue.canSteer()) return (queue.select(null), false);
+      queue.steerItem(id);
+      return true;
+    },
+    back: () => {
+      if (!queue || mentions.picker.isOpen()) return false;
+      if (queue.selected() !== null) return (queue.select(null), true);
+      if (queue.editing() !== null) {
+        queue.cancelEdit();
+        input?.clear();
+        undo.reset();
+        return true;
+      }
+      return false;
+    },
   };
 
   // Ctrl+V and the palette's paste (design D11): the clipboard's text, read through the host
@@ -416,6 +570,8 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       "prompt",
       {
         submit,
+        queue: queueKey,
+        steer: steerKey,
         newline: () => void input?.newLine(),
         lineUp: () => void input?.moveCursorUp(),
         lineDown: () => void input?.moveCursorDown(),
@@ -448,6 +604,9 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     // The file picker's keys, above the prompt context's while it is open.
     const removePicker = registerContext(keymap, keyMap, "overlay", mentions.picker.handlers, { target: input, priority: CONTEXT_PRIORITY + 1 });
     onCleanup(removePicker);
+    // The queue selection's keys, above the prompt context's (spec tui-keymap "Queue key context").
+    const removeQueue = registerContext(keymap, keyMap, "queue", queueHandlers, { target: input, priority: CONTEXT_PRIORITY + 1 });
+    onCleanup(removeQueue);
     // The draft as the store keeps it (spec tui-sessions "Unsent drafts kept per session"): the
     // text, the cursor as a UTF-16 index and the mentions that still hold their text.
     const draftNow = (): Draft | null => {
@@ -530,6 +689,8 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
   };
 
   return (
+    <box flexDirection="column" width="100%">
+    <For each={queueLines()}>{(row) => <QueueLine row={row} width={props.width} onClick={queueClick} />}</For>
     <box
       ref={(r: BoxRenderable) => (frame = r)}
       flexDirection="column"
@@ -571,6 +732,9 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
             mentions.cursorChanged();
           }}
           onKeyDown={(key) => {
+            // A key the queue selection does not take returns to the box and acts there (spec
+            // tui-queue "Queue selection": a printable key is typed in the box).
+            if (queue && queue.selected() !== null) queue.select(null);
             // Before the textarea handles it: what the keys before it did is one edit by now.
             undo.keyDown(key);
             mentions.keyDown(key);
@@ -610,7 +774,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       </box>
       {/* The padding row (day-one-feedback, Marcus 14 October 2026): the frame's sides around a blank row, so the
           text does not sit directly on the pills; given way in a short pane (`spacing.promptPadding`). */}
-      <Show when={props.spacing.promptPadding}>
+      <Show when={props.spacing.promptPadding && !queueTakesPadding()}>
         <box flexDirection="row" height={1} flexShrink={0}>
           {side(`${PROMPT_FRAME.vertical} `, 1)}
           <box flexBasis={0} flexGrow={1} flexShrink={1} height={1} />
@@ -618,6 +782,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
         </box>
       </Show>
       <Row segments={bottom()} onMouseDown={bottomClick} />
+    </box>
     </box>
   );
 };

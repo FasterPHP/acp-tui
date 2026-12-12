@@ -50,6 +50,9 @@ export interface UserMessageItem extends ItemBase {
   /** Set on a message steered into a running turn (`prompt_steered`): it joined the open turn
    *  instead of starting one. Absent on every other user message. */
   readonly steered?: true;
+  /** Set on a message sent as a new prompt because the steer it was meant as found the turn ended
+   *  (`_session/steering` answered `promptRequired`): drawn as the receipt `sent as a new prompt`. */
+  readonly receipt?: "sent_as_new_prompt";
 }
 
 export interface AgentMessageItem extends ItemBase {
@@ -418,7 +421,7 @@ export type ModelEvent =
   /** An error from the client itself (a failed `/add-dir`): appended like `client_notice`, as a
    *  final `error` marker with origin `replay`; the state is unchanged. */
   | { readonly type: "client_error"; readonly text: string; readonly at: number }
-  | { readonly type: "prompt_sent"; readonly text: string; readonly at: number }
+  | { readonly type: "prompt_sent"; readonly text: string; readonly at: number; readonly receipt?: "sent_as_new_prompt" }
   /** A message the harness accepted into the running turn (`_session/steering` answered
    *  `injected`): appended as a final user message marked `steered`, without starting a turn,
    *  changing the turn's start or ending its live tool calls. A live message or thought becomes

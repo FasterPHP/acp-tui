@@ -25,7 +25,7 @@ import { createHighlightedRows } from "./markdown/highlight.ts";
 import type { Row, Span } from "./markdown/types.ts";
 import { cardPadding, terminalFlags } from "./markdown/context.ts";
 import { MessageLayout } from "./markdown/layout.ts";
-import { userCardRows, userCardWidth } from "./user-card.ts";
+import { userCardRows, userCardWidth, userReceipt } from "./user-card.ts";
 import { isPrimaryPress } from "../renderer/mouse.ts";
 import type { ConversationViewModel } from "./view-model.ts";
 import { sameTotals, type TurnTotals } from "./turn-totals.ts";
@@ -315,7 +315,7 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
     switch (item().kind) {
       case "user_message": {
         const user = as("user_message");
-        return (
+        const card = (
           <box flexDirection="row" width="100%" flexShrink={0} backgroundColor={theme.color("surface.user")}>
             {/* The bar: a one-cell column in the `user` colour (an ANSI colour, so it also
                 marks the card under the flat theme), as tall as the message. */}
@@ -331,6 +331,18 @@ export function ItemView(props: { id: string; margin: number; ctx: ItemContext }
                 conversation's right margin (Segments); the padding rows are the text's margins,
                 with the bar and the fill beside them. */}
             <UserCardText text={user().text} ctx={ctx} />
+          </box>
+        );
+        const receipt = userReceipt(user());
+        // A receipt (spec tui-conversation "Receipts on user messages"): a muted line directly
+        // below the card, aligned with its text; part of the item, never copied, exported or found.
+        if (receipt === null) return card;
+        return (
+          <box flexDirection="column" width="100%" flexShrink={0}>
+            {card}
+            <text height={1} flexShrink={0} wrapMode="none" marginLeft={1 + cardPadding().columns} {...theme.text("muted")}>
+              {receipt}
+            </text>
           </box>
         );
       }

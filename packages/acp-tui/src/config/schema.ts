@@ -62,6 +62,8 @@ export const ATTENTION_SIGNALS = ["bell", "osc9", "osc777", "none"] as const;
 export const BUSY_STYLES = ["gap", "colour", "border"] as const;
 export const PILL_NAMES = ["mode", "model", "thought_level"] as const;
 export const PROMPT_CURSORS = ["bar", "block", "block_at_end"] as const;
+/** What Enter does in the prompt box while a turn runs (spec tui-config "Enter while a turn runs setting"). */
+export const ENTER_WHILE_RUNNING = ["steer", "queue"] as const;
 
 // -- Theme tokens (spec tui-theme "Token values in a theme"; the names are the catalogue of
 //    `src/theme/tokens.ts`, so the JSON Schema completes them and this file never lists them) -----
@@ -478,6 +480,14 @@ export const SECTIONS = {
           ["block", "a block everywhere"],
         ],
         note: "Where the terminal reports focus (Zed), the terminal's default cursor is shown while another window has focus.",
+      }),
+      enter_while_running: listed(z.enum(ENTER_WHILE_RUNNING).default("steer"), {
+        heading: "What Enter does in the prompt box while a turn runs",
+        values: [
+          ["steer", "Enter steers the running turn where the harness can steer, and queues the prompt for the next turn otherwise"],
+          ["queue", "Enter always queues the prompt for the next turn; a key bound to the steer action still steers"],
+        ],
+        note: "Tab always queues. Applies at once on a reload, also during a turn.",
       }),
       keep_drafts: z
         .boolean()

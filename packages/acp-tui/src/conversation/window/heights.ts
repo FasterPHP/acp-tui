@@ -27,7 +27,7 @@ import type { ConversationGlyphs } from "../glyphs.ts";
 import { LIVE_GLYPHS } from "../live-glyphs.ts";
 import { cardPadding, terminalFlags } from "../markdown/context.ts";
 import { MessageLayout } from "../markdown/layout.ts";
-import { userCardRows, userCardWidth } from "../user-card.ts";
+import { userCardRows, userCardWidth, userReceipt } from "../user-card.ts";
 
 /** What a measurement is valid for, besides the key and the width. */
 export interface HeightVersion {
@@ -153,7 +153,7 @@ export function estimateHeight(item: Item, width: number, expanded: boolean, opt
   const inner = Math.max(1, width - glyphs.gutterWidth - (options.flat ? displayWidth(glyphs.cardRule) : 0) - 2 * padColumns);
   switch (item.kind) {
     case "user_message":
-      return userCardRows(item.text, userCardWidth(width, padColumns)).length + 2 * padRows;
+      return userCardRows(item.text, userCardWidth(width, padColumns)).length + 2 * padRows + (userReceipt(item) === null ? 0 : 1);
     case "agent_message":
       return markdownRows(item.text, body, glyphs, item.status !== "live");
     case "thought":

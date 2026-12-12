@@ -275,8 +275,9 @@ describe("hints", () => {
     for (const gone of ["/ commands", "? help"]) expect(draft).not.toContain(gone);
     expect(draft).toContain("ctrl+d detach");
     expect(draft).toBe("shift+tab mode  ctrl+d detach");
-    // Only while idle: a running turn shows the interrupt key alone.
-    expect(text("hints", view({ turnState: "running" }, { promptEmpty: false }))).toBe("esc esc interrupt");
+    // Only while idle: a running turn shows the interrupt key, and with a draft Tab's queue
+    // (queue-and-steer; spec tui-layout "Queue key hints").
+    expect(text("hints", view({ turnState: "running" }, { promptEmpty: false }))).toBe("esc esc interrupt  tab queue");
   });
   test("no modes: without a mode the hints show no mode key (auggie-1x-support task 6.4)", () => {
     const none = view({ mode: null });

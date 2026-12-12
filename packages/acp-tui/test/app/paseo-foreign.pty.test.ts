@@ -79,18 +79,39 @@ describe("Foreign turns mirrored", () => {
 });
 
 describe("Prompts and interrupts during a foreign turn", () => {
-  test("Prompt refused locally: no session/prompt, the notice, the draft kept", async () => {
+  test("Prompt refused locally, now queued (queue-and-steer): no session/prompt, the notice, the box emptied and the draft the queue's last row", async () => {
     // 160 columns: in a narrower box the busy indicator beside it cuts the notice in the border.
     const r = startPaseo(["--paseo-on-open", "foreign-hold"], { cols: 160, rows: 30 });
     await r.s.waitFor((p) => RUNNING_RIGHT.test(activity(p)), 15000);
     r.s.sendKeys({ text: "my draft" });
     await r.s.waitFor((p) => promptText(p)[0] === "my draft", 5000);
     r.s.sendKeys("Enter");
-    await r.s.waitFor("a turn is already running; wait for it to end", 5000);
-    expect(promptText(r.s)[0]).toBe("my draft");
+    await r.s.waitFor("a turn is already running on another client; queued", 5000);
+    await r.s.waitFor((p) => p.screenText().some((line) => line.trimEnd() === "  queued  my draft"), 5000);
+    expect(promptText(r.s)[0]).toBe("");
     expect(r.methods("session/prompt")).toEqual([]);
     expect(RUNNING_RIGHT.test(activity(r.s))).toBe(true);
   }, 40000);
+
+  test("Interrupting a foreign turn pauses the queue: nothing sent, the row reads paused", async () => {
+    const r = startPaseo(["--paseo-on-open", "foreign-hold"]);
+    await r.s.waitFor((p) => RUNNING_RIGHT.test(activity(p)), 15000);
+    r.s.sendKeys({ text: "later" });
+    await r.s.waitFor((p) => promptText(p)[0] === "later", 5000);
+    r.s.sendKeys("Tab");
+    await r.s.waitFor((p) => p.screenText().some((line) => line.trimEnd() === "  queued  later"), 5000);
+    r.s.sendKeys("Esc");
+    await r.s.waitFor("esc again to interrupt", 5000);
+    r.s.sendKeys("Esc");
+    await r.s.waitFor(/interrupted · \d/, 10000);
+    await r.s.waitFor((p) => p.screenText().some((line) => line.trimEnd() === "  paused  later"), 5000);
+    await r.s.waitFor(READY, 5000);
+    expect(r.methods("session/prompt")).toEqual([]);
+  }, 40000);
+
+  // "Sent when the foreign turn ends" and "Another client wins the race" are tested without the
+  // screen (test/session/queue.test.ts): fake-agent's `foreign` turn plays its steps with no gap
+  // between them, so no draft can be typed while it runs.
 
   test("Interrupt a foreign turn: the double Esc sends session/cancel once; the end line reads `interrupted` as for an own turn, idle", async () => {
     const r = startPaseo(["--paseo-on-open", "foreign-hold"]);

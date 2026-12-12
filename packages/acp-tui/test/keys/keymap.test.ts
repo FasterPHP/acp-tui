@@ -89,7 +89,7 @@ describe("conflict detection", () => {
       prompt: { return: "explode", "bogus+x": "submit" },
     } as never);
     expect(error.problems).toEqual([
-      "unknown context 'picker' (expected one of global, prompt, card, overlay, slash, elicitation, selection, find)",
+      "unknown context 'picker' (expected one of global, prompt, card, overlay, slash, elicitation, selection, find, queue)",
       `prompt: unknown action 'explode' for return (expected one of ${KEY_ACTIONS.prompt.join(", ")})`,
       "prompt: 'bogus+x': 'bogus' is not a modifier",
     ]);
@@ -333,12 +333,20 @@ describe("labels and hints", () => {
 
   test("the default hints read their keys from the default key map", () => {
     expect(DEFAULT_HINTS.map((h) => `${h.key} ${h.label}`)).toEqual([
+      "enter edit",
+      "del delete",
+      "s steer now",
+      "esc back",
       "tab permission",
       "tab question",
       "1-9 select",
       "enter answer",
       "tab prompt",
       "esc esc interrupt",
+      "enter steer",
+      "tab queue",
+      "enter resume queue",
+      "up queue",
       "shift+tab mode",
       "/ commands",
       "? help",

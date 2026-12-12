@@ -126,6 +126,16 @@ export interface HintCondition {
   /** The session offers a mode (a `mode` config option or legacy modes): the mode key has
    *  something to cycle. */
   mode?: boolean;
+  /** queue-and-steer: a queue row is selected. */
+  queueSelected?: boolean;
+  /** The queue holds items. */
+  queued?: boolean;
+  /** The queue is paused. */
+  queuePaused?: boolean;
+  /** Enter steers now. */
+  enterSteers?: boolean;
+  /** A selected queue row can be steered now. */
+  canSteer?: boolean;
 }
 
 export interface HintRule {
@@ -150,6 +160,12 @@ export function hintApplies(rule: HintRule, view: SessionView): boolean {
   if (w.questionOpen !== undefined && w.questionOpen !== view.ui.questionOpen) return false;
   if (w.promptEmpty !== undefined && w.promptEmpty !== view.ui.promptEmpty) return false;
   if (w.mode !== undefined && w.mode !== (view.mode !== null || (view.pills?.some((p) => p.category === "mode") ?? false))) return false;
+  const q = view.queue;
+  if (w.queueSelected !== undefined && w.queueSelected !== (q?.selected ?? false)) return false;
+  if (w.queued !== undefined && w.queued !== (q !== undefined && q.count > 0)) return false;
+  if (w.queuePaused !== undefined && w.queuePaused !== (q?.paused ?? false)) return false;
+  if (w.enterSteers !== undefined && w.enterSteers !== (q?.enterSteers ?? false)) return false;
+  if (w.canSteer !== undefined && w.canSteer !== (q?.canSteer ?? false)) return false;
   return true;
 }
 

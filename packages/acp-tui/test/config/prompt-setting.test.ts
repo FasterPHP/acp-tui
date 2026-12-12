@@ -7,7 +7,7 @@ import { defaultConfig, projectRule, PROMPT_CURSORS, SECTIONS } from "../../src/
 
 describe("prompt.cursor", () => {
   test("Default: a block after the end of the text and a bar inside it", () => {
-    expect(defaultConfig().prompt).toEqual({ cursor: "block_at_end", keep_drafts: true });
+    expect(defaultConfig().prompt).toEqual({ cursor: "block_at_end", enter_while_running: "steer", keep_drafts: true });
     expect(PROMPT_CURSORS).toEqual(["bar", "block", "block_at_end"]);
   });
 
@@ -28,7 +28,7 @@ describe("prompt.cursor", () => {
     expect(text).toMatch(/^ {2}"prompt": \{\n {4}\/\/ The shape of the cursor in the prompt box:/m);
     expect(text).toContain('"cursor": "block_at_end"');
     for (const value of PROMPT_CURSORS) expect(text).toContain(`"${value}" - `);
-    expect(SECTIONS.prompt.parse(undefined)).toEqual({ cursor: "block_at_end", keep_drafts: true });
+    expect(SECTIONS.prompt.parse(undefined)).toEqual({ cursor: "block_at_end", enter_while_running: "steer", keep_drafts: true });
   });
 
   test("a project file may set it", () => {

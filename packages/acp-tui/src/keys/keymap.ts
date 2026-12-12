@@ -12,7 +12,9 @@
 // while text is selected) and `find` (the find bar) are always mounted. `slash` (the slash menu's
 // completion key) is a layer above `overlay` on the same box, acting only while the slash menu is
 // open, so one key (Tab) can mean one thing there and another in the other lists.
-export const KEY_CONTEXTS = ["global", "prompt", "card", "overlay", "slash", "elicitation", "selection", "find"] as const;
+// `queue` (queue-and-steer): the queue rows' selection, a layer on the prompt box above its own context,
+// acting only while a row is selected (Up on an empty prompt box selects one).
+export const KEY_CONTEXTS = ["global", "prompt", "card", "overlay", "slash", "elicitation", "selection", "find", "queue"] as const;
 export type KeyContext = (typeof KEY_CONTEXTS)[number];
 
 /**
@@ -32,6 +34,7 @@ export const KEY_SCOPES: { readonly [C in KeyContext]: string | null } = {
   elicitation: "shortcuts apply while it is open",
   selection: null,
   find: "shortcuts apply while it is open",
+  queue: "shortcuts apply while a queued prompt is selected",
 };
 
 /** The actions each context offers. Handlers live with the code that owns the context. */
@@ -131,6 +134,12 @@ export const KEY_ACTIONS = {
     "cut",
     "undo",
     "redo",
+    // queue-and-steer (spec tui-keymap "Queue and steer actions"): `queue` (Tab) adds the draft to
+    // the queue while a turn runs (with a card open it moves focus to the card, as before); `steer`
+    // (no key: Enter's `submit` steers while a turn runs, by `prompt.enter_while_running`) steers
+    // the running turn with the draft.
+    "queue",
+    "steer",
   ],
   // The permission card: a digit selects an option, Left and Right move the selection, Enter
   // answers with the selected option (decision 1 by Marcus before apply); Esc returns to the
@@ -205,6 +214,10 @@ export const KEY_ACTIONS = {
   // position, Tab closes it and selects the hit (focus in the prompt box), Ctrl+U clears the
   // query; other printable keys type.
   find: ["next", "previous", "close", "conversation", "clear"],
+  // The queue rows' selection (src/app/QueueRows.tsx): Up and Down move, `edit` (Enter) puts the row
+  // in the prompt box, `delete` (Delete, Backspace) removes it, `steer` (s) steers it into the
+  // running turn, `back` (Esc) returns to the prompt box.
+  queue: ["up", "down", "edit", "delete", "steer", "back"],
 } as const satisfies Record<KeyContext, readonly string[]>;
 
 export type KeyAction<C extends KeyContext = KeyContext> = (typeof KEY_ACTIONS)[C][number];
@@ -270,6 +283,8 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     cut: "Cut the selection",
     undo: "Undo the last edit",
     redo: "Redo the edit",
+    queue: "Queue the prompt for the next turn (while a turn runs)",
+    steer: "Steer the running turn with the prompt",
   },
   card: {
     choose1: "Select option 1",
@@ -343,6 +358,14 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     close: "Close find and return to where you were",
     conversation: "Close find and select the hit",
     clear: "Clear the query",
+  },
+  queue: {
+    up: "Previous queued prompt",
+    down: "Next queued prompt, or back to the prompt box",
+    edit: "Edit the queued prompt",
+    delete: "Delete the queued prompt",
+    steer: "Steer the running turn with the queued prompt",
+    back: "Back to the prompt box",
   },
 };
 
@@ -424,6 +447,7 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "ctrl+y": "redo",
     "ctrl+shift+z": "redo",
     "super+shift+z": "redo",
+    tab: "queue",
   },
   card: {
     "1": "choose1",
@@ -507,6 +531,15 @@ export const DEFAULT_KEY_MAP_INPUT = {
     escape: "close",
     tab: "conversation",
     "ctrl+u": "clear",
+  },
+  queue: {
+    up: "up",
+    down: "down",
+    return: "edit",
+    delete: "delete",
+    backspace: "delete",
+    s: "steer",
+    escape: "back",
   },
 } as const satisfies KeyMapInput;
 
@@ -645,6 +678,7 @@ export function keysFor<C extends KeyContext>(map: KeyMap, context: C, action: K
 const MODIFIER_LABELS: Record<string, string> = { meta: "alt" };
 const NAME_LABELS: Record<string, string> = {
   return: "enter",
+  delete: "del",
   escape: "esc",
   linefeed: "ctrl+j",
   pageup: "pgup",

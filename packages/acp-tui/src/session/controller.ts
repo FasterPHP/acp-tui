@@ -63,6 +63,13 @@ export type PromptSettlement =
   | { readonly kind: "error"; readonly message: string; readonly paseo: PaseoErrorKind | null }
   | { readonly kind: "closed" };
 
+/** `prompt`'s options: `onSettled` hears how the prompt ended; `receipt` marks a message sent as a
+ *  new prompt because its steer found the turn ended (drawn `sent as a new prompt`). */
+export interface PromptOptions {
+  readonly onSettled?: (settlement: PromptSettlement) => void;
+  readonly receipt?: "sent_as_new_prompt";
+}
+
 /**
  * What became of a steer (`steer`): `injected` (the harness took it into the running turn; the
  * message is already in the conversation, marked steered); `promptRequired` (no turn was running,
@@ -157,7 +164,7 @@ export interface SessionController {
    * the caller (the composer) knows to keep the text (spec "Submit while running"), while the
    * session is being opened (`opening`), and before it exists.
    */
-  prompt(text: string, links?: readonly ResourceLinkBlock[], options?: { readonly onSettled?: (settlement: PromptSettlement) => void }): PromptResult;
+  prompt(text: string, links?: readonly ResourceLinkBlock[], options?: PromptOptions): PromptResult;
   /**
    * Steers the running turn with `text` and `links` (built as `prompt`'s blocks): the request
    * `_session/steering` with the opt-in `_meta.steering.idleBehavior: "promptRequired"`, so a steer
@@ -760,7 +767,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
 
       steersOutstanding: () => core.steersOutstanding,
 
-      prompt(text: string, links: readonly ResourceLinkBlock[] = [], promptOptions?: { readonly onSettled?: (settlement: PromptSettlement) => void }): PromptResult {
+      prompt(text: string, links: readonly ResourceLinkBlock[] = [], promptOptions?: PromptOptions): PromptResult {
         const session = core.session;
         if (session.opening !== null) return { accepted: false, reason: "opening" };
         // Refused here, before the bridge's own `turn_running` refusal, so nothing is sent.
@@ -777,7 +784,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
             // a listener never breaks the session
           }
         };
-        dispatch({ type: "prompt_sent", text, at: now() });
+        dispatch({ type: "prompt_sent", text, at: now(), ...(promptOptions?.receipt ? { receipt: promptOptions.receipt } : {}) });
         logger.log({ event: "prompt_request", sessionId });
         void conn.prompt({ sessionId, prompt: [{ type: "text", text }, ...links] }).then(
           (response) => {

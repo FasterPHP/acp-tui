@@ -21,6 +21,8 @@ import { WindowedConversation } from "../conversation/window/WindowedConversatio
 import { AppContext, type AppContextValue } from "./context.ts";
 import { PermissionCard } from "./PermissionCard.tsx";
 import { PromptBox } from "./PromptBox.tsx";
+import { createPromptQueue, type PromptQueue } from "../session/queue.ts";
+import type { QueueView } from "../layout/view.ts";
 import { Splash } from "./Splash.tsx";
 
 /** The app's block for each region of the layout. */
@@ -108,6 +110,35 @@ export function App(props: AppProps): JSX.Element {
     logger: props.context.logger,
   });
   const keys: KeysContextValue = { keymap, keyMap, controller };
+  // The prompt queue (session/queue.ts): the one `run.tsx` made, or one over the store and the
+  // actions (tests). Its notices are the key controller's timed ones. The context is extended
+  // through its prototype, so getters on the given context (the cursor colour) stay live.
+  const given = props.context;
+  const ownQueue: PromptQueue | null = given.queue
+    ? null
+    : createPromptQueue({
+        host: {
+          session: () => given.store.snapshot(),
+          onChange: (listener) => given.store.onChange(listener),
+          prompt: (text, links, options) => given.actions.prompt(text, links, options),
+          steering: () => given.actions.steering?.() ?? false,
+          steer: (text, links) => given.actions.steer?.(text, links) ?? Promise.resolve({ outcome: "refused", reason: "no_steering" }),
+          steersOutstanding: () => given.actions.steersOutstanding?.() ?? 0,
+        },
+        enterWhileRunning: () => config?.config().prompt.enter_while_running ?? "steer",
+        logger: given.logger,
+      });
+  const queue = given.queue ?? ownQueue!;
+  queue.setNotifier((text, token) => controller.notify(text, token));
+  const context: AppContextValue = ownQueue ? Object.assign(Object.create(given) as AppContextValue, { queue }) : given;
+  // What the hints read of the queue (spec tui-layout "Queue key hints").
+  const queueView = (): QueueView => ({
+    count: queue.items().length,
+    paused: queue.paused() !== null,
+    selected: queue.selected() !== null,
+    enterSteers: queue.enterSteers(),
+    canSteer: queue.canSteer(),
+  });
   // Hints name the keys of the key map in use and the presses of the `interrupt` setting in use
   // (spec tui-keymap "Bindings are data"). A memo: a reloaded key map (a live one) or setting
   // re-runs it.
@@ -123,12 +154,14 @@ export function App(props: AppProps): JSX.Element {
   onCleanup(() => {
     removeGlobal();
     removeLoaded();
+    queue.setNotifier(null);
+    ownQueue?.dispose();
     controller.dispose();
   });
   return (
-    <AppContext.Provider value={props.context}>
+    <AppContext.Provider value={context}>
       <KeysContext.Provider value={keys}>
-        <Screen layout={props.layout} view={{ ...props.context.store.view(), hints: hints(), configProblems: configProblems() }} theme={props.context.theme} blocks={blocks()} />
+        <Screen layout={props.layout} view={{ ...props.context.store.view(), hints: hints(), configProblems: configProblems(), queue: queueView() }} theme={props.context.theme} blocks={blocks()} />
         {props.overlay?.()}
       </KeysContext.Provider>
     </AppContext.Provider>
