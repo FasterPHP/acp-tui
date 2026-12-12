@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew.
+
+### Breaking changes
+
+- The turn-end line's context part is now the turn's growth, `ctx +12k`, instead of the absolute figure (`ctx 38k/200k`). It is left out when there is no earlier figure to count from, such as a new session's first turn. The absolute figure is still in the prompt box's gauge.
+- Draft files are now version 2, holding queued prompts beside the draft. An older acp-tui leaves a version 2 file unread (the draft is not lost, only not restored by it).
+
+### Queue and steer
+
+- While a turn runs, Enter steers the turn where the harness advertises steering (`_session/steering`, served by the Claude Code and Codex adapters): the message joins the running turn, is drawn there with a muted `steered` beneath it, and the turn still ends once. A steer that arrives just after the turn ended is sent as a new prompt (`sent as a new prompt`). Where the harness does not steer, Enter queues the prompt, with a notice once per session. The setting `prompt.enter_while_running` (`steer` or `queue`) swaps Enter's role.
+- Tab queues the prompt while a turn runs. Queued prompts are shown as rows above the prompt box (at most three, then `+N more`; one row in a short pane) and sent one per turn, in order, when a turn ends normally.
+- The queue pauses after an interrupt, an error, a refusal, `max_tokens`, or when the harness exits, so a follow-up never fires into a failed state. Enter on an empty prompt resumes it; a new prompt sent while it is paused leaves it paused.
+- Up on an empty prompt selects the queue: Enter edits a row in place, Delete or Backspace removes it, `s` steers it now, Esc goes back. `queue` and `steer` are actions you can bind to other keys.
+- A steer the harness never answers (30 seconds) is not sent again: it goes back to the head of the queue, which pauses, since the harness may already have taken it.
+- An agent slash command typed during a turn is queued, never steered; acp-tui's own commands still run at once.
+- Through Paseo, a prompt typed while another client's turn runs is queued and sent when that turn ends. If another client starts a turn first, the queue pauses with the prompt at its head instead of showing an error.
+- Queued prompts are kept with the draft when you leave a session, and restored paused when you come back, never sent on their own; "Move this session to Paseo" carries them over. Where the draft is not kept, they are printed after it at exit under `queued (not sent):`.
+
+### Other changes
+
+- The terminal title shows `○` (`~` with the `ascii` glyphs) while a turn runs, including a run of queued turns and another Paseo client's turn, so a busy tab can be told from a finished one (`●`). The permission marker still wins. `title.busy_marker: false` turns it off; the glyph is `title.busy`.
+- The debug log records whether the harness advertises steering, and each steer's outcome and the queue's sends and pauses, never their text.
+
 ## 0.11.0
 
 acp-tui moves to version 2.14.0 of the Agent Client Protocol library. Nothing changes on screen.
