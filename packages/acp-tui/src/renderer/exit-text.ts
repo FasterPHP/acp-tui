@@ -63,10 +63,15 @@ export interface ExitTextInput {
   /** The prompt box's draft when it was not kept (spec tui-screen "Unsent draft in the exit text");
    *  default none. */
   readonly draft?: string | null;
+  /** The queued prompts not kept, oldest first, printed after the draft; default none. */
+  readonly queued?: readonly string[];
 }
 
 /** The label of the unsent draft's block. */
 export const DRAFT_LABEL = "draft (not sent):";
+
+/** The label of the queued prompts not kept (spec tui-screen "Unsent draft in the exit text"). */
+export const QUEUED_LABEL = "queued (not sent):";
 
 /** The draft's lines for the exit text: sanitised as all exit text is, tabs expanded to spaces at
  *  eight-column stops, no other control character, every line whole (never cut or wrapped). Null
@@ -119,5 +124,10 @@ export function exitText(mode: ExitPrint, input: ExitTextInput): string {
   }
   const draft = draftLines(input.draft);
   if (draft !== null) lines.push(...(lines.length === 0 ? [] : [""]), DRAFT_LABEL, ...draft);
+  const queued = (input.queued ?? []).map((text) => draftLines(text)).filter((l): l is string[] => l !== null);
+  if (queued.length > 0) {
+    lines.push(...(lines.length === 0 ? [] : [""]), QUEUED_LABEL);
+    queued.forEach((prompt, i) => lines.push(...(i === 0 ? [] : [""]), ...prompt));
+  }
   return lines.length === 0 ? "" : `\r${lines.map((l) => `${l}\n`).join("")}`;
 }

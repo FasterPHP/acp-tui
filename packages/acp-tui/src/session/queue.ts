@@ -15,16 +15,23 @@ import type { StopReason } from "@agentclientprotocol/sdk";
 import type { Item, Session } from "acp-model";
 import { NULL_LOGGER, type DebugLogger } from "../log.ts";
 import type { TokenName } from "../theme/index.ts";
-import type { PromptResult, PromptSettlement, ResourceLinkBlock, SteerOutcome } from "./controller.ts";
-import type { DraftMention } from "./drafts.ts";
+import type { PromptOptions, PromptResult, PromptSettlement, ResourceLinkBlock, SteerOutcome } from "./controller.ts";
+import type { DraftMention, KeptPrompt } from "./drafts.ts";
 import type { SessionChange } from "./store.ts";
 
-/** One queued prompt: the text as typed, its intact mentions (for editing) and their links. */
+/** One queued prompt: the text as typed, its intact mentions (for editing) and their links (null for
+ *  a prompt restored from a draft file: rebuilt from the mentions when it is sent). */
 export interface QueueItem {
   readonly id: number;
   readonly text: string;
   readonly mentions: readonly DraftMention[];
-  readonly links: readonly ResourceLinkBlock[];
+  readonly links: readonly ResourceLinkBlock[] | null;
+}
+
+/** A session's queue taken out (to be kept with the draft) or put back (a switch that failed). */
+export interface QueueSnapshot {
+  readonly items: readonly QueueItem[];
+  readonly paused: PauseReason | null;
 }
 
 /** A steer sent (or waiting to be sent) and not yet answered: drawn as a `steering…` row. */
@@ -63,11 +70,13 @@ export interface QueueHost {
   /** Every reducer step of the session shown, with the one before it. */
   onChange(listener: (change: SessionChange) => void): () => void;
   /** Sends a prompt; null while the harness is still starting. */
-  prompt(text: string, links: readonly ResourceLinkBlock[], options: { readonly onSettled?: (settlement: PromptSettlement) => void; readonly receipt?: "sent_as_new_prompt" }): PromptResult | null;
+  prompt(text: string, links: readonly ResourceLinkBlock[], options: PromptOptions): PromptResult | null;
   /** Whether the harness advertised steering. */
   steering(): boolean;
   steer(text: string, links: readonly ResourceLinkBlock[]): Promise<SteerOutcome>;
   steersOutstanding(): number;
+  /** The `resource_link` blocks of a restored prompt's mentions, against the session's directory. */
+  links?(text: string, mentions: readonly DraftMention[]): ResourceLinkBlock[];
 }
 
 export interface PromptQueueOptions {
@@ -87,6 +96,11 @@ export const FOREIGN_TURN_QUEUED_NOTICE = "a turn is already running on another 
 export const STEER_UNANSWERED_NOTICE = "steer not confirmed: the harness did not answer; queued, paused";
 /** A queued prompt the bridge refused because another client started a turn first. */
 export const REFUSED_SEND_NOTICE = "another client's turn started first; queued, paused";
+
+/** The notice when a kept queue is restored (spec tui-sessions "Kept queue restored paused"). */
+export function keptQueueNotice(count: number): string {
+  return `${count} queued ${count === 1 ? "prompt" : "prompts"} kept; enter to resume`;
+}
 
 /** `not steered: <reason>; queued` (spec tui-queue "One receipt per message"). */
 export function notSteeredNotice(reason: string): string {
@@ -154,6 +168,22 @@ export interface PromptQueue {
   pending(): boolean;
   onPending(listener: () => void): () => void;
   setNotifier(notify: ((text: string, token?: TokenName) => void) | null): void;
+  /** Takes a session's items out (kept with its draft when it is left), with the pause state;
+   *  the selection and any edit end. */
+  take(sessionId: string): QueueSnapshot;
+  /** Puts taken items back exactly as they were, ahead of any queued since (a switch that failed). */
+  put(sessionId: string, snapshot: QueueSnapshot): void;
+  /** Adds prompts kept in a draft file to a session's queue, paused (never sent on its own). */
+  restore(sessionId: string, prompts: readonly KeptPrompt[]): void;
+  /** Moves a session's queue to another session ID (a move to Paseo). */
+  rename(from: string, to: string): void;
+  /** A session's items now (none for an unknown session). */
+  peek(sessionId: string): readonly QueueItem[];
+  /** Leaving the session: an edit in progress ends, the row taking the box's text (or unchanged when
+   *  the box is empty); true when there was one, so the box's text is not also a draft. */
+  endEditForLeave(draft: QueueDraft | null): boolean;
+  /** Exit: nothing more is sent (the queue is printed or kept). */
+  stop(): void;
   dispose(): void;
 }
 
@@ -181,6 +211,7 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
   let nextId = 1;
   let lastPending = false;
   let disposed = false;
+  let stopped = false;
 
   const keyOf = (session: Session): string => session.id ?? "";
   const current = (): SessionQueue => {
@@ -223,13 +254,13 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
 
   /** Sends the first item that is not being edited, when the queue is due and may send. */
   function trySend(q: SessionQueue): void {
-    if (disposed || q !== current() || !q.due) return;
+    if (disposed || stopped || q !== current() || !q.due) return;
     if (q.paused !== null) return void (q.due = false);
     if (host.steersOutstanding() > 0) return;
     if (!idleForSend()) return;
     const item = q.items.find((i) => i.id !== q.editing);
     if (!item) return void (q.due = false);
-    const result = host.prompt(item.text, item.links, { onSettled: (s) => settledFromQueue(q, item, s) });
+    const result = host.prompt(item.text, linksOf(item), { fromQueue: true, onSettled: (s) => settledFromQueue(q, item, s) });
     if (result === null || !result.accepted) return; // still opening or starting: the next change retries
     q.due = false;
     q.items = q.items.filter((i) => i.id !== item.id);
@@ -238,7 +269,19 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
     changed();
   }
 
-  /** A prompt sent from the queue that another Paseo client's turn beat: back to the head, paused. */
+  const linksOf = (item: { readonly text: string; readonly mentions: readonly DraftMention[]; readonly links: readonly ResourceLinkBlock[] | null }): readonly ResourceLinkBlock[] =>
+    item.links ?? host.links?.(item.text, item.mentions) ?? [];
+  const queueOf = (sessionId: string): SessionQueue => {
+    let q = queues.get(sessionId);
+    if (!q) {
+      q = emptyQueue();
+      queues.set(sessionId, q);
+    }
+    return q;
+  };
+
+  /** A prompt sent from the queue that another Paseo client's turn beat: back to the head, paused
+   *  (the controller withdrew its message from the conversation, so it is shown once, here). */
   function settledFromQueue(q: SessionQueue, item: QueueItem, settlement: PromptSettlement): void {
     if (settlement.kind !== "error" || settlement.paseo !== "turn_running") return;
     q.items = [item, ...q.items.filter((i) => i.id !== item.id)];
@@ -247,18 +290,18 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
     changed();
   }
 
-  function enqueue(q: SessionQueue, draft: QueueDraft, head = false): QueueItem {
+  function enqueue(q: SessionQueue, draft: QueueDraft | QueueItem, head = false): QueueItem {
     const item: QueueItem = { id: nextId++, text: draft.text, mentions: draft.mentions, links: draft.links };
     q.items = head ? [item, ...q.items] : [...q.items, item];
     changed();
     return item;
   }
 
-  function steer(q: SessionQueue, draft: QueueDraft): void {
+  function steer(q: SessionQueue, draft: QueueDraft | QueueItem): void {
     const row: SteeringRow = { id: nextId++, text: draft.text };
     q.steering = [...q.steering, row];
     changed();
-    void host.steer(draft.text, draft.links).then((outcome) => {
+    void host.steer(draft.text, linksOf(draft)).then((outcome) => {
       q.steering = q.steering.filter((r) => r.id !== row.id);
       switch (outcome.outcome) {
         case "injected":
@@ -267,7 +310,7 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
           // The turn had ended: sent as a new prompt, ahead of the queue, unless the queue paused
           // meanwhile (an interrupt) or another turn is running now.
           if (q.paused === null && q === current() && idleForSend()) {
-            const result = host.prompt(draft.text, draft.links, { receipt: "sent_as_new_prompt" });
+            const result = host.prompt(draft.text, linksOf(draft), { receipt: "sent_as_new_prompt" });
             if (result?.accepted) {
               q.due = false;
               break;
@@ -444,6 +487,58 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
     },
     setNotifier(fn) {
       notify = fn;
+    },
+    take(sessionId) {
+      const q = queues.get(sessionId);
+      if (!q) return { items: [], paused: null };
+      const snapshot: QueueSnapshot = { items: q.items, paused: q.paused };
+      q.items = [];
+      q.paused = null;
+      q.selected = null;
+      q.editing = null;
+      q.due = false;
+      changed();
+      return snapshot;
+    },
+    put(sessionId, snapshot) {
+      if (snapshot.items.length === 0) return;
+      const q = queueOf(sessionId);
+      q.items = [...snapshot.items, ...q.items];
+      q.paused = snapshot.paused ?? q.paused;
+      changed();
+    },
+    restore(sessionId, prompts) {
+      if (prompts.length === 0) return;
+      const q = queueOf(sessionId);
+      q.items = [...q.items, ...prompts.map((p) => ({ id: nextId++, text: p.text, mentions: p.mentions, links: null }))];
+      q.due = false;
+      if (q.paused === null) {
+        q.paused = "restored";
+        logger.log({ event: "queue_paused", reason: "restored", items: q.items.length });
+      }
+      changed();
+    },
+    rename(from, to) {
+      const q = queues.get(from);
+      if (!q || from === to) return;
+      queues.delete(from);
+      const there = queues.get(to);
+      if (there) {
+        there.items = [...q.items, ...there.items];
+        there.paused ??= q.paused;
+      } else queues.set(to, q);
+      changed();
+    },
+    peek: (sessionId) => queues.get(sessionId)?.items ?? [],
+    endEditForLeave(draft) {
+      const q = current();
+      if (q.editing === null) return false;
+      if (draft !== null && draft.text.trim() !== "") api.finishEdit(draft);
+      else api.cancelEdit();
+      return true;
+    },
+    stop() {
+      stopped = true;
     },
     dispose() {
       disposed = true;

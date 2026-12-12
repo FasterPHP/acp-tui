@@ -139,7 +139,7 @@ describe("the draft store", () => {
     test("not JSON, a torn file, another version, another session and a missing text are ignored", () => {
       const dir = join(scratch(), "drafts");
       const store = createDraftStore({ dir });
-      for (const body of ['{"version":1,"harness":"fa', "null", "[]", { ...good, version: 2 }, { ...good, sessionId: "other" }, { ...good, harness: "other" }, { ...good, text: 5 }]) {
+      for (const body of ['{"version":1,"harness":"fa', "null", "[]", { ...good, version: 3 }, { ...good, sessionId: "other" }, { ...good, harness: "other" }, { ...good, text: 5 }]) {
         plant(dir, KEY, body);
         expect(store.load(KEY)).toBeNull();
       }
@@ -355,7 +355,7 @@ describe("the draft keeper", () => {
     const handle = box(draft("for a"));
     keepable.k.bind(handle);
     const snapshot = keepable.k.leave(current({ answered: true }) as never);
-    expect(snapshot?.text).toBe("for a");
+    expect(snapshot.draft?.text).toBe("for a");
     expect(handle.value).toBeNull();
     expect(keepable.store.load(KEY)?.text).toBe("for a");
 

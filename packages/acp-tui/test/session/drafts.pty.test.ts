@@ -39,7 +39,7 @@ describe("keeping a draft when a session is left (tasks 7.1)", () => {
     expect(await s.wait(10000)).toBe(0);
     expect(d.text("s-0")).toBe("fix the\ntests");
     const body = JSON.parse(readFileSync(d.file("s-0"), "utf8"));
-    expect(body).toMatchObject({ version: 1, harness: "fake", sessionId: "s-0", cursor: 13, mentions: [] });
+    expect(body).toMatchObject({ version: 2, harness: "fake", sessionId: "s-0", cursor: 13, mentions: [] });
     expect(statSync(d.file("s-0")).mode & 0o777).toBe(0o600);
     expect(statSync(d.dir).mode & 0o777).toBe(0o700);
     expect(d.indexText()).not.toContain("fix the");
