@@ -24,9 +24,10 @@ export interface TerminalSignalsOptions {
   /** `title.busy_marker`, read at each change and followed on a reload (default: on). */
   readonly busyMarker?: () => boolean;
   /**
-   * The part of the busy marker the session model does not know: true while an unpaused queue is
-   * between a turn's end and its next send. The title ORs it with the turn's own state (title.ts
-   * `turnRunning`), and is set again whenever `onPending` fires. Default: never pending.
+   * The part of the busy marker the session model does not know: true while the queue is unpaused
+   * and has items, during a turn as well, so the marker holds across a turn's end and the next
+   * send with no flicker. The title ORs it with the turn's own state (title.ts `turnRunning`), and
+   * is set again whenever `onPending` fires. Default: never pending.
    */
   readonly busy?: { pending(): boolean; onPending(listener: () => void): () => void };
   /** The directory the session starts in, for the title until the session reports its own. */
