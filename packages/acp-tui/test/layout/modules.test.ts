@@ -365,3 +365,28 @@ describe("dirs", () => {
     expect(MODULES.dirs.defaults.priority).toBeLessThan(MODULES.cwd.defaults.priority);
   });
 });
+
+describe("queue key hints (queue-and-steer; spec tui-layout \"Queue key hints\")", () => {
+  const queue = (over: Partial<NonNullable<SessionView["queue"]>> = {}) => ({ count: 0, paused: false, selected: false, enterSteers: false, canSteer: false, ...over });
+
+  test("running on a steering harness with a draft: enter steer and tab queue beside the interrupt key", () => {
+    const v = { ...view({ turnState: "running" }, { promptEmpty: false }), queue: queue({ enterSteers: true }) };
+    expect(text("hints", v)).toBe("esc esc interrupt  enter steer  tab queue");
+  });
+
+  test("paused queue, idle, empty prompt box: enter resume queue and up queue", () => {
+    const v = { ...view({ turnState: "idle" }, { promptEmpty: true }), queue: queue({ count: 2, paused: true }) };
+    expect(text("hints", v)).toContain("enter resume queue  up queue");
+  });
+
+  test("a selected queue row shows only its keys; `s steer now` only where it can steer", () => {
+    const v = { ...view({ turnState: "running" }, { promptEmpty: true }), queue: queue({ count: 2, selected: true }) };
+    expect(text("hints", v)).toBe("enter edit  del delete  esc back");
+    expect(text("hints", { ...v, queue: queue({ count: 2, selected: true, canSteer: true }) })).toBe("enter edit  del delete  s steer now  esc back");
+  });
+
+  test("idle with an empty queue names no enter key", () => {
+    const v = { ...view({ turnState: "idle" }, { promptEmpty: false }), queue: queue() };
+    expect(text("hints", v)).not.toContain("enter");
+  });
+});

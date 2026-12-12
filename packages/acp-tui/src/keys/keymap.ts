@@ -34,7 +34,7 @@ export const KEY_SCOPES: { readonly [C in KeyContext]: string | null } = {
   elicitation: "shortcuts apply while it is open",
   selection: null,
   find: "shortcuts apply while it is open",
-  queue: "shortcuts apply while a queued prompt is selected",
+  queue: "shortcuts apply while one is selected",
 };
 
 /** The actions each context offers. Handlers live with the code that owns the context. */
