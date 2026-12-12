@@ -62,7 +62,7 @@ describe("defaults (design D2)", () => {
       busy: { track_percent: 40, style: "gap" },
       activity: { linger_seconds: 1.5 },
       models: { group_by_provider: true, provider_separator: " / " },
-      title: { format: "{dir}{counter}" },
+      title: { format: "{dir}{counter}", busy_marker: true },
       markdown: { heading_markers: false, table_min_column_width: 10, code_wrap: "word", table_row_rules: "auto" },
       tool_output: { snippet_rows: 10 },
       cards: { padding: { rows: 1, columns: 2 } },

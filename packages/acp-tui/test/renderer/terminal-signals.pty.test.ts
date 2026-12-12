@@ -28,6 +28,8 @@ const TITLE_POP = "\x1b[23;0t";
 const TITLE_PUSH = "\x1b[22;0t";
 const FOCUS_IN = "\x1b[I";
 const FOCUS_OUT = "\x1b[O";
+/** The `unicode` set's busy marker (`title.busy`). */
+const BUSY = "\u25cb";
 
 let session: PtySession | undefined;
 afterEach(async () => {
@@ -106,8 +108,9 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     s.sendKeys({ text: "hello" }, "Enter");
     await s.waitFor(/end turn/, 15000);
     await Bun.sleep(300);
-    // The agent reported its title, and the tab stays the directory's name.
-    expect(titles(s.rawOutput())).toEqual([name]);
+    // The agent reported its title, and the tab stays the directory's name (with the busy marker
+    // while the turn ran).
+    expect(titles(s.rawOutput())).toEqual([name, `${BUSY} ${name}`, name]);
     expect(s.rawOutput().indexOf(TITLE_PUSH)).toBeLessThan(s.rawOutput().indexOf(`\x1b]0;${name}`));
   }, TIMEOUT);
 
@@ -117,6 +120,8 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     const s = start({ cwd, env: { TITLE_AGENT_TITLE: "Pool reuse", ...configEnv({ title: { format: "{dir}{counter} · {title}" } }) } });
     await s.waitFor(READY, 15000);
     await s.waitFor((p) => titles(p.rawOutput()).includes(name), 5000);
+    // Focused, so the turn's end adds no attention marker and the plain title follows the busy one.
+    s.write(FOCUS_IN);
     s.sendKeys({ text: "hello" }, "Enter");
     await s.waitFor((p) => titles(p.rawOutput()).includes(`${name} · Pool reuse`), 15000);
   }, TIMEOUT);
@@ -155,12 +160,12 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     await ask(s);
     await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `◊ ${name}`, 5000);
     await answer(s);
-    // The plain title follows the marked one once answered. The turn's end may then mark the
-    // unfocused title again (`● name`, attention.title_marker_seconds 0), so the wait looks at the
-    // titles written after the last marked one rather than at the newest title alone.
+    // The busy marker follows the permission marker once answered (the turn goes on). The turn's end
+    // may then mark the unfocused title again (`● name`, attention.title_marker_seconds 0), so the
+    // wait looks at the titles written after the last marked one rather than at the newest title.
     await s.waitFor((p) => {
       const all = titles(p.rawOutput());
-      return all.slice(all.lastIndexOf(`◊ ${name}`) + 1).includes(name);
+      return all.slice(all.lastIndexOf(`◊ ${name}`) + 1).includes(`${BUSY} ${name}`);
     }, 10000);
     await s.waitFor(READY, 10000);
   }, TIMEOUT);
@@ -178,7 +183,7 @@ describe("Terminal title (task 7.1; day-one-feedback task 9)", () => {
     const raw = s.rawOutput();
     for (const title of titles(raw)) {
       expect(title).not.toMatch(/[\x00-\x1f\x7f-\x9f]/);
-      expect(title.startsWith("acp-tui")).toBe(true);
+      expect(title.replace(`${BUSY} `, "").startsWith("acp-tui")).toBe(true);
     }
     expect(raw).not.toContain("\x1b]52");
     expect(raw).not.toContain("ZXZpbA==");
@@ -340,7 +345,7 @@ describe("Attention marker in the title (interface-feedback task 6.4)", () => {
     s.sendKeys({ text: "read both" }, "Enter");
     await s.waitFor(/Both files read/, 20000);
     await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `${DOT} ${name}`, 10000);
-    expect(titles(s.rawOutput())).toEqual([name, `${DOT} ${name}`]);
+    expect(titles(s.rawOutput())).toEqual([name, `${BUSY} ${name}`, `${DOT} ${name}`]);
     s.sendKeys({ text: "x" });
     await s.waitFor((p) => titles(p.rawOutput()).at(-1) === name, 5000);
   }, TIMEOUT);
@@ -356,7 +361,7 @@ describe("Attention marker in the title (interface-feedback task 6.4)", () => {
     await s.waitFor(/Both files read/, 20000);
     await s.waitFor(READY, 10000);
     await Bun.sleep(300);
-    expect(titles(s.rawOutput())).toEqual([name]);
+    expect(titles(s.rawOutput())).toEqual([name, `${BUSY} ${name}`, name]);
   }, TIMEOUT);
 
   test.skipIf(WINDOWS)("Focus in clears the marker where the terminal reports focus", async () => {
@@ -383,7 +388,7 @@ describe("Attention marker in the title (interface-feedback task 6.4)", () => {
     await s.waitFor(/Both files read/, 20000);
     await s.waitFor((p) => bells(p.rawOutput()) === 1, 10000);
     await Bun.sleep(300);
-    expect(titles(s.rawOutput())).toEqual([name]);
+    expect(titles(s.rawOutput())).toEqual([name, `${BUSY} ${name}`, name]);
   }, TIMEOUT);
 });
 
@@ -419,7 +424,7 @@ describe("Title marker threshold and the Paseo turn's end", () => {
     await s.waitFor(/Both files read/, 20000);
     await s.waitFor(READY, 10000);
     await Bun.sleep(300);
-    expect(titles(s.rawOutput())).toEqual([name]);
+    expect(titles(s.rawOutput())).toEqual([name, `${BUSY} ${name}`, name]);
   }, TIMEOUT);
 
   for (const word of ["foreign-in-turn-lost", "foreign-in-turn-other"]) {
@@ -440,6 +445,62 @@ describe("Title marker threshold and the Paseo turn's end", () => {
       await s.waitFor(/Paseo fake: again/, 10000);
     }, TIMEOUT);
   }
+});
+
+// queue-and-steer (spec tui-screen "Busy marker in the title", tui-config "Busy marker setting").
+describe("Busy marker in the title", () => {
+  const slowTurn = ["bun", FAKE_AGENT, "--scenario", "slow-turn", "--long-gap", "--delay-scale", "0.05"];
+
+  // Skipped on Windows: it reads raw bytes of the PTY stream (sequences, modes or titles), which ConPTY rewrites.
+  test.skipIf(WINDOWS)("Turn running, in the attention slot: {attention}{dir} reads ○name while the turn runs", async () => {
+    const cwd = tempDir();
+    const name = basename(cwd);
+    const s = start({ cwd, agent: slowTurn, env: configEnv({ title: { format: "{attention}{dir}" } }) });
+    await s.waitFor(READY, 15000);
+    s.write(FOCUS_IN);
+    s.sendKeys({ text: "read both" }, "Enter");
+    await s.waitFor((p) => titles(p.rawOutput()).at(-1) === `${BUSY}${name}`, 10000);
+    await s.waitFor(/Both files read/, 20000);
+    await s.waitFor((p) => titles(p.rawOutput()).at(-1) === name, 10000);
+  }, TIMEOUT);
+
+  test.skipIf(WINDOWS)("Foreign turn: a turn started on another Paseo client leads the title with ○ until it ends", async () => {
+    const cwd = tempDir();
+    const name = basename(cwd);
+    const paseo = ["bun", FAKE_AGENT, "--scenario", "paseo", "--paseo-on-open", "foreign", "--paseo-delay", "300"];
+    const s = start({ cwd, agent: paseo, env: configEnv({}) });
+    await s.waitFor((p) => titles(p.rawOutput()).includes(`${BUSY} ${name}`), 15000);
+    // Then the turn ends: the plain title, or the attention marker where the pane counts as unfocused.
+    await s.waitFor((p) => {
+      const all = titles(p.rawOutput());
+      const after = all.slice(all.lastIndexOf(`${BUSY} ${name}`) + 1);
+      return after.includes(name) || after.includes(`\u25cf ${name}`);
+    }, 15000);
+    await s.waitFor(/end turn/, 5000);
+  }, TIMEOUT);
+
+  test.skipIf(WINDOWS)("Turned off: with title.busy_marker false a turn leaves the title alone", async () => {
+    const cwd = tempDir();
+    const name = basename(cwd);
+    const s = start({ cwd, agent: slowTurn, env: configEnv({ title: { busy_marker: false } }) });
+    await s.waitFor(READY, 15000);
+    s.write(FOCUS_IN);
+    s.sendKeys({ text: "read both" }, "Enter");
+    await s.waitFor(/Both files read/, 20000);
+    await s.waitFor(READY, 10000);
+    await Bun.sleep(300);
+    expect(titles(s.rawOutput())).toEqual([name]);
+  }, TIMEOUT);
+
+  test.skipIf(WINDOWS)("ASCII set: the glyph set's busy marker is ~", async () => {
+    const cwd = tempDir();
+    const name = basename(cwd);
+    const s = start({ cwd, agent: slowTurn, env: configEnv({ glyphs: { set: "ascii" } }) });
+    await s.waitFor(READY, 15000);
+    s.write(FOCUS_IN);
+    s.sendKeys({ text: "read both" }, "Enter");
+    await s.waitFor((p) => titles(p.rawOutput()).includes(`~ ${name}`), 10000);
+  }, TIMEOUT);
 });
 
 describe("Mouse off in Zed (task 7.3)", () => {

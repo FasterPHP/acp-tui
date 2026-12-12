@@ -271,7 +271,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   const clipboardMode = (): ClipboardMode => config.config().clipboard;
   // The terminal title, attention signals and the wheel with the mouse off (renderer/terminal-signals.ts);
   // attention reads `attention.*` at each signal.
-  const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
+  const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, busyMarker: () => config.config().title.busy_marker, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
   // The command palette, the slash menu, the config pickers and key help (mvp-chrome-and-keys task
   // group 6; src/overlay/Overlay.tsx).
   // The `provider` option's picker before the first prompt of a new session through Paseo (spec

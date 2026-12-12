@@ -108,6 +108,24 @@ describe("Glyph registry (task 7.1)", () => {
     expect(resolveGlyphs({ set: "unicode", overrides: {} }).glyphs.titleAttention).toBe("\u25cf");
   });
 
+  test("title.busy is a hollow circle in unicode and nerd-font and a tilde in ascii", () => {
+    expect(GLYPH_NAMES).toContain("title.busy");
+    expect(GLYPH_SETS.unicode["title.busy"]).toBe("\u25cb");
+    expect(GLYPH_SETS.ascii["title.busy"]).toBe("~");
+    expect(GLYPH_SETS["nerd-font"]["title.busy"]).toBe("\u25cb");
+    expect(resolveGlyphs({ set: "unicode", overrides: {} }).glyphs.titleBusy).toBe("\u25cb");
+    expect(resolveGlyphs({ set: "ascii", overrides: {} }).glyphs.titleBusy).toBe("~");
+  });
+
+  test("title.busy may be overridden, but not blank, wider than one cell or the permission marker", () => {
+    expect(unicode({ "title.busy": "\u2026" }).glyphs.titleBusy).toBe("\u2026");
+    const blank = unicode({ "title.busy": " " });
+    expect(blank.problems).toEqual([{ name: "title.busy", message: expect.stringContaining("cannot be blank") }]);
+    expect(blank.glyphs.titleBusy).toBe("\u25cb");
+    expect(unicode({ "title.busy": MARKER }).problems).toEqual([{ name: "title.busy", message: expect.stringContaining("permission marker, which may not be used elsewhere") }]);
+    expect(unicode({ "title.busy": "ab" }).problems).toHaveLength(1);
+  });
+
   test("title.attention may be overridden, but not blank or the permission marker", () => {
     expect(unicode({ "title.attention": "!" }).glyphs.titleAttention).toBe("!");
     const blank = unicode({ "title.attention": " " });

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSession, type Session } from "acp-model";
 import { displayWidth } from "../../src/layout/segments.ts";
-import { installTerminalTitle, TITLE_COLUMNS, TITLE_MARKER, TITLE_POP, TITLE_PUSH, terminalTitle, titleOf, titlePart } from "../../src/renderer/title.ts";
+import { installTerminalTitle, TITLE_COLUMNS, TITLE_MARKER, TITLE_POP, TITLE_PUSH, terminalTitle, titleOf, titlePart, turnRunning } from "../../src/renderer/title.ts";
 import { createTitleSlots } from "../../src/renderer/title-slot.ts";
 
 const base = { title: null, agent: null, cwd: null, waiting: false, attention: false };
@@ -179,6 +179,145 @@ describe("the attention marker (interface-feedback)", () => {
   });
 });
 
+describe("the busy marker (queue-and-steer)", () => {
+  const dir = { ...base, cwd: "/work/acp-tui" };
+  const DOT = "\u25cf";
+  const BUSY = "\u25cb";
+
+  test("Turn running: the busy marker leads the default format", () => {
+    expect(terminalTitle({ ...dir, attention: false, busy: true })).toBe(`${BUSY} acp-tui`);
+    expect(terminalTitle({ ...dir, attention: false, busy: false })).toBe("acp-tui");
+  });
+
+  test("In the attention slot: {attention}{dir} gives the marker with no space", () => {
+    expect(terminalTitle({ ...dir, attention: false, busy: true, format: "{attention}{dir}" })).toBe(`${BUSY}acp-tui`);
+  });
+
+  test("precedence: the permission marker, then busy, then attention; one marker at a time", () => {
+    expect(terminalTitle({ ...dir, waiting: true, attention: true, busy: true })).toBe(`${TITLE_MARKER} acp-tui`);
+    expect(terminalTitle({ ...dir, attention: true, busy: true })).toBe(`${BUSY} acp-tui`);
+    expect(terminalTitle({ ...dir, attention: true, busy: true, format: "{dir} {attention}" })).toBe(`acp-tui ${BUSY}`);
+    expect(terminalTitle({ ...dir, attention: true, busy: false })).toBe(`${DOT} acp-tui`);
+  });
+
+  test("Override and the ascii set: the glyph given is the one shown", () => {
+    expect(terminalTitle({ ...dir, attention: false, busy: true }, TITLE_MARKER, DOT, "\u2026")).toBe("\u2026 acp-tui");
+    expect(terminalTitle({ ...dir, attention: false, busy: true }, TITLE_MARKER, DOT, "~")).toBe("~ acp-tui");
+  });
+
+  test("turnRunning: running and requires_action are busy, idle (a replayed history too) is not", () => {
+    const session = createSession();
+    expect(turnRunning(session)).toBe(false);
+    expect(turnRunning({ ...session, replaying: true })).toBe(false);
+    expect(turnRunning({ ...session, state: "running" })).toBe(true);
+    expect(turnRunning({ ...session, state: "requires_action" })).toBe(true);
+  });
+
+  describe("installed", () => {
+    function setup(options: { enabled?: () => boolean; queue?: boolean; attention?: () => boolean } = {}) {
+      let session: Session = { ...createSession(), cwd: "/work/acp-tui" };
+      const sessionListeners = new Set<(change: { session: Session }) => void>();
+      let queuePending = false;
+      const queueListeners = new Set<() => void>();
+      const titles: string[] = [];
+      const handle = installTerminalTitle(
+        { isDestroyed: false, setTerminalTitle: (t: string) => void titles.push(t) },
+        { snapshot: () => session, onChange: (l) => (sessionListeners.add(l), () => void sessionListeners.delete(l)) },
+        () => {},
+        {
+          ...(options.attention ? { attention: { pending: options.attention, onPending: () => () => {} } } : {}),
+          busy: {
+            ...(options.enabled ? { enabled: options.enabled } : {}),
+            ...(options.queue ? { pending: () => queuePending, onPending: (l: () => void) => (queueListeners.add(l), () => void queueListeners.delete(l)) } : {}),
+          },
+        },
+      );
+      const update = (patch: Partial<Session>) => {
+        session = { ...session, ...patch };
+        for (const l of sessionListeners) l({ session });
+      };
+      const queue = (value: boolean) => {
+        queuePending = value;
+        for (const l of queueListeners) l();
+      };
+      return { titles, update, queue, handle, queueListeners };
+    }
+
+    test("Turn running: set when the turn starts and cleared when it ends", () => {
+      const f = setup();
+      f.update({ state: "running" });
+      f.update({ state: "idle" });
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "acp-tui"]);
+    });
+
+    test("Foreign turn: a turn another client started (state running) shows the marker until it ends", () => {
+      const f = setup();
+      f.update({ state: "running", foreignTurn: { turnId: "t1", startedAt: 0, recovered: false } } as Partial<Session>);
+      f.update({ state: "idle", foreignTurn: null });
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "acp-tui"]);
+    });
+
+    test("Card wins, and the busy marker comes back once the request is answered", () => {
+      const f = setup();
+      f.update({ state: "running" });
+      f.update({ state: "requires_action" });
+      f.update({ state: "running" });
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, `${TITLE_MARKER} acp-tui`, `${BUSY} acp-tui`]);
+    });
+
+    test("Turn ends with attention pending: the attention marker follows the busy one", () => {
+      let pending = false;
+      const f = setup({ attention: () => pending });
+      f.update({ state: "running" });
+      pending = true;
+      f.update({ state: "idle" });
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, `${DOT} acp-tui`]);
+    });
+
+    test("Queued turn hides the finished marker: the queue keeps the marker between turns", () => {
+      let pending = false;
+      const f = setup({ queue: true, attention: () => pending });
+      f.update({ state: "running" });
+      // The turn ends unseen with one prompt queued: attention is pending, the queue about to send.
+      pending = true;
+      f.queue(true);
+      f.update({ state: "idle" });
+      // The queued prompt's turn starts, and the queue is empty.
+      f.update({ state: "running" });
+      f.queue(false);
+      f.update({ state: "idle" });
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, `${DOT} acp-tui`]);
+    });
+
+    test("Paused queue: a queue that stops sending clears the marker", () => {
+      const f = setup({ queue: true });
+      f.update({ state: "running" });
+      f.queue(true);
+      f.update({ state: "idle" });
+      f.queue(false);
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "acp-tui"]);
+    });
+
+    test("Turned off: no marker while a turn runs, and a reload applied by refresh", () => {
+      let on = false;
+      const f = setup({ enabled: () => on });
+      f.update({ state: "running" });
+      expect(f.titles).toEqual(["acp-tui"]);
+      on = true;
+      f.handle.refresh();
+      on = false;
+      f.handle.refresh();
+      expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "acp-tui"]);
+    });
+
+    test("restore stops following the queue", () => {
+      const f = setup({ queue: true });
+      f.handle.restore();
+      expect(f.queueListeners.size).toBe(0);
+    });
+  });
+});
+
 describe("titleOf", () => {
   const session = (patch: Partial<Session>): Session => ({ ...createSession(), ...patch });
 
@@ -223,7 +362,8 @@ describe("installTerminalTitle", () => {
     f.update({ title: "Pool reuse", updatedAt: "x" });
     f.update({ state: "requires_action" });
     f.update({ state: "running" });
-    expect(f.titles).toEqual(["acp-tui", "acp-tui · Pool reuse", `${TITLE_MARKER} acp-tui · Pool reuse`, "acp-tui · Pool reuse"]);
+    // Running again after the request: the busy marker (on by default) leads.
+    expect(f.titles).toEqual(["acp-tui", "acp-tui · Pool reuse", `${TITLE_MARKER} acp-tui · Pool reuse`, "\u25cb acp-tui · Pool reuse"]);
   });
 
   test("reassert writes the current title again, though it has not changed, from the session as it is now", () => {
