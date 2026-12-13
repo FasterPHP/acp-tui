@@ -72,6 +72,28 @@ describe("fake-agent steering options", () => {
     expect(logged).toEqual([{ method: "_session/steering", params: { sessionId: run.sessionId, promptBlockCount: 1, idleBehavior: "promptRequired" } }]);
   });
 
+  test("message IDs are unique across a session's turns, for slow-turn and for a steered turn", async () => {
+    const run = await start(["--steering"], "slow-turn", 0.01);
+    const ids = () =>
+      run.updates.flatMap((update) => (update.sessionUpdate === "agent_message_chunk" && update.messageId ? [update.messageId] : []));
+    const prompt = () => run.handle.conn.prompt({ sessionId: run.sessionId, prompt: [{ type: "text", text: "go" }] });
+    await prompt();
+    await prompt();
+    const plain = ids();
+    expect(plain.length).toBe(4);
+    expect(new Set(plain).size).toBe(4);
+    // Two steered turns after them.
+    for (let round = 0; round < 2; round += 1) {
+      const turn = prompt();
+      await run.waitFor(() => run.updates.some((update) => update.sessionUpdate === "tool_call_update") && ids().length > 4 + round * 2, "a message");
+      await run.steer("now");
+      await turn;
+    }
+    const all = ids();
+    expect(new Set(all).size).toBe(all.length);
+    expect(all.filter((id) => id.startsWith("steered-")).length).toBe(2);
+  });
+
   test("with no turn running: promptRequired with the opt-in whatever the option, startedNewTurn without it", async () => {
     const run = await start(["--steering", "--steer-outcome", "failed"]);
     expect(await run.steer("late")).toEqual({ outcome: "promptRequired", reason: "noRunningTurn" });

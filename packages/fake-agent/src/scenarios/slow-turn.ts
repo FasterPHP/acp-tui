@@ -39,7 +39,7 @@ export const slowTurnScenario: Scenario = {
 
     await ctx.send({
       sessionUpdate: "agent_message_chunk",
-      messageId: "slow-turn-start",
+      messageId: `slow-turn-start-${ctx.turnNumber}`,
       content: { type: "text", text: "Looking at the first file.\n" },
     });
     await toolStep("st-1", "Read src/Router.php", "in_progress");
@@ -52,7 +52,7 @@ export const slowTurnScenario: Scenario = {
     await toolStep("st-2", "Read src/Kernel.php", "completed");
     await ctx.send({
       sessionUpdate: "agent_message_chunk",
-      messageId: "slow-turn-end",
+      messageId: `slow-turn-end-${ctx.turnNumber}`,
       content: { type: "text", text: "Both files read.\n" },
     });
     return { stopReason: "end_turn" };

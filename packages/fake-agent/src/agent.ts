@@ -202,6 +202,8 @@ export function createFakeAgent(
   const turns = new Map<string, TurnState>();
   /** Sessions that have had their title update in this process (`--title-update`). */
   const titled = new Set<string>();
+  /** Prompt turns started per session, so message IDs stay unique across a session's turns. */
+  const turnNumbers = new Map<string, number>();
   /** The `--history` send of each new session; its first prompt waits for it. */
   const historySends = new Map<string, Promise<void>>();
   /** The scenario's `sessionStarted` send of each new session; its first prompt waits for it too. */
@@ -674,6 +676,8 @@ export function createFakeAgent(
       await startedSends.get(request.sessionId);
       const controller = new AbortController();
       const turn: TurnState = { controller, steered: [] };
+      const turnNumber = (turnNumbers.get(request.sessionId) ?? 0) + 1;
+      turnNumbers.set(request.sessionId, turnNumber);
       turns.set(request.sessionId, turn);
       const base = createScenarioContext(
         client,
@@ -686,6 +690,7 @@ export function createFakeAgent(
         longGap,
         tools,
         hold,
+        turnNumber,
       );
       // What the turn sends is kept (with the prompt as its first update), so
       // the session can be loaded again later in this process or, with
@@ -750,7 +755,7 @@ export function createFakeAgent(
           for (const [index, steeredText] of turn.steered.entries()) {
             const update: SessionUpdate = {
               sessionUpdate: "agent_message_chunk",
-              messageId: `steered-${request.sessionId}-${index + 1}`,
+              messageId: `steered-${request.sessionId}-${turnNumber}-${index + 1}`,
               content: { type: "text", text: `steered: ${steeredText}\n` },
             };
             recorded.push(update);
