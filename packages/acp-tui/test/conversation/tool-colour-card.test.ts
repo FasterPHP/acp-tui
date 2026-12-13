@@ -164,6 +164,20 @@ describe("unfenced read contents drawn as code", () => {
     expect(cells.at(-1)!.end).toBe(projection.text.length);
   });
 
+  test("OpenCode's read: the `Read file` line and the `N: ` numbers muted, the code highlighted, heights exact", () => {
+    const text = "Read file shop/pricing.py, lines 1-4\n1: import os\n2: \n3: def main():\n4:     return os.getcwd()";
+    const item = toolItem({ kind: "read", locations: [{ path: "shop/pricing.py" }], texts: [text] });
+    const l = layout(item);
+    const coloured = highlightRows(l.rows, standIn);
+    expect(tokensOf(coloured, "Read file shop/pricing.py, lines 1-4")).toEqual(["muted"]);
+    for (const n of ["1: ", "3: ", "4: "]) expect(tokensOf(coloured, n)).toEqual(["muted"]);
+    expect([...tokensOf(coloured, "import"), ...tokensOf(coloured, "def"), ...tokensOf(coloured, "return")]).toEqual(["code.keyword", "code.keyword", "code.keyword"]);
+    expect(projectItem(item).text).toBe(`tool\n\n${text}`);
+    for (const width of [20, 40, 80]) {
+      expect(toolCardHeight(fresh(item), width, true, DEFAULT_GLYPHS, true)).toBe(toolCardLayout(fresh(item), width, true, DEFAULT_GLYPHS, true).rows.length);
+    }
+  });
+
   test("Markdown file stays Markdown", () => {
     const l = layout(byId(TC.TOOL_COLOUR_IDS.readme!));
     expect(texts(l)).not.toContain("# Project");

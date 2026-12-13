@@ -128,8 +128,23 @@ describe("toolTextView", () => {
 
 describe("linePrefixes", () => {
   test("consecutive numbers with a tab or an arrow; leading spaces allowed", () => {
-    expect(linePrefixes("1\timport os\n2\t\n3\tx")).toEqual({ prefixes: [2, 2, 2], note: false });
-    expect(linePrefixes("  9→a\n 10→b")).toEqual({ prefixes: [4, 4], note: false });
+    expect(linePrefixes("1\timport os\n2\t\n3\tx")).toEqual({ prefixes: [2, 2, 2], note: false, header: false });
+    expect(linePrefixes("  9→a\n 10→b")).toEqual({ prefixes: [4, 4], note: false, header: false });
+  });
+  test("OpenCode's `N: ` lines after a `Read file` line", () => {
+    const code = "Read file shop/pricing.py, lines 1-3\n1: import os\n2: \n3: def f():";
+    expect(linePrefixes(code)).toEqual({ prefixes: [0, 3, 3, 3], note: false, header: true });
+    expect(linePrefixes("9: a\n10: b")).toEqual({ prefixes: [3, 4], note: false, header: false });
+    expect(linePrefixes("Read file x\n1: a\n[File truncated]")).toEqual({ prefixes: [0, 3, 0], note: true, header: true });
+    expect(linePrefixes("Read file x\n1: a\n2:")?.prefixes).toEqual([0, 3, 2]);
+  });
+  test("`N: ` near misses are refused", () => {
+    expect(linePrefixes("Read file x\n1: a\n3: b")).toBeNull();
+    expect(linePrefixes("Read file x\n1\ta\n2\tb")).toBeNull();
+    expect(linePrefixes("Read file x\nnot numbered")).toBeNull();
+    expect(linePrefixes("Read file x")).toBeNull();
+    expect(linePrefixes("1:a\n2:b")).toBeNull();
+    expect(linePrefixes("1: a\nb")).toBeNull();
   });
   test("an offset read from 120", () => {
     const code = Array.from({ length: 10 }, (_, i) => `${120 + i}\tline`).join("\n");

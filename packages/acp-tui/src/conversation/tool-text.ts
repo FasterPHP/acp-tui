@@ -15,7 +15,8 @@
 // 3. File contents: a bare fence on a call other than `execute` whose path names a bundled grammar,
 //    or the one unfenced text block of a `read` call whose path does (Auggie 1.x, the bridge). The
 //    code is highlighted in that language, with no label; a line-number prefix on every line
-//    (`<n><tab>` or `<n>→`, rising by one) is muted, as is a last bracketed line.
+//    (`<n><tab>`, `<n>→` or OpenCode's `<n>: `, rising by one) is muted, as is a last bracketed line
+//    and OpenCode's first line `Read file ...`.
 // 4. Anything else: Markdown, as before.
 //
 // The rule asks for the text's shape and the call's kind, path and status, never the harness.
@@ -83,21 +84,28 @@ export function toolFiletype(item: ToolCallItem): string | null {
 
 // -- Line-number prefixes (design D3) ----------------------------------------------------------
 
-const NUMBERED = /^ *(\d+)(\t|→)/;
+const NUMBERED = /^ *(\d+)(\t|→|: |:$)/;
 const NOTE = /^\[.*\]$/;
+/** OpenCode's first line of a read, before its `N: ` lines. */
+const READ_HEADER = /^Read file .+$/;
 
 /**
  * The line-number prefix of each line of `code`, or null: every line but an optional last
  * bracketed one starts with a number and a tab or `→`, the numbers rising by one from the first.
- * The note line's prefix is 0 (`note` true).
+ * The note line's prefix is 0 (`note` true). With the `N: ` separator (OpenCode), a first line
+ * `Read file ...` is also accepted, with prefix 0 (`header` true); the numbers then start on the
+ * second line.
  */
-export function linePrefixes(code: string): { readonly prefixes: readonly number[]; readonly note: boolean } | null {
+export function linePrefixes(
+  code: string,
+): { readonly prefixes: readonly number[]; readonly note: boolean; readonly header: boolean } | null {
   const lines = code.split("\n");
   const note = lines.length > 1 && NOTE.test(lines.at(-1)!);
   const numbered = note ? lines.length - 1 : lines.length;
-  const prefixes: number[] = [];
+  const header = numbered > 1 && READ_HEADER.test(lines[0]!) && /^ *\d+:( |$)/.test(lines[1]!);
+  const prefixes: number[] = header ? [0] : [];
   let expected = -1;
-  for (let i = 0; i < numbered; i++) {
+  for (let i = header ? 1 : 0; i < numbered; i++) {
     const m = NUMBERED.exec(lines[i]!);
     if (!m) return null;
     const n = Number(m[1]);
@@ -105,9 +113,9 @@ export function linePrefixes(code: string): { readonly prefixes: readonly number
     expected = n + 1;
     prefixes.push(m[0].length);
   }
-  if (prefixes.length === 0) return null;
+  if (prefixes.length === (header ? 1 : 0)) return null;
   if (note) prefixes.push(0);
-  return { prefixes, note };
+  return { prefixes, note, header };
 }
 
 // -- Unified diffs (design D5) -----------------------------------------------------------------
@@ -225,7 +233,10 @@ function unfencedCode(text: string): string {
 /** A file view of `code` in `filetype`. */
 function fileView(code: string, filetype: string, fenced: boolean): ToolTextView {
   const numbered = linePrefixes(code);
-  const tokens = numbered?.note ? numbered.prefixes.map((_, i, all) => (i === all.length - 1 ? ("muted" as TokenName) : null)) : null;
+  const tokens =
+    numbered && (numbered.note || numbered.header)
+      ? numbered.prefixes.map((_, i, all) => ((numbered.header && i === 0) || (numbered.note && i === all.length - 1) ? ("muted" as TokenName) : null))
+      : null;
   return { kind: "file", code, fenced, filetype: withinHighlightCap(code) ? filetype : null, prefixes: numbered?.prefixes ?? null, tokens };
 }
 
