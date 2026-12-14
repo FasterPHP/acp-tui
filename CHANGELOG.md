@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew.
+You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew. Tool cards now use syntax and diff colours.
 
 ### Breaking changes
 
@@ -19,6 +19,12 @@ You can now type while a turn runs: Enter steers the running turn where the harn
 - An agent slash command typed during a turn is queued, never steered; acp-tui's own commands still run at once.
 - Through Paseo, a prompt typed while another client's turn runs is queued and sent when that turn ends. If another client starts a turn first, the queue pauses with the prompt at its head instead of showing an error.
 - Queued prompts are kept with the draft when you leave a session, and restored paused when you come back, never sent on their own; "Move this session to Paseo" carries them over. Where the draft is not kept, they are printed after it at exit under `queued (not sent):`.
+
+### Colour in tool cards
+
+- A file an agent reads is highlighted in the language of its path (`.py`, `.php`, `.ts`, `.json` and the others acp-tui has grammars for), when the agent sends it as a plain code block or as unfenced text. Line numbers in front of each line are drawn muted and are still copied as sent; Markdown and text files stay plain.
+- A unified diff in command output (`git diff`, `git show`, `git log -p`, `diff -u`) is drawn in the diff colours, fenced or not, and inside a command result. Lines before it, as from `git status && git diff`, stay plain, and so does a hunk cut short when a large output is clipped, with the note after it. Output that only looks like a diff (test runner lines with `-` and `+`, a lone cut-off hunk) stays as it was.
+- An edit's diff keeps its green and red line fills, signs and numbers, and its text is now in syntax colours when the file's language is known. Under the flat theme the lines keep their diff colours.
 
 ### Other changes
 

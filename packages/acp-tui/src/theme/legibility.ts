@@ -3,8 +3,8 @@
 // default theme is held to the floors by `legibility.test.ts`; `config --check` runs the same
 // measure over the theme in use and reports what falls short as warnings, since the recorded
 // palettes are not the user's palette. Plain data, no OpenTUI.
-import { contrastRatio, parseHex, toHex } from "./derive.ts";
-import { RECORDED_PALETTES, SOLARIZED_LIGHT, ZED_AYU_LIGHT, type RecordedPalette } from "./palettes.fixture.ts";
+import { contrastRatio, deriveSurfaces, parseHex, toHex } from "./derive.ts";
+import { ISLANDS_DARK, RECORDED_PALETTES, SOLARIZED_LIGHT, ZED_AYU_LIGHT, ZED_ONE_LIGHT, type RecordedPalette } from "./palettes.fixture.ts";
 import { effectiveStyle, isLightBackground, mixedDim, tokenStyle } from "./style.ts";
 import { SURFACE_NAMES, TOOL_KINDS, type ColorValue, type Theme, type TokenName } from "./tokens.ts";
 
@@ -248,4 +248,72 @@ export function shortfallMessage(s: LegibilityShortfall): string {
     return `(${s.colour}) leaves the default foreground ${s.ratio.toFixed(2)}:1 on ${s.palette}, below ${s.floor}:1; text on it may be hard to read`;
   }
   return `is ${s.ratio.toFixed(2)}:1 against the background on ${s.palette}, below the ${s.floor}:1 floor for ${s.floor === 3 ? "text" : "muted text"}; it may be hard to read there`;
+}
+
+// -- Code on the diff fills (tool-card-colour design D6) ------------------------------------------
+
+/** The diff fills an edit's highlighted lines are drawn on. */
+export const DIFF_FILLS = ["diff.added.bg", "diff.removed.bg"] as const;
+
+/**
+ * Code tokens under their floor on a derived diff fill, as measured on the recorded palettes (12
+ * December 2026), recorded as named limits like `EXCUSED` (which also excuses a token on the fills
+ * of its palette). The fills are a 15 per cent hue mix close to the card's fill, so these sit just
+ * under the floor; most fall short on `surface.card` too, where code in cards is already drawn:
+ * - PhpStorm Islands Dark: `code.comment` (bright black, italic) on the added fill, 1.95:1 (floor 2:1).
+ * - Zed One Light: `code.number` and `code.constant` (cyan) on both fills, 2.90 and 2.78:1 (2.87:1
+ *   on the card's fill).
+ * - Zed Ayu Light: `code.comment` on both fills, 1.89 and 1.79:1 (1.87:1 on the card's fill).
+ * - Solarized Light: `code.function` (blue) on the removed fill, 2.87:1 (2.96:1 on the card's fill).
+ */
+export const DIFF_FILL_LIMITS: ReadonlyMap<string, readonly (readonly [TokenName, (typeof DIFF_FILLS)[number]])[]> = new Map([
+  [ISLANDS_DARK.name, [["code.comment", "diff.added.bg"]] as const],
+  [
+    ZED_ONE_LIGHT.name,
+    [
+      ["code.number", "diff.added.bg"],
+      ["code.constant", "diff.added.bg"],
+      ["code.number", "diff.removed.bg"],
+      ["code.constant", "diff.removed.bg"],
+    ] as const,
+  ],
+  [
+    ZED_AYU_LIGHT.name,
+    [
+      ["code.comment", "diff.added.bg"],
+      ["code.comment", "diff.removed.bg"],
+    ] as const,
+  ],
+  [SOLARIZED_LIGHT.name, [["code.function", "diff.removed.bg"]] as const],
+]);
+
+/** A code token under its floor on a diff fill. */
+export interface DiffFillShortfall {
+  readonly token: TokenName;
+  readonly fill: (typeof DIFF_FILLS)[number];
+  readonly palette: string;
+  readonly ratio: number;
+  readonly floor: number;
+}
+
+/** Every `code.*` token of the floors under its floor on the diff fills derived from each palette's
+ *  colours; with `limits`, those excused on the palette's background (`EXCUSED`) and the named
+ *  limits (`DIFF_FILL_LIMITS`) are left out. */
+export function diffFillShortfalls(theme: Theme, palettes: readonly RecordedPalette[] = RECORDED_PALETTES, limits = true): DiffFillShortfall[] {
+  const out: DiffFillShortfall[] = [];
+  for (const palette of palettes) {
+    const surfaces = deriveSurfaces({ foreground: palette.foreground, background: palette.background });
+    for (const [names, floor] of FLOORS) {
+      for (const token of names) {
+        if (!token.startsWith("code.")) continue;
+        if (limits && EXCUSED.get(palette.name)?.has(token)) continue;
+        for (const fill of DIFF_FILLS) {
+          if (limits && DIFF_FILL_LIMITS.get(palette.name)?.some(([t, f]) => t === token && f === fill)) continue;
+          const ratio = contrastRatio(parseHex(drawnColour(theme, token, palette)), parseHex(surfaces[fill]));
+          if (ratio < floor) out.push({ token, fill, palette: palette.name, ratio, floor });
+        }
+      }
+    }
+  }
+  return out;
 }

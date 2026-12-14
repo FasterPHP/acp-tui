@@ -34,6 +34,7 @@ import { slowTurnScenario } from "./slow-turn.ts";
 import { streamLongScenario } from "./stream-long.ts";
 import { taskMessagesScenario } from "./task-messages.ts";
 import { toolContentScenario } from "./tool-content.ts";
+import { toolColourScenario } from "./tool-colour.ts";
 import { linksScenario } from "./links.ts";
 import { usageWithoutCostScenario } from "./usage-without-cost.ts";
 import { viewerScenario } from "./viewer.ts";
@@ -69,6 +70,7 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   [fastToolsScenario.name]: fastToolsScenario,
   [tailWindowScenario.name]: tailWindowScenario,
   [toolContentScenario.name]: toolContentScenario,
+  [toolColourScenario.name]: toolColourScenario,
   [linksScenario.name]: linksScenario,
   [shortAnswerScenario.name]: shortAnswerScenario,
   [secretEchoScenario.name]: secretEchoScenario,

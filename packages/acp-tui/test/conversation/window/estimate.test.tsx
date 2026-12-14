@@ -149,6 +149,22 @@ describe("Gallery estimates (markdown-gallery, copy-fixtures and long-session it
   }
 });
 
+// Colour in tool cards (tui-rendering "Unfenced read contents drawn as code", "Diff output
+// recognised"): the tool-colour calls, expanded, estimated without mounting and then drawn, are
+// exact at 40, 63 and 100 columns (an unfenced read or diff is a code block in both).
+describe("tool-colour estimates", () => {
+  for (const width of [40, 63, 100]) {
+    test(`${width} columns, everything expanded: every item exact`, async () => {
+      const items = itemsOf(await runScenario("tool-colour", "go"));
+      const rows = await measure(width, true, items);
+      expect(rows.length).toBe(items.length);
+      const wrong = rows.filter((r) => r.real !== r.estimate).map((r) => `${r.item.id} real ${r.real} estimated ${r.estimate}`);
+      expect(wrong).toEqual([]);
+      expect(rows.filter((r) => r.item.kind === "tool_call").length).toBe(10);
+    }, 60000);
+  }
+});
+
 // interface-feedback 4.3, tui-rendering "Rules between table rows" and "Heights computable without
 // mounting": a table's estimated height equals its mounted height under each value of
 // `markdown.table_row_rules`, with cells that wrap and with cells that do not.
