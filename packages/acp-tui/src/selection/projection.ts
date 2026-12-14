@@ -22,7 +22,8 @@
 //   kind column, summary or index), then each content block after a blank
 //   line: text as the card renders it, Markdown projected like an agent
 //   message's (a text that is one fence gives the code alone; mvp-rendering
-//   task 9.2), whole even when the card shows a snippet; a text that is a command result
+//   task 9.2), whole even when the card shows a snippet; unfenced file contents and diff output
+//   (conversation/tool-text.ts) as the code block they are drawn as, the lines as sent; a text that is a command result
 //   (command-result.ts) as drawn, labels included: `Output: <line>` or `Output:` and each line
 //   indented two spaces, then `Return code: <code>`, in two blocks (`result`, `return_code`);
 //   a call with no content gives its raw output text the same way; a diff as unified
@@ -53,7 +54,8 @@
 // highlight does), else nothing; with `cut`, the ranges of an item's projection a snippet
 // leaves out are left out.
 import type { Item, PermissionRecordItem, ToolCallItem } from "acp-model";
-import { commandResult, resultProjectionLines, toolContent } from "../conversation/command-result.ts";
+import { resultProjectionLines, toolContent } from "../conversation/command-result.ts";
+import { toolTextView } from "../conversation/tool-text.ts";
 import { glyphsVersion } from "../conversation/live-glyphs.ts";
 import { unifiedDiff } from "../conversation/diff.ts";
 import { toolTitleText } from "../conversation/tool-title.ts";
@@ -250,11 +252,17 @@ export function projectItem(item: Item): Projection {
         b.blank();
         switch (content.type) {
           case "text": {
-            const result = commandResult(content.text, item.toolKind, item.toolStatus);
-            if (result) {
-              const lines = resultProjectionLines(result);
+            const view = toolTextView(item, index);
+            if (view.kind === "result") {
+              const lines = resultProjectionLines(view.result);
               b.block("result", lines.output, index);
               b.block("return_code", [lines.code], index);
+              break;
+            }
+            // Unfenced file contents and diff output are drawn as a code block (tool-text.ts): the
+            // lines as sent, as a single fence projects.
+            if ((view.kind === "file" || view.kind === "diff-output") && !view.fenced) {
+              b.markdown({ text: view.code, blocks: [{ index: 0, kind: "code", start: 0, end: view.code.length, lang: "" }] }, index);
               break;
             }
             const projection = markdownProjection(content.text, item.status !== "live");

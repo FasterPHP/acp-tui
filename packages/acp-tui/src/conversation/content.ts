@@ -11,6 +11,8 @@ import { TERMINAL_UNAVAILABLE_NOTICE } from "./format.ts";
 import { toolTitleText } from "./tool-title.ts";
 import { breakOpportunities, keepClosing } from "./line-breaks.ts";
 import { numberedDiff, unifiedDiff, type DiffLine } from "./diff.ts";
+import type { CodeRef, CodeSource } from "./markdown/types.ts";
+import { withinHighlightCap } from "./tool-text.ts";
 
 /** Labels and glyphs the viewer draws; one object so Phase 1 glyph sets can replace it. */
 export const VIEWER_TEXT = {
@@ -177,18 +179,63 @@ export function contentLines(item: ToolCallItem): Segment[][] {
   return out;
 }
 
+/** A segment of a card line: a diff line's text may carry its place in the old or new text, for
+ *  the highlighter (`code`), and its line role (`diffRole`: the token it is drawn in when it is
+ *  not highlighted, as under the flat theme). */
+export interface CardSegment extends Segment {
+  code?: CodeRef;
+  diffRole?: TokenName;
+}
+
 /** One logical line of an expanded tool card, with the surface filling its row (diff lines). */
 export interface CardLine {
-  readonly segments: Segment[];
+  readonly segments: CardSegment[];
   readonly fill?: TokenName;
 }
 
 const NUMBERED_TOKENS = { hunk: "diff.hunk", equal: "text", remove: "diff.remove", add: "diff.add", note: "muted" } as const;
 
-/** A diff block as card lines: the path, then `@@` headers and numbered lines with their signs. */
-export function diffCardLines(path: string, oldText: string | null, newText: string): CardLine[] {
+/** The UTF-16 offset of each line's start in `text`. */
+function lineOffsets(text: string): number[] {
+  const out = [0];
+  for (let i = text.indexOf("\n"); i >= 0; i = text.indexOf("\n", i + 1)) out.push(i + 1);
+  return out;
+}
+
+/** A diff line's text as segments drawn as `expandTabs` draws it: each run of text with its place
+ *  in `source` from `at`, each tab its spaces (no source; the projection keeps the tab). */
+function sourcedSegments(text: string, token: TokenName, source: CodeSource, at: number): CardSegment[] {
+  const out: CardSegment[] = [];
+  let drawn = "";
+  let offset = at;
+  for (const part of text.split(/(\t)/)) {
+    if (part === "") continue;
+    if (part === "\t") {
+      const spaces = " ".repeat(VIEWER_TEXT.tabWidth - (displayWidth(drawn) % VIEWER_TEXT.tabWidth));
+      out.push({ text: spaces, token, diffRole: token });
+      drawn += spaces;
+      offset += 1;
+    } else {
+      out.push({ text: part, token, code: { source, at: offset }, diffRole: token });
+      drawn += part;
+      offset += part.length;
+    }
+  }
+  return out;
+}
+
+/**
+ * A diff block as card lines: the path, then `@@` headers and numbered lines with their signs.
+ * With a `filetype` (spec tui-rendering "Syntax colour inside edit diffs"), the old and new texts
+ * are highlighted whole, each within the size cap, and a removed line's text carries its place in
+ * the old text, an added or unchanged line's in the new; the rows are the same either way.
+ */
+export function diffCardLines(path: string, oldText: string | null, newText: string, filetype: string | null = null): CardLine[] {
   const rows = numberedDiff(oldText, newText);
   const width = String(Math.max(1, ...rows.map((r) => r.number ?? 0))).length;
+  const side = (text: string | null) => (filetype && text !== null && withinHighlightCap(text) ? { source: { filetype, text }, starts: lineOffsets(text) } : null);
+  const before = side(oldText);
+  const after = side(newText);
   const out: CardLine[] = [{ segments: [{ text: oldText === null ? `${path} (new file)` : path, token: "muted" }] }];
   for (const row of rows) {
     const token = NUMBERED_TOKENS[row.kind];
@@ -197,12 +244,11 @@ export function diffCardLines(path: string, oldText: string | null, newText: str
       continue;
     }
     const fill: TokenName | undefined = row.kind === "add" ? "diff.added.bg" : row.kind === "remove" ? "diff.removed.bg" : undefined;
+    const sourced = row.kind === "remove" ? before : after;
+    const at = sourced?.starts[row.number - 1];
+    const text: CardSegment[] = sourced && at !== undefined ? sourcedSegments(row.text, token, sourced.source, at) : [{ text: expandTabs(row.text), token }];
     out.push({
-      segments: [
-        { text: `${String(row.number).padStart(width)} `, token: "muted" },
-        { text: `${row.sign} `, token },
-        { text: expandTabs(row.text), token },
-      ],
+      segments: [{ text: `${String(row.number).padStart(width)} `, token: "muted" }, { text: `${row.sign} `, token }, ...text],
       ...(fill ? { fill } : {}),
     });
   }
@@ -234,32 +280,42 @@ export function cardLines(item: ToolCallItem): CardLine[] {
   return out;
 }
 
+/** `segment` with its text replaced by the `length` characters from `offset` of its own text (a
+ *  piece of a wrapped segment): a source offset moves with it. */
+function piece<S extends Segment>(segment: S, text: string, offset: number): S {
+  const code = (segment as CardSegment).code;
+  return code ? { ...segment, text, code: { source: code.source, at: code.at + offset } } : { ...segment, text };
+}
+
 /** Splits one logical line into display rows of at most `width` columns (graphemes kept whole). */
-export function wrapLine(line: readonly Segment[], width: number): Segment[][] {
+export function wrapLine<S extends Segment>(line: readonly S[], width: number): S[][] {
   const w = Math.max(1, width);
-  const rows: Segment[][] = [];
-  let row: Segment[] = [];
+  const rows: S[][] = [];
+  let row: S[] = [];
   let used = 0;
   for (const segment of line) {
     let text = segment.text;
+    let offset = 0;
     while (text !== "") {
       const room = w - used;
-      const piece = takeWidth(text, room);
-      if (piece === "") {
+      const taken = takeWidth(text, room);
+      if (taken === "") {
         // A wide grapheme that does not fit: start a new row (or place it alone on an empty one).
         if (used === 0) {
           const first = Array.from(new Intl.Segmenter().segment(text), (g) => g.segment)[0]!;
-          row.push({ ...segment, text: first });
+          row.push(piece(segment, first, offset));
           text = text.slice(first.length);
+          offset += first.length;
         }
         rows.push(row);
         row = [];
         used = 0;
         continue;
       }
-      row.push({ ...segment, text: piece });
-      used += displayWidth(piece);
-      text = text.slice(piece.length);
+      row.push(piece(segment, taken, offset));
+      used += displayWidth(taken);
+      text = text.slice(taken.length);
+      offset += taken.length;
       if (text !== "") {
         rows.push(row);
         row = [];

@@ -94,16 +94,24 @@ function recolour(span: Span, at: number, runs: Highlight): Span[] {
   return out;
 }
 
+/** Whether a span is highlighted: it has a source, and it is not a diff line's text kept in its
+ *  role (`roles`: the flat theme). */
+const highlightable = (span: Span, roles: boolean) => span.code !== undefined && !(roles && span.diffRole !== undefined);
+
 /** `rows` with every highlightable span recoloured by its block's highlight, where `lookup` has
- *  one; the rows' text and count are unchanged. */
-export function highlightRows(rows: readonly Row[], lookup: (source: CodeSource) => Highlight | undefined): readonly Row[] {
+ *  one; the rows' text and count are unchanged. A diff line's text (`Span.diffRole`) is drawn in
+ *  `code.default` once its highlight is there, unless `roles` keeps the role colours (the flat
+ *  theme). */
+export function highlightRows(rows: readonly Row[], lookup: (source: CodeSource) => Highlight | undefined, roles = false): readonly Row[] {
   let changed = false;
   const out = rows.map((row) => {
-    if (!row.spans.some((s) => s.code)) return row;
+    if (!row.spans.some((s) => highlightable(s, roles))) return row;
     const spans: Span[] = [];
     let touched = false;
-    for (const span of row.spans) {
-      const runs = span.code ? lookup(span.code.source) : undefined;
+    for (const original of row.spans) {
+      const runs = highlightable(original, roles) ? lookup(original.code!.source) : undefined;
+      const span = runs && original.diffRole !== undefined ? { ...original, token: "code.default" as TokenName } : original;
+      if (span !== original) touched = true;
       if (!runs || runs.length === 0) {
         spans.push(span);
         continue;
@@ -119,10 +127,10 @@ export function highlightRows(rows: readonly Row[], lookup: (source: CodeSource)
   return changed ? out : rows;
 }
 
-/** The distinct code sources of `rows`. */
-export function codeSources(rows: readonly Row[]): CodeSource[] {
+/** The distinct code sources of `rows` (without those of diff lines kept in their roles). */
+export function codeSources(rows: readonly Row[], roles = false): CodeSource[] {
   const out = new Set<CodeSource>();
-  for (const row of rows) for (const span of row.spans) if (span.code) out.add(span.code.source);
+  for (const row of rows) for (const span of row.spans) if (highlightable(span, roles)) out.add(span.code!.source);
   return [...out];
 }
 
@@ -223,8 +231,8 @@ export function requestHighlights(sources: readonly CodeSource[], wanted: () => 
 }
 
 /** `rows` coloured with the highlights cached so far. */
-export function highlightNow(rows: readonly Row[]): readonly Row[] {
-  return highlightRows(rows, cachedHighlight);
+export function highlightNow(rows: readonly Row[], roles = false): readonly Row[] {
+  return highlightRows(rows, cachedHighlight, roles);
 }
 
 /**
@@ -232,16 +240,17 @@ export function highlightNow(rows: readonly Row[]): readonly Row[] {
  * with what is cached, and coloured again as each missing highlight arrives. The row count never
  * changes.
  */
-export function createHighlightedRows(rows: Accessor<readonly Row[]>): Accessor<readonly Row[]> {
+export function createHighlightedRows(rows: Accessor<readonly Row[]>, roles: Accessor<boolean> = () => false): Accessor<readonly Row[]> {
   const [version, setVersion] = createSignal(0);
   createEffect(() => {
     const current = rows();
+    const keep = roles();
     let alive = true;
     onCleanup(() => (alive = false));
-    untrack(() => requestHighlights(codeSources(current), () => alive, () => setVersion((v) => v + 1)));
+    untrack(() => requestHighlights(codeSources(current, keep), () => alive, () => setVersion((v) => v + 1)));
   });
   return () => {
     version();
-    return highlightNow(rows());
+    return highlightNow(rows(), roles());
   };
 }

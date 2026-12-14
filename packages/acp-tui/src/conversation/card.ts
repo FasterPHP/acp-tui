@@ -17,7 +17,11 @@
 //   renderers (`MessageLayout`), so a text that is exactly one fence is that
 //   code block with its label (S7 rendering issue 2); a diff as numbered
 //   unified diff rows broken at the column (content.ts `diffCardLines`); the
-//   `terminal` notice. Code blocks in a card take the card's fill
+//   `terminal` notice. A text block is classified first (tool-text.ts): file contents are a
+//   code block highlighted in the language of the call's path (line-number prefixes muted, an
+//   unfenced read drawn as code), diff output a code block in the diff roles, and a diff block's
+//   lines carry their places in the old and new texts for the highlighter (`diffFiletype`).
+//   Code blocks in a card take the card's fill
 //   (`surface.card`) instead of `surface.code` (spec "Code blocks"); the
 //   drawing highlights them as it does outside cards (markdown/highlight.ts).
 // - A command result (command-result.ts, spec tui-rendering "Command results drawn"): a text
@@ -46,18 +50,20 @@ import type { ThoughtItem, ToolCallItem, ToolCallItemContent } from "acp-model";
 import { displayWidth, truncateEnd } from "../layout/segments.ts";
 import type { TokenName } from "../theme/index.ts";
 import { toolTitleText } from "./tool-title.ts";
-import { commandResult, OUTPUT_INDENT, OUTPUT_LABEL, resultOutputLines, RETURN_CODE_LABEL, toolContent, type CommandResult } from "./command-result.ts";
+import { OUTPUT_INDENT, OUTPUT_LABEL, resultOutputLines, RETURN_CODE_LABEL, toolContent, type CommandResult } from "./command-result.ts";
 import { diffCardLines, VIEWER_TEXT, wrapLine, type CardLine } from "./content.ts";
 import { TERMINAL_UNAVAILABLE_NOTICE } from "./format.ts";
 import type { ConversationGlyphs } from "./glyphs.ts";
 import { glyphsKey, LIVE_GLYPHS } from "./live-glyphs.ts";
-import { codeBreaking, planWordBreaks, renderCode } from "./markdown/code.ts";
+import { codeBreaking, codeRows, planWordBreaks, renderCode } from "./markdown/code.ts";
 import { cardPadding, renderSettingsKey, SNIPPET_ROWS, snippetRows, terminalFlags } from "./markdown/context.ts";
 import { emojiSpans } from "./markdown/emoji.ts";
+import { filetypeForPath } from "./markdown/filetype.ts";
 import { MessageLayout } from "./markdown/layout.ts";
 import { singleFence } from "./markdown/project.ts";
 import type { Row, Span } from "./markdown/types.ts";
 import { BLANK_ROW, prefixRows, wrapLines, wrapSpans } from "./markdown/wrap.ts";
+import { toolFiletype, toolTextView, type ToolTextView } from "./tool-text.ts";
 
 /** The fill behind a card, and behind the code blocks in it. */
 export const CARD_FILL: TokenName = "surface.card";
@@ -186,6 +192,41 @@ function markdownPart(text: string, width: number, glyphs: ConversationGlyphs, c
   return { kind: "markdown", content, blocks, rows };
 }
 
+/** The code a text block is drawn as when its classification makes it a code block (file contents,
+ *  diff output: tool-text.ts), with its label, or null. */
+function viewCode(view: ToolTextView): { code: string; lang: string } | null {
+  if (view.kind === "file") return { code: view.code, lang: "" };
+  if (view.kind === "diff-output") return { code: view.code, lang: view.label };
+  return null;
+}
+
+/**
+ * A text block classified as file contents or diff output, as one code block on the card's fill:
+ * a `markdown` part whose one block stands for the projection's code block (index 0, as a single
+ * fence projects), so the snippet cut and the selection's row maps read it like any fence.
+ */
+function codePart(view: Extract<ToolTextView, { kind: "file" | "diff-output" }>, width: number, glyphs: ConversationGlyphs, content: number): CardPart {
+  const { code, lang } = viewCode(view)!;
+  const rows = codeRows(
+    code,
+    lang,
+    { width: Math.max(1, width), glyphs: glyphs.markdown, flags: terminalFlags() },
+    view.kind === "file"
+      ? { fill: CARD_FILL, inCard: true, filetype: view.filetype, prefixes: view.prefixes, lineTokens: view.tokens }
+      : { fill: CARD_FILL, inCard: true, filetype: null, lineTokens: view.tokens },
+  );
+  const token = { type: "code", raw: code, text: code, lang } as Tokens.Code;
+  return { kind: "markdown", content, blocks: [{ index: 0, token, marginTop: 0, rows }], rows };
+}
+
+/** The part of text block `content` of `item` other than a command result: a code block for file
+ *  contents and diff output, else Markdown as before. */
+function textPart(item: ToolCallItem, content: number, text: string, width: number, glyphs: ConversationGlyphs): CardPart {
+  const view = toolTextView(item, content);
+  if (view.kind === "file" || view.kind === "diff-output") return codePart(view, width, glyphs, content);
+  return markdownPart(text, width, glyphs, content, "text", false, true);
+}
+
 /** Logical card lines broken at the column (tool output, diffs: never at spaces). */
 function columnRows(lines: readonly CardLine[], width: number): { rows: Row[]; pieces: { first: number; count: number }[] } {
   const rows: Row[] = [];
@@ -194,7 +235,13 @@ function columnRows(lines: readonly CardLine[], width: number): { rows: Row[]; p
     const first = rows.length;
     const wrapped = line.segments.length === 0 ? [[]] : wrapLine(line.segments, width);
     for (const piece of wrapped) {
-      const spans: Span[] = piece.map((s) => (line.fill ? { text: s.text, token: s.token, fill: line.fill } : { text: s.text, token: s.token }));
+      const spans: Span[] = piece.map((s) => ({
+        text: s.text,
+        token: s.token,
+        ...(line.fill ? { fill: line.fill } : {}),
+        ...(s.code ? { code: s.code } : {}),
+        ...(s.diffRole ? { diffRole: s.diffRole } : {}),
+      }));
       rows.push(line.fill ? { spans, fill: line.fill } : { spans });
     }
     pieces.push({ first, count: rows.length - first });
@@ -232,17 +279,20 @@ function labelledRows(label: string, value: string, width: number): Row[] {
 /** A command result's rows at `width`: the output's (none when it is empty) and the return code's.
  *  Read in order they give `resultProjectionLines` (command-result.ts), which the projection
  *  holds. */
-function resultRows(result: CommandResult, width: number): { output: Row[]; code: Row[] } {
+function resultRows(result: CommandResult, width: number, tokens: readonly TokenName[] | null = null): { output: Row[]; code: Row[] } {
   const lines = resultOutputLines(result.output);
   const output: Row[] = [];
   if (lines.length === 1) output.push(...labelledRows(OUTPUT_LABEL, lines[0]!, width));
   else if (lines.length > 1) {
     output.push({ spans: [{ text: OUTPUT_LABEL, token: RESULT_LABEL }] });
     const indent: Span = { text: " ".repeat(OUTPUT_INDENT), token: "text" };
-    for (const line of lines) {
+    lines.forEach((line, n) => {
+      // A diff's lines in their roles (tool-text.ts); context and anything else in `text`.
+      const role = tokens?.[n];
+      const token: TokenName = role === undefined || role === "code.default" ? "text" : role;
       if (line === "") output.push(BLANK_ROW);
-      else output.push(...prefixRows(wrapSpans([{ text: line, token: "text" }], Math.max(1, width - OUTPUT_INDENT)), [indent], [indent]));
-    }
+      else output.push(...prefixRows(wrapSpans([{ text: line, token }], Math.max(1, width - OUTPUT_INDENT)), [indent], [indent]));
+    });
   }
   return { output, code: labelledRows(RETURN_CODE_LABEL, String(result.code), width) };
 }
@@ -253,8 +303,8 @@ function resultLines(result: CommandResult): number {
 }
 
 /** The parts of a recognised command result in content block `content`. */
-function resultParts(result: CommandResult, content: number, width: number): CardPart[] {
-  const { output, code } = resultRows(result, width);
+function resultParts(result: CommandResult, content: number, width: number, tokens: readonly TokenName[] | null): CardPart[] {
+  const { output, code } = resultRows(result, width, tokens);
   const parts: CardPart[] = [];
   if (output.length > 0) parts.push({ kind: "result", content, rows: output, head: resultLines(result) > 1 ? 1 : 0 });
   parts.push({ kind: "code", content, rows: code });
@@ -286,13 +336,13 @@ function toolParts(item: ToolCallItem, width: number, glyphs: ConversationGlyphs
     if (title || content > 0) parts.push({ kind: "blank", content, rows: [BLANK_ROW] });
     switch (block.type) {
       case "text": {
-        const result = commandResult(block.text, item.toolKind, item.toolStatus);
-        if (result) parts.push(...resultParts(result, content, width));
-        else parts.push(markdownPart(block.text, width, glyphs, content, "text", false, true));
+        const view = toolTextView(item, content);
+        if (view.kind === "result") parts.push(...resultParts(view.result, content, width, view.tokens));
+        else parts.push(textPart(item, content, block.text, width, glyphs));
         break;
       }
       case "diff": {
-        const lines = diffCardLines(block.path, block.oldText, block.newText);
+        const lines = diffCardLines(block.path, block.oldText, block.newText, diffFiletype(item, block.path));
         const { rows, pieces } = columnRows(lines, width);
         parts.push({ kind: "diff", content, block, lines, pieces, rows });
         break;
@@ -307,6 +357,12 @@ function toolParts(item: ToolCallItem, width: number, glyphs: ConversationGlyphs
   if (blocks.length === 0) parts.push({ kind: "none", rows: [{ spans: [{ text: VIEWER_TEXT.noContent, token: "muted", projection: "" }] }] });
   parts.push(...padParts());
   return parts;
+}
+
+/** The grammar a diff block's sides are highlighted in: its own path's, else the call's; null for
+ *  none (spec tui-rendering "Syntax colour inside edit diffs"). */
+function diffFiletype(item: ToolCallItem, path: string): string | null {
+  return filetypeForPath(path) ?? (path === "" ? toolFiletype(item) : null);
 }
 
 /** The marker row's placeholder (the drawing writes its text). */
@@ -468,12 +524,23 @@ function codeRowCount(code: string, lang: string, width: number, glyphs: Convers
   return label > 0 && first + 1 + label > width ? rows + 1 : rows;
 }
 
-/** The rows a tool's text block takes at `width`, before any snippet: counted for a text that is
- *  exactly one fence of printable ASCII, else laid out. */
-function textRowCount(text: string, width: number, glyphs: ConversationGlyphs): number {
-  const fence = singleFence(text);
+/** The code a text block is drawn as: its classification's code block, or a text that is exactly
+ *  one fence (Markdown draws it as that code block); null for other Markdown. */
+function blockCode(item: ToolCallItem, content: number, text: string): { code: string; lang: string } | null {
+  return viewCode(toolTextView(item, content)) ?? singleFence(text);
+}
+
+/** A text block's rows laid out (what the drawing draws). */
+function laidOutRows(item: ToolCallItem, content: number, text: string, width: number, glyphs: ConversationGlyphs): readonly Row[] {
+  return textPart(item, content, text, width, glyphs).rows;
+}
+
+/** The rows a tool's text block takes at `width`, before any snippet: counted for a code block of
+ *  printable ASCII, else laid out. */
+function textRowCount(item: ToolCallItem, content: number, text: string, width: number, glyphs: ConversationGlyphs): number {
+  const fence = blockCode(item, content, text);
   const counted = fence ? codeRowCount(fence.code, fence.lang, width, glyphs) : null;
-  return counted ?? markdownPart(text, width, glyphs, 0, "text", false, true).rows.length;
+  return counted ?? laidOutRows(item, content, text, width, glyphs).length;
 }
 
 /**
@@ -481,38 +548,37 @@ function textRowCount(text: string, width: number, glyphs: ConversationGlyphs): 
  * blocks are single fences (the height estimate of every expanded card at a density switch:
  * window/heights.ts). A test holds it equal to the layout's row count.
  */
-/** The rows a text block of `text` takes once cut to a snippet (plus its marker row), or its rows
- *  uncut: for a single fence of printable ASCII without a language, from the rows of each line
- *  alone; else from the laid-out rows. */
-function textBlockHeight(text: string, width: number, glyphs: ConversationGlyphs, tail: boolean): number {
+/** The rows a text block takes once cut to a snippet (plus its marker row), or its rows uncut: for
+ *  a code block of printable ASCII, from the rows of each line alone; else from the laid-out rows. */
+function textBlockHeight(item: ToolCallItem, content: number, text: string, width: number, glyphs: ConversationGlyphs, tail: boolean): number {
   const snippet = snippetRows();
-  const fence = singleFence(text);
+  const fence = blockCode(item, content, text);
   if (fence) {
     // Counted whole, then only the lines that fit the snippet from the cut's end. The language
     // label takes a row of its own at the top when the first line reaches it (what the first
     // line alone tells).
-    const n = textRowCount(text, width, glyphs);
+    const n = textRowCount(item, content, text, width, glyphs);
     if (n <= snippet) return n;
     const code = fence.code.split("\n");
     const first = fence.lang === "" ? 0 : codeRowCount(code[0]!, fence.lang, width, glyphs);
     const bare = fence.lang === "" ? 0 : codeRowCount(code[0]!, "", width, glyphs);
-    if (first === null || bare === null) return laidOutHeight(text, width, glyphs, tail);
+    if (first === null || bare === null) return laidOutHeight(item, content, text, width, glyphs, tail);
     let shown = tail ? 0 : first - bare;
     let kept = 0;
     for (let k = 0; k < code.length; k++) {
       const rows = codeRowCount(code[tail ? code.length - 1 - k : k]!, "", width, glyphs);
-      if (rows === null) return laidOutHeight(text, width, glyphs, tail);
+      if (rows === null) return laidOutHeight(item, content, text, width, glyphs, tail);
       if (kept > 0 && shown + rows > snippet) break;
       shown += rows;
       kept++;
     }
     return kept >= code.length ? n : shown + 1;
   }
-  return laidOutHeight(text, width, glyphs, tail);
+  return laidOutHeight(item, content, text, width, glyphs, tail);
 }
 
-function laidOutHeight(text: string, width: number, glyphs: ConversationGlyphs, tail: boolean): number {
-  const rows = markdownPart(text, width, glyphs, 0, "text", false, true).rows;
+function laidOutHeight(item: ToolCallItem, content: number, text: string, width: number, glyphs: ConversationGlyphs, tail: boolean): number {
+  const rows = laidOutRows(item, content, text, width, glyphs);
   const cut = snippetCut(lineStarts(rows, 0), rows.length, snippetRows(), tail);
   return cut ? cut.to - cut.from + 1 : rows.length;
 }
@@ -527,14 +593,15 @@ export function toolCardHeight(item: ToolCallItem, width: number, full = false, 
     if (title || content > 0) rows += 1;
     switch (block.type) {
       case "text": {
-        const result = commandResult(block.text, item.toolKind, item.toolStatus);
-        if (result) {
-          const { output, code } = resultRows(result, w);
+        const view = toolTextView(item, content);
+        if (view.kind === "result") {
+          const { result } = view;
+          const { output, code } = resultRows(result, w, view.tokens);
           const cut = full ? null : snippetCut(lineStarts(output, resultLines(result) > 1 ? 1 : 0), output.length, snippetRows(), item.toolKind === "execute");
           rows += (cut ? cut.to - cut.from + 1 : output.length) + code.length;
           break;
         }
-        rows += full ? textRowCount(block.text, w, glyphs) : textBlockHeight(block.text, w, glyphs, item.toolKind === "execute");
+        rows += full ? textRowCount(item, content, block.text, w, glyphs) : textBlockHeight(item, content, block.text, w, glyphs, item.toolKind === "execute");
         break;
       }
       case "diff":
