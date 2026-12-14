@@ -270,6 +270,7 @@ describe("diff output inside larger output", () => {
       expect(row("@@ -1,").spans[0]!.token).toBe("diff.hunk");
       expect(l.rows.some((r) => r.spans.some((s) => s.token === "diff.add"))).toBe(true);
       if (c.code.includes("On branch")) expect(row("On branch").spans[0]!.token).toBe("code.default");
+      expect(l.rows.some((r) => r.label?.text === "console")).toBe(c.name.startsWith("Claude"));
       if (c.code.includes("[Output truncated")) {
         expect(row("[Output truncated").spans[0]!.token).toBe("code.default");
         expect(row("+    for row in ro").spans[0]!.token).toBe("code.default");
