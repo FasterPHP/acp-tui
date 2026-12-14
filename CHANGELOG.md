@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew. Tool cards now use syntax and diff colours.
 
