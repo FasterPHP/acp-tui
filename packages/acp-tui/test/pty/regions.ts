@@ -155,13 +155,30 @@ export const ACTIVITY_RUN_TIME = /(?<= )running (?:\d+s|\d+m \d{2}s|\d+h \d{2}m)
 export function activityLine(s: PtySession): string {
   const rows = s.screenText();
   const card = rows.findIndex((r) => r.startsWith(`╭─ ${CARD_HEADER}`));
-  return (card >= 0 ? rows[card - 2] : rows[promptTop(rows) - 1]) ?? "";
+  return (card >= 0 ? rows[card - 2] : rows[aboveQueue(rows, promptTop(rows)) - 1]) ?? "";
+}
+
+/** A queue row above the prompt box (queue-and-steer; src/layout/queue-rows.ts). */
+const QUEUE_ROW = /^ {2}(?:(?:queued|paused|editing|steering…) {2}|\+\d+ more *$|\d+ queued|\d+ steering…)/;
+
+/** The first queue row directly above row `top` (the prompt box's top border), or `top` with none. */
+export function aboveQueue(rows: readonly string[], top: number): number {
+  let at = top;
+  while (at > 0 && QUEUE_ROW.test(rows[at - 1] ?? "")) at--;
+  return at;
+}
+
+/** The queue's rows above the prompt box, right-trimmed. */
+export function queueRows(s: PtySession): string[] {
+  const rows = s.screenText();
+  const top = promptTop(rows);
+  return rows.slice(aboveQueue(rows, top), top).map((r) => r.trimEnd());
 }
 
 export function activityRow(s: PtySession): string | null {
   const rows = s.screenText();
   const card = rows.findIndex((r) => r.startsWith(`╭─ ${CARD_HEADER}`));
-  let above = card >= 0 ? card - 1 : promptTop(rows) - 1;
+  let above = card >= 0 ? card - 1 : aboveQueue(rows, promptTop(rows)) - 1;
   // Past a blank row only to a line that starts as the bar's do or ends in the run time (a
   // conversation row above the idle prompt box's blank row may mention `running`; a gap line
   // starts with its fold glyph).

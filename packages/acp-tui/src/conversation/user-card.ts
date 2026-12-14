@@ -83,3 +83,12 @@ export function userCardRows(text: string, width: number): Row[] {
 export function userCardDrawn(text: string, width: number): string {
   return userCardRows(text, width).map(rowText).join("\n");
 }
+
+/** The receipt drawn under a user message (spec tui-queue "One receipt per message"): `steered` for a
+ *  message steered into a running turn, `sent as a new prompt` for one whose steer found the turn
+ *  ended; null for every other message. */
+export function userReceipt(item: { readonly steered?: true; readonly receipt?: "sent_as_new_prompt" }): string | null {
+  if (item.steered === true) return "steered";
+  if (item.receipt === "sent_as_new_prompt") return "sent as a new prompt";
+  return null;
+}

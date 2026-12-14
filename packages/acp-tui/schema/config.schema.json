@@ -433,6 +433,15 @@
             "block_at_end"
           ]
         },
+        "enter_while_running": {
+          "default": "steer",
+          "description": "What Enter does in the prompt box while a turn runs: \"steer\" - Enter steers the running turn where the harness can steer, and queues the prompt for the next turn otherwise; \"queue\" - Enter always queues the prompt for the next turn; a key bound to the steer action still steers. Tab always queues. Applies at once on a reload, also during a turn.",
+          "type": "string",
+          "enum": [
+            "steer",
+            "queue"
+          ]
+        },
         "keep_drafts": {
           "default": true,
           "description": "Keep an unsent draft per session when you leave it, and put it back when the session is reopened. Drafts are kept as files in acp-tui's state directory (drafts/), and may hold anything you typed, a secret included; with false nothing is written or restored and the draft is printed below the command line at exit instead. Read only from your own file, never from a project file.",
@@ -558,8 +567,13 @@
       "properties": {
         "format": {
           "default": "{dir}{counter}",
-          "description": "The terminal title, a template over {dir}, {counter}, {agent}, {title}, {attention}: the session directory's name, a counter that is empty for the first acp-tui instance showing that name and \" 2\", \" 3\" and so on for the next ones, the agent's name and the agent's session title (empty until it sends one). {attention} is the attention marker (see attention.title_marker), empty while it is not shown; without {attention} in the format the marker leads the title. Literal text directly before an empty placeholder is dropped with it. The default is \"{dir}{counter}\"; \"acp-tui | {title}\" gives the agent's title.",
+          "description": "The terminal title, a template over {dir}, {counter}, {agent}, {title}, {attention}: the session directory's name, a counter that is empty for the first acp-tui instance showing that name and \" 2\", \" 3\" and so on for the next ones, the agent's name and the agent's session title (empty until it sends one). {attention} is the busy marker (see busy_marker) or the attention marker (see attention.title_marker), empty while neither is shown; without {attention} in the format the marker leads the title. Literal text directly before an empty placeholder is dropped with it. The default is \"{dir}{counter}\"; \"acp-tui | {title}\" gives the agent's title.",
           "type": "string"
+        },
+        "busy_marker": {
+          "default": true,
+          "description": "Mark the terminal title with the busy glyph (title.busy) while a turn runs, your own or one started on another client through Paseo, or while queued prompts are about to be sent. Only one marker is shown: the permission marker (title.marker) while a request waits, then the busy marker, then the attention marker (attention.title_marker). The marker is steady and is not cleared by input. Only terminals that show the program's title in the tab (PhpStorm's reworked terminal) show it.",
+          "type": "boolean"
         }
       }
     },
@@ -1667,7 +1681,9 @@
                   "selectAll",
                   "cut",
                   "undo",
-                  "redo"
+                  "redo",
+                  "queue",
+                  "steer"
                 ]
               },
               {
@@ -1675,7 +1691,7 @@
               }
             ]
           },
-          "description": "Keys of the prompt context, each mapped to one of its actions or to null to remove the binding. Its actions: submit, newline, lineUp, lineDown, palette, agentCommands, first, last, paste, selectLeft, selectRight, selectUp, selectDown, selectHome, selectEnd, selectWordLeft, selectWordRight, selectAll, cut, undo, redo."
+          "description": "Keys of the prompt context, each mapped to one of its actions or to null to remove the binding. Its actions: submit, newline, lineUp, lineDown, palette, agentCommands, first, last, paste, selectLeft, selectRight, selectUp, selectDown, selectHome, selectEnd, selectWordLeft, selectWordRight, selectAll, cut, undo, redo, queue, steer."
         },
         "card": {
           "type": "object",
@@ -1851,6 +1867,31 @@
             ]
           },
           "description": "Keys of the find context, each mapped to one of its actions or to null to remove the binding. Its actions: next, previous, close, conversation, clear."
+        },
+        "queue": {
+          "type": "object",
+          "propertyNames": {
+            "type": "string"
+          },
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "up",
+                  "down",
+                  "edit",
+                  "delete",
+                  "steer",
+                  "back"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": "Keys of the queue context, each mapped to one of its actions or to null to remove the binding. Its actions: up, down, edit, delete, steer, back."
         }
       },
       "description": "Key bindings by context, over the built-in key map: a key replaces that key's default binding in the context; null removes it."

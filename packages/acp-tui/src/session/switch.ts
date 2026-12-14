@@ -32,8 +32,7 @@
 //   longer configured, are refused with a message before anything runs.
 import { paseoName, type CurrentPaseo, type WorkspacePickerAsk } from "./workspace.ts";
 import type { ConfigChoiceAsk } from "./provider-choice.ts";
-import type { Draft } from "./drafts.ts";
-import type { SwitchDrafts } from "./draft-keeper.ts";
+import type { LeftDrafts, SwitchDrafts } from "./draft-keeper.ts";
 import { existsSync, realpathSync, statSync } from "node:fs";
 import type { ListSessionsResponse } from "@agentclientprotocol/sdk";
 import type { ElicitationHandler } from "../agent/client-handler.ts";
@@ -699,7 +698,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       switching = true;
       let controller: ConnectedController | null = null;
       let attached = false;
-      let snapshot: Draft | null = null;
+      let snapshot: LeftDrafts | null = null;
       // An error thrown while the store attaches the new session (a component of the conversation
       // that throws) is acp-tui's own fault, not a failure to open the session: see the catch.
       let storeError: { readonly error: unknown } | null = null;

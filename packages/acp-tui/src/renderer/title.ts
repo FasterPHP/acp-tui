@@ -2,7 +2,9 @@
 // acp-tui pushes the terminal's title at start-up (`CSI 22 ; 0 t`), sets the text of the setting
 // `title.format` (title-format.ts; by default the session directory's name, with ` 2`, ` 3` and so
 // on when other running acp-tui instances show the same name: title-slot.ts) through OpenTUI's
-// `setTerminalTitle`, prefixed with a marker while the session is `requires_action` (or, while attention is pending, with the attention marker: attention.ts), and pops the
+// `setTerminalTitle`, prefixed with a marker while the session is `requires_action` (or, while a turn
+// runs or a queue is about to send, with the busy marker; or, while attention is pending, with the
+// attention marker: attention.ts; one marker at a time, in that order), and pops the
 // stack in the final reset (`CSI 23 ; 0 t`, lifecycle.ts, before the exit text) on every exit path.
 // The text is built from the model's already sanitised fields, cleaned again here (the title is the
 // one place agent text reaches an OSC sequence), held on one line and cut to 60 columns, so no byte
@@ -46,6 +48,10 @@ export interface TitleInput {
   /** True while the attention marker may be shown: attention is pending and `attention.title_marker`
    *  is on. Not shown while `waiting`, when the permission marker alone leads. */
   readonly attention: boolean;
+  /** True while the busy marker may be shown: a turn runs (own or another client's) or an unpaused
+   *  queue is about to send, and `title.busy_marker` is on. Not shown while `waiting`; while it is
+   *  shown the attention marker is not. Default false. */
+  readonly busy?: boolean;
   /** `title.format`; default `DEFAULT_TITLE_FORMAT`. */
   readonly format?: string;
   /** Which running instance showing this directory name this one is (1 for the first); default 1. */
@@ -61,12 +67,20 @@ export function titleDirectory(cwd: string | null): string {
  * The text of the title for a session, at most `TITLE_COLUMNS` columns: the format filled in, the
  * default format when it leaves nothing, then `acp-tui`; the marker leads while the session waits.
  */
-export function terminalTitle(input: TitleInput, marker: string = activeGlyphs().titleMarker, attentionGlyph: string = activeGlyphs().titleAttention): string {
+export function terminalTitle(
+  input: TitleInput,
+  marker: string = activeGlyphs().titleMarker,
+  attentionGlyph: string = activeGlyphs().titleAttention,
+  busyGlyph: string = activeGlyphs().titleBusy,
+): string {
   const instance = input.instance ?? 1;
   const format = input.format ?? DEFAULT_TITLE_FORMAT;
-  const showAttention = input.attention && !input.waiting;
+  // One marker at a time: the permission marker, then the busy marker, then the attention marker.
+  const showBusy = input.busy === true && !input.waiting;
+  const showAttention = input.attention && !input.waiting && !showBusy;
+  const slot = showBusy ? busyGlyph : showAttention ? attentionGlyph : "";
   const values = {
-    attention: showAttention ? attentionGlyph : "",
+    attention: slot,
     dir: titleDirectory(input.cwd),
     counter: instance > 1 ? ` ${instance}` : "",
     agent: titlePart(input.agent),
@@ -74,23 +88,30 @@ export function terminalTitle(input: TitleInput, marker: string = activeGlyphs()
   };
   const given = titlePart(expandTitleFormat(format, values));
   const text = given || titlePart(expandTitleFormat(DEFAULT_TITLE_FORMAT, values)) || TITLE_NAME;
-  // Without `{attention}` in the format that was used, the attention marker leads the title.
+  // Without `{attention}` in the format that was used, the busy or attention marker leads the title.
   const placed = given !== "" && titleFormatUsesAttention(format);
-  const led = input.waiting ? `${marker} ${text}` : showAttention && !placed ? `${attentionGlyph} ${text}` : text;
+  const led = input.waiting ? `${marker} ${text}` : slot !== "" && !placed ? `${slot} ${text}` : text;
   return truncateEnd(led, TITLE_COLUMNS);
 }
 
 /** The title of a model snapshot, under `format` and as instance `instance` of its directory. */
-export function titleOf(session: Session, format?: string, instance?: number, attention = false): string {
+export function titleOf(session: Session, format?: string, instance?: number, attention = false, busy = false): string {
   return terminalTitle({
     title: session.title,
     agent: session.agent?.title ?? session.agent?.name ?? null,
     cwd: session.cwd,
     waiting: session.state === "requires_action",
     attention,
+    busy,
     ...(format !== undefined ? { format } : {}),
     ...(instance !== undefined ? { instance } : {}),
   });
+}
+
+/** True while the session's own turn or another client's turn (through Paseo) runs: the model's
+ *  state is `running` or `requires_action` (a replayed history leaves it `idle`). */
+export function turnRunning(session: Session): boolean {
+  return session.state !== "idle";
 }
 
 /** What the title follows: the session store's `snapshot` and `onChange`. */
@@ -130,6 +151,17 @@ export interface TitleOptions {
     onPending(listener: (pending: boolean) => void): () => void;
     enabled?(): boolean;
   };
+  /**
+   * The busy marker. The title shows it while `turnRunning(session)` or `pending()` is true and
+   * `enabled()` allows it (`title.busy_marker`; default on). `pending` is the part the session
+   * model does not know, the queue about to send its next prompt (default: never); the title is
+   * set again whenever `onPending` fires. A change of `enabled` is the caller's to `refresh()`.
+   */
+  readonly busy?: {
+    enabled?(): boolean;
+    pending?(): boolean;
+    onPending?(listener: () => void): () => void;
+  };
 }
 
 /**
@@ -154,7 +186,8 @@ export function installTerminalTitle(
     if (!counted) options.slots?.release();
     const instance = counted ? options.slots!.acquire(dir) : 1;
     const marked = options.attention !== undefined && options.attention.pending() && (options.attention.enabled?.() ?? true);
-    const text = titleOf(shown === session.cwd ? session : { ...session, cwd: shown }, format, instance, marked);
+    const busy = (options.busy?.enabled?.() ?? true) && (turnRunning(session) || (options.busy?.pending?.() ?? false));
+    const text = titleOf(shown === session.cwd ? session : { ...session, cwd: shown }, format, instance, marked, busy);
     if (text === last) return;
     last = text;
     renderer.setTerminalTitle(text);
@@ -163,9 +196,11 @@ export function installTerminalTitle(
   apply(feed.snapshot());
   const stopFeed = feed.onChange(({ session }) => apply(session));
   const stopPending = options.attention?.onPending(() => apply(feed.snapshot()));
+  const stopBusy = options.busy?.onPending?.(() => apply(feed.snapshot()));
   const stop = (): void => {
     stopFeed();
     stopPending?.();
+    stopBusy?.();
   };
   return {
     restore() {

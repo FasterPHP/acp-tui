@@ -12,7 +12,7 @@ export const KEYSTROKE_ONLY: { readonly [C in KeyContext]?: readonly string[] | 
   // (Marcus, 11 October 2026; mvp-chrome-and-keys task 12.1).
   global: ["escape", "toggleFocus", "palette"],
   // day-two-feedback: the prompt box's `select*` keys (Select all, Cut, Undo and Redo are entries).
-  prompt: ["newline", "lineUp", "lineDown", "palette", "agentCommands", "selectLeft", "selectRight", "selectUp", "selectDown", "selectHome", "selectEnd", "selectWordLeft", "selectWordRight"],
+  prompt: ["newline", "lineUp", "lineDown", "palette", "agentCommands", "selectLeft", "selectRight", "selectUp", "selectDown", "selectHome", "selectEnd", "selectWordLeft", "selectWordRight", "queue", "steer"],
   // paseo-skill-and-feedback: the Shift keys that extend the conversation's selection.
   selection: ["extendLeft", "extendRight", "extendUp", "extendDown", "extendPageUp", "extendPageDown", "extendFirst", "extendLast"],
   card: ["back", "scrollUp", "scrollDown", "pageUp", "pageDown", "top", "bottom"],
@@ -20,6 +20,8 @@ export const KEYSTROKE_ONLY: { readonly [C in KeyContext]?: readonly string[] | 
   slash: "all",
   find: "all",
   elicitation: "all",
+  // queue-and-steer: the queue rows' keys act only on a selected row.
+  queue: "all",
 };
 
 /** The global actions that act on the conversation, listed in the palette and key help under

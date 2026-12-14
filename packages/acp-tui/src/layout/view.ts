@@ -36,6 +36,18 @@ export interface ScrollPosition {
 
 export const FOLLOWING: ScrollPosition = Object.freeze({ following: true, percent: 100, below: 0, newBelow: 0 });
 
+/** What the hints read of the prompt queue (spec tui-layout "Queue key hints"). */
+export interface QueueView {
+  readonly count: number;
+  readonly paused: boolean;
+  /** A queue row is selected (the `queue` key context acts). */
+  readonly selected: boolean;
+  /** Enter steers now (a turn runs, the harness can steer, `prompt.enter_while_running` is `steer`). */
+  readonly enterSteers: boolean;
+  /** A selected row can be steered now. */
+  readonly canSteer: boolean;
+}
+
 export interface SessionView {
   /** Agent display name (`agentInfo.title`, else `agentInfo.name`), or null before `initialize`. */
   agent: string | null;
@@ -94,6 +106,8 @@ export interface SessionView {
   /** The config option pills of the prompt box's bottom border (spec tui-layout "Config option
    *  pills"), in the order mode, model, effort; absent in fixtures built by hand. */
   pills?: readonly ConfigPill[];
+  /** The prompt queue, for the hints; absent in fixtures built by hand and outside the app. */
+  queue?: QueueView;
   /** UI state that key hints and `turn-state` depend on. */
   ui: {
     focus: Focus;

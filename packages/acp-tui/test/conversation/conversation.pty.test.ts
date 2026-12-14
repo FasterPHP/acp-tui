@@ -70,7 +70,8 @@ describe("items in start order, updated in place (task 7.1)", () => {
       /^ {2}← ✓ edit {5}Edit src\/index\.ts +\+12 -3 {2}(\d+\.\ds {2})?#2$/,
       "  #2 permission  allow once  Edit src/index.ts",
       "  plan 2/3",
-      /^ {2}end turn · \d+\.\ds · ctx 38k\/200k$/,
+      // The first turn has no earlier context figure, so its line has no `ctx` part.
+      /^ {2}end turn · \d+\.\ds$/,
     ];
     for (const line of expected) expect({ line: String(line), n: count(s, line) }).toEqual({ line: String(line), n: 1 });
     // Tool lines fill the width, with the index at the right edge, before the right margin and

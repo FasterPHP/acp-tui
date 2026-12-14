@@ -9,7 +9,8 @@ import type { DebugLogger } from "../log.ts";
 import type { ClipboardReader } from "../selection/clipboard.ts";
 import type { WheelStep } from "../renderer/wheel.ts";
 import type { ResolvedTheme } from "../theme/index.ts";
-import type { PromptResult, ResourceLinkBlock } from "../session/controller.ts";
+import type { PromptOptions, PromptResult, ResourceLinkBlock, SteerOutcome } from "../session/controller.ts";
+import type { PromptQueue } from "../session/queue.ts";
 import type { CursorColour } from "./cursor-colour.ts";
 import type { SplashLaunch } from "./splash.ts";
 import type { AddDirectoryResult } from "../session/switch.ts";
@@ -19,7 +20,13 @@ import type { SessionStore } from "../session/store.ts";
 export interface AppActions {
   /** Sends a prompt: the text, then a `resource_link` per file mention; `null` while the agent is
    *  still starting. */
-  prompt(text: string, links?: readonly ResourceLinkBlock[]): PromptResult | null;
+  prompt(text: string, links?: readonly ResourceLinkBlock[], options?: PromptOptions): PromptResult | null;
+  /** Steers the running turn (`_session/steering`); absent where nothing can steer (tests). */
+  steer?(text: string, links?: readonly ResourceLinkBlock[]): Promise<SteerOutcome>;
+  /** Whether the session's harness advertised steering. */
+  steering?(): boolean;
+  /** Steers sent and not yet answered or given up on. */
+  steersOutstanding?(): number;
   /** Cancels the running turn (answers an open permission with `cancelled` first). */
   cancel(): void;
   /** Answers the open permission; false if none is open or the id is unknown. */
@@ -78,6 +85,9 @@ export interface AppContextValue {
   /** Unsent drafts kept per session (src/session/draft-keeper.ts); absent in tests that do not
    *  need it, where no draft is kept or restored. */
   readonly drafts?: DraftKeeper;
+  /** The prompt queue (src/session/queue.ts); absent in tests that do not need it, where `App`
+   *  makes one from the store and the actions. */
+  readonly queue?: PromptQueue;
 }
 
 export const AppContext = createContext<AppContextValue>();

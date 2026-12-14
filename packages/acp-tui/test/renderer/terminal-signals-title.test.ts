@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createSession, type Session } from "acp-model";
 import type { CliRenderer } from "@opentui/core";
+import { createSignal } from "solid-js";
 import { createTerminalSignals, TITLE_REASSERT_DELAY_MS, TITLE_WATCH_INTERVAL_MS, TITLE_WATCH_MAX_WRITES } from "../../src/renderer/terminal-signals.ts";
 import { createTitleSlots } from "../../src/renderer/title-slot.ts";
 
@@ -275,5 +276,102 @@ describe("title watch", () => {
     signals.install(f.renderer);
     expect(ticks).toEqual([]);
     signals.restore();
+  });
+});
+
+// queue-and-steer D10: the busy marker through the terminal signals, as `app/run.tsx` wires it:
+// `title.busy_marker` followed on a reload, the queue's part fed through `busy`, and Windows' title
+// watch leaving a marked title alone.
+describe("busy marker", () => {
+  const BUSY = "○";
+
+  function busyFixture(options: { platform?: NodeJS.Platform; busyMarker?: () => boolean; queue?: boolean } = {}) {
+    let session: Session = { ...createSession(), cwd: "/work/acp-tui" };
+    const listeners = new Set<(change: { session: Session; previous: Session; items: [] }) => void>();
+    let console = "acp-tui";
+    const ticks: (() => void)[] = [];
+    const titles: string[] = [];
+    let queuePending = false;
+    const queueListeners = new Set<() => void>();
+    const renderer = {
+      isDestroyed: false,
+      setTerminalTitle: (t: string) => {
+        titles.push(t);
+        console = t;
+      },
+      on() {},
+      off() {},
+      stdinParser: { push: () => undefined },
+    } as unknown as CliRenderer;
+    const store = {
+      snapshot: () => session,
+      onChange: (l: (change: { session: Session; previous: Session; items: [] }) => void) => (listeners.add(l), () => void listeners.delete(l)),
+      ui: { mouse: "wheel" },
+    } as never;
+    const signals = createTerminalSignals({
+      store,
+      platform: options.platform ?? "linux",
+      env: {},
+      titleSlots: createTitleSlots({ dir }),
+      consoleTitle: () => console,
+      every: (run) => (ticks.push(run), () => {}),
+      ...(options.busyMarker ? { busyMarker: options.busyMarker } : {}),
+      ...(options.queue ? { busy: { pending: () => queuePending, onPending: (l: () => void) => (queueListeners.add(l), () => void queueListeners.delete(l)) } } : {}),
+    });
+    signals.install(renderer);
+    const update = (patch: Partial<Session>) => {
+      const previous = session;
+      session = { ...session, ...patch };
+      for (const l of listeners) l({ session, previous, items: [] });
+    };
+    const queue = (value: boolean) => {
+      queuePending = value;
+      for (const l of queueListeners) l();
+    };
+    const tick = () => ticks.forEach((run) => run());
+    const retitle = (text: string) => void (console = text);
+    return { signals, titles, update, queue, tick, retitle };
+  }
+
+  test("on by default: a running turn leads the title with the busy glyph, and the attention marker takes over at its end", () => {
+    const f = busyFixture();
+    f.update({ state: "running" });
+    // The pane never reported focus, so the turn's end leaves attention pending.
+    f.update({ state: "idle" });
+    expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "\u25cf acp-tui"]);
+    f.signals.restore();
+  });
+
+  test("Turned off during a turn: a reload of title.busy_marker sets the title again at once", () => {
+    const [on, setOn] = createSignal(true);
+    const f = busyFixture({ busyMarker: on });
+    f.update({ state: "running" });
+    setOn(false);
+    setOn(true);
+    expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "acp-tui", `${BUSY} acp-tui`]);
+    f.signals.restore();
+  });
+
+  test("the queue's part is ORed with the turn and followed through onPending", () => {
+    const f = busyFixture({ queue: true });
+    f.queue(true);
+    f.queue(false);
+    expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, "acp-tui"]);
+    f.signals.restore();
+  });
+
+  test("on Windows the title watch does not fight the marker: a marked title read back is left alone, and set back when retitled", () => {
+    const f = busyFixture({ platform: "win32" });
+    f.update({ state: "running" });
+    expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`]);
+    for (let i = 0; i < 5; i++) f.tick();
+    expect(f.titles).toHaveLength(2);
+    f.retitle("claude");
+    f.tick();
+    expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, `${BUSY} acp-tui`]);
+    f.update({ state: "idle" });
+    f.tick();
+    expect(f.titles).toEqual(["acp-tui", `${BUSY} acp-tui`, `${BUSY} acp-tui`, "\u25cf acp-tui"]);
+    f.signals.restore();
   });
 });

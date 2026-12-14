@@ -542,7 +542,7 @@ function handlePermissionOpened(
   };
   next = appendItem(next, item);
 
-  const turn = next.turn ?? emptyTurn(at, false);
+  const turn = next.turn ?? emptyTurn(at, false, usedNow(next));
   const ids = turn.openPermissionToolCallIds.includes(toolCallId)
     ? turn.openPermissionToolCallIds
     : [...turn.openPermissionToolCallIds, toolCallId];
@@ -585,7 +585,7 @@ function closePermission(
 // -- Elicitation requests (they add no item; only the turn state follows them) --------------------
 
 function openElicitation(session: Session, elicitationId: string, at: number): Session {
-  const turn = session.turn ?? emptyTurn(at, false);
+  const turn = session.turn ?? emptyTurn(at, false, usedNow(session));
   if (turn.openElicitationIds.includes(elicitationId)) return session;
   return settle(session, { ...turn, openElicitationIds: [...turn.openElicitationIds, elicitationId] });
 }
@@ -609,15 +609,30 @@ function settle(session: Session, turn: Session["turn"]): Session {
   }
   if (turn?.promptOpen === true) return { ...session, state: "running", turn };
   if (session.foreignTurn !== null) {
-    return { ...session, state: "running", turn: turn ?? emptyTurn(session.foreignTurn.startedAt, false) };
+    return { ...session, state: "running", turn: turn ?? emptyTurn(session.foreignTurn.startedAt, false, usedNow(session)) };
   }
   return { ...session, state: "idle", turn: null };
 }
 
-function emptyTurn(startedAt: number, promptOpen: boolean): NonNullable<Session["turn"]> {
+/** The context used the session holds now, or null without a figure. */
+function usedNow(session: Session): number | null {
+  return session.usage?.used ?? null;
+}
+
+/** The context growth of `turn` when it ends in `session` (spec model-session "Context growth
+ *  recorded at a turn's end"): absent without both figures or when the context shrank. */
+function contextGrowth(session: Session, turn: Session["turn"]): { contextGrowth?: number } {
+  const used = usedNow(session);
+  const baseline = turn?.contextBaseline ?? null;
+  if (used === null || baseline === null || used < baseline) return {};
+  return { contextGrowth: used - baseline };
+}
+
+function emptyTurn(startedAt: number, promptOpen: boolean, contextBaseline: number | null): NonNullable<Session["turn"]> {
   return {
     startedAt,
     promptOpen,
+    contextBaseline,
     openPermissionToolCallIds: [],
     openPermissionToolCallId: null,
     openElicitationIds: [],
@@ -741,7 +756,7 @@ function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind:
   if (n.state === "started") {
     if (known !== null && sameTurn(known.turnId, n.turnId)) return session;
     const foreignTurn = { turnId: n.turnId, startedAt: at, recovered: n.recovered };
-    const turn = session.turn === null ? emptyTurn(at, false) : session.turn.promptOpen ? session.turn : { ...session.turn, startedAt: at };
+    const turn = session.turn === null ? emptyTurn(at, false, usedNow(session)) : session.turn.promptOpen ? session.turn : { ...session.turn, startedAt: at, contextBaseline: usedNow(session) };
     // No marker: the turn's user message is drawn like any other, as every Paseo client mirrors it.
     return settle({ ...session, foreignTurn }, turn);
   }
@@ -758,6 +773,7 @@ function handlePaseoTurn(session: Session, n: Extract<PaseoNotification, { kind:
           interrupted: session.turn?.promptOpen === false ? session.turn.interrupted : false,
           durationMs: Math.max(0, at - known.startedAt),
           usage: session.usage,
+          ...contextGrowth(session, session.turn),
           foreign: { state: n.state, error: n.error, recovered: n.recovered },
         };
   let next: Session = { ...session, foreignTurn: null };
@@ -1020,12 +1036,13 @@ export function reduce(
         origin: "self",
         kind: "user_message",
         text: sanitise(event.text),
+        ...(event.receipt ? { receipt: event.receipt } : {}),
       };
       const withItem = { ...appendItem(session, item), nextMarkerSeq: session.nextMarkerSeq + 1 };
       // A request already open (one outside any turn) stays open into the prompt's turn.
       const open = session.turn;
       const turn = {
-        ...emptyTurn(event.at, true),
+        ...emptyTurn(event.at, true, usedNow(session)),
         ...(open
           ? {
               openPermissionToolCallIds: open.openPermissionToolCallIds,
@@ -1035,6 +1052,21 @@ export function reduce(
           : {}),
       };
       return settle({ ...withItem, stopReason: null }, turn);
+    }
+
+    case "prompt_steered": {
+      // A new item, so a live message or thought becomes final (and a later chunk without a
+      // messageId starts a new item below this one); tool calls stay live and the turn is untouched.
+      const before = beginOtherItem(session);
+      const item: Item = {
+        id: `user:${before.nextMarkerSeq}`,
+        status: "final",
+        origin: "self",
+        kind: "user_message",
+        text: sanitise(event.text),
+        steered: true,
+      };
+      return { ...appendItem(before, item), nextMarkerSeq: before.nextMarkerSeq + 1 };
     }
 
     case "interrupt_requested": {
@@ -1052,6 +1084,7 @@ export function reduce(
         interrupted: session.turn?.interrupted ?? false,
         durationMs,
         usage: session.usage,
+        ...contextGrowth(session, session.turn),
       });
       return { ...next, stopReason: event.stopReason };
     }
@@ -1059,6 +1092,15 @@ export function reduce(
     case "prompt_error": {
       const next = endTurn(session, event.at, null);
       return appendNoticeOrError(next, "error", event.message);
+    }
+
+    case "prompt_withdrawn": {
+      const next = endTurn(session, event.at, null);
+      const item = next.items.get(event.itemId);
+      if (item?.kind !== "user_message" || item.origin !== "self") return next;
+      const items = new Map(next.items);
+      items.delete(event.itemId);
+      return { ...next, items, order: next.order.filter((id) => id !== event.itemId) };
     }
 
     case "permission_opened":

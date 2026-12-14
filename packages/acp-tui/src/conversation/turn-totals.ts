@@ -35,7 +35,7 @@ export function totalsOf(ids: readonly string[], items: ItemLookup): TurnTotals 
 }
 
 /** The totals of every turn that ended in `order`, by the marker's ID: the items from after the
- *  previous user message (or the session's start) to the marker. Totals only matter with more than
+ *  previous user message that started a turn (not a steered one; or the session's start) to the marker. Totals only matter with more than
  *  one gap, so a turn with fewer gets none. */
 export function turnTotals(order: readonly string[], items: ItemLookup): Map<string, TurnTotals> {
   const out = new Map<string, TurnTotals>();
@@ -43,7 +43,8 @@ export function turnTotals(order: readonly string[], items: ItemLookup): Map<str
   for (const id of order) {
     const item: Item | undefined = items(id);
     if (item === undefined) continue;
-    if (item.kind === "user_message") range = [];
+    // A steered message joined the running turn: it splits the turn's gaps but does not start a turn.
+    if (item.kind === "user_message" && item.steered !== true) range = [];
     else if (item.kind === "marker" && item.markerKind === "turn_end") {
       const totals = totalsOf(range, items);
       if (totals.gaps > 1) out.set(id, totals);

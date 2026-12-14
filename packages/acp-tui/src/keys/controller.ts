@@ -162,6 +162,9 @@ export interface KeyController {
   /** Another docked card (the elicitation card) is open, so Tab from the prompt box goes to the
    *  card, as for a permission request. */
   setCardProbe(probe: (() => boolean) | null): void;
+  /** Whether a docked card is open (a permission request, or another card by its probe): Tab from
+   *  the prompt box goes to it. */
+  cardOpen(): boolean;
   /** The conversation's selection module says whether it holds a selection (the palette mutes the
    *  entries that act on one when there is none; day-two-feedback task 13.12). */
   setSelectionProbe(probe: (() => boolean) | null): void;
@@ -248,6 +251,7 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
   let messageSource: (() => string | null) | null = null;
   let cardStops: CardStops | null = null;
   const noticeTimers = new Set<unknown>();
+  const cardOpen = (): boolean => store.session.openPermissionId !== null || (cardProbe?.() ?? false);
 
   function notify(text: string, token: TokenName = "warning", ms = NOTICE_MS): void {
     const id = store.notify(text, token);
@@ -323,7 +327,7 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
     // (its preview while that does not fit, then its answer row), then the prompt box again. The
     // conversation is never a stop; with no card open the key is consumed and does nothing.
     toggleFocus() {
-      const card = store.session.openPermissionId !== null || (cardProbe?.() ?? false);
+      const card = cardOpen();
       switch (store.ui.focus) {
         case "prompt":
           if (card) {
@@ -417,6 +421,7 @@ export function createKeyController(options: KeyControllerOptions): KeyControlle
     setCardProbe(probe) {
       cardProbe = probe;
     },
+    cardOpen,
     setSelectionProbe(probe) {
       selectionProbe = probe;
     },

@@ -88,6 +88,15 @@ export interface PaseoOptions {
   /** `--paseo-providers id[:label[:status]],...`: what `_paseo/providers/list` answers (default `fake` and `fake2`, both
    *  `ready`, with their models). */
   readonly providers?: readonly PaseoListedProvider[];
+  /** `--paseo-refuse-prompts <n>`: the next `n` `session/prompt` requests are refused with the bridge's `turn_running`
+   *  error and message, as when another client started a turn first. */
+  readonly refusePrompts?: number;
+  /** `--paseo-refuse-from <k>`: the refusals of `--paseo-refuse-prompts` start at the k-th `session/prompt`
+   *  (default 1), so a client's own prompts go first and a later one (a queued send) is refused. */
+  readonly refuseFrom?: number;
+  /** `--paseo-foreign-gap <ms>`: the `foreign` turn waits this long (absolute) with its tool call in progress
+   *  before it completes, so a client can act while the foreign turn runs. */
+  readonly foreignGapMs?: number;
 }
 
 /** One provider as `_paseo/providers/list` gives it (the bridge's shape). */
@@ -221,6 +230,10 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
   const { runtime, target } = options;
   const extensions = options.extensions;
   let host: ScenarioHost | undefined;
+  /** `--paseo-refuse-prompts`: the prompts still to refuse with `turn_running`. */
+  let refusalsLeft = options.refusePrompts ?? 0;
+  /** `--paseo-refuse-from`: the `session/prompt` requests seen so far. */
+  let promptsSeen = 0;
   let failedRequests = 0;
   let turnCounter = 0;
   let importCounter = 0;
@@ -442,6 +455,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       const toolCallId = `${turnId}-tool`;
       if (variant === "plain") {
         await send({ sessionUpdate: "tool_call", toolCallId, title: "Read src/other.ts", kind: "read", status: "in_progress" });
+        await pause(options.foreignGapMs ?? 0, cancel.signal);
         await send({ sessionUpdate: "tool_call_update", toolCallId, status: "completed", content: [{ type: "content", content: { type: "text", text: "export const other = 1;" } }] });
         await text("agent_message_chunk", `${turnId}-agent`, "Finished on the other client.");
         await notifyTurn(sessionId, turnId, "completed", "other");
@@ -791,6 +805,11 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     },
 
     async prompt(ctx: ScenarioContext): Promise<PromptResponse> {
+      promptsSeen += 1;
+      if (refusalsLeft > 0 && promptsSeen >= (options.refuseFrom ?? 1)) {
+        refusalsLeft -= 1;
+        throw paseoError("turn_running", "A turn is already running; wait for it to end or cancel it", target);
+      }
       if (foreign.has(ctx.sessionId)) {
         throw paseoError("turn_running", "A turn is already running; wait for it to end or cancel it", target);
       }

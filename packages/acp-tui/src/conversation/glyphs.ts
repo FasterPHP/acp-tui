@@ -164,6 +164,10 @@ const ROWS: readonly Row[] = [
   // answered or withdrawn, while the pane was unfocused). Like the title marker it never reaches a
   // screen cell; it may not be the permission marker.
   row("title.attention", 1, "\u25cf", "*", "\uf0f3"),
+  // Marks the terminal's title while a turn runs (own or another client's) or an unpaused queue is
+  // about to send. The same in `nerd-font`, so every set is one column without a font check. Like
+  // the attention marker it never reaches a screen cell and may not be the permission marker.
+  row("title.busy", 1, "\u25cb", "~"),
 ];
 
 export type GlyphName = string;
@@ -239,7 +243,7 @@ export function checkGlyph(name: GlyphName, value: string, measure: (text: strin
   const width = WIDTH_OF.get(name);
   if (width === undefined) return "is not a glyph name";
   if (NOT_PRINTABLE.test(value)) return "is not printable (it holds a control or format character)";
-  if (/^frame\./.test(name) || name === "permission.marker" || name === "title.marker" || name === "title.attention") {
+  if (/^frame\./.test(name) || name === "permission.marker" || name === "title.marker" || name === "title.attention" || name === "title.busy") {
     if (BLANK.test(value)) return "cannot be blank";
   }
   if (width === "digits") {
@@ -352,6 +356,8 @@ export interface ResolvedGlyphs {
   readonly titleMarker: string;
   /** Marks the terminal's title while attention is pending. */
   readonly titleAttention: string;
+  /** Marks the terminal's title while a turn runs or a queue is about to send. */
+  readonly titleBusy: string;
   /** Changes whenever `values` do; "" for the plain `unicode` set. */
   readonly key: string;
 }
@@ -509,6 +515,7 @@ function buildResolved(values: Record<string, string>): ResolvedGlyphs {
     permission: buildPermission(frozen),
     titleMarker: frozen["title.marker"]!,
     titleAttention: frozen["title.attention"]!,
+    titleBusy: frozen["title.busy"]!,
     key,
   };
 }

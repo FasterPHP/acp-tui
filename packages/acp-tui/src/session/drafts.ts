@@ -12,6 +12,10 @@
 // limit and name the session it is stored for; its text passes the prompt box's input rule, a
 // mention is kept only if its range lies inside the text and holds exactly its text, and the cursor
 // is clamped to the text.
+//
+// Version 2 (queue-and-steer D8) adds `queue`: the prompts queued and not sent, each its text and
+// intact mentions, in order, under the same rules (each item as a draft is; the limit counts the
+// draft and the queue together). A file is removed only when both are empty. Version 1 is still read.
 import { createHash, randomBytes } from "node:crypto";
 import { chmodSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
@@ -44,6 +48,18 @@ export interface Draft {
   readonly mentions: readonly DraftMention[];
 }
 
+/** A queued prompt kept with the draft: its text and intact mentions (links are rebuilt from them). */
+export interface KeptPrompt {
+  readonly text: string;
+  readonly mentions: readonly DraftMention[];
+}
+
+/** What a session's file holds: the draft (null when the box was empty) and the queue (oldest first). */
+export interface Kept {
+  readonly draft: Draft | null;
+  readonly queue: readonly KeptPrompt[];
+}
+
 /** The session a draft belongs to: the harness's name in the configuration (or `ad hoc`) and the session ID. */
 export interface DraftKey {
   readonly harness: string;
@@ -54,10 +70,13 @@ export interface DraftKey {
 export type SaveResult = "saved" | "too_large" | "failed";
 
 export interface DraftStore {
-  /** Stores the draft (any older one for the session is replaced); an empty draft removes the file. */
-  save(key: DraftKey, draft: Draft): SaveResult;
+  /** Stores the draft and the queue (any older file for the session is replaced); an empty draft
+   *  with an empty queue removes the file. */
+  save(key: DraftKey, draft: Draft, queue?: readonly KeptPrompt[]): SaveResult;
   /** The session's draft as the prompt box may take it, or null when there is none or the file is not trusted. */
   load(key: DraftKey): Draft | null;
+  /** The session's draft and queue, or null when there is no trusted file. */
+  loadKept(key: DraftKey): Kept | null;
   /** Removes the session's draft file; nothing happens when there is none. */
   remove(key: DraftKey): void;
 }
@@ -108,6 +127,22 @@ export function trustedDraft(value: unknown, maxBytes = MAX_DRAFT_BYTES): Draft 
   }
   const cursor = typeof value["cursor"] === "number" && Number.isFinite(value["cursor"]) ? value["cursor"] : text.length;
   return { text, cursor: clampCursor(text, cursor), mentions };
+}
+
+/** The queue of a file, each item under the draft's rules; an item that is nothing after them is dropped. */
+export function trustedQueue(value: unknown, maxBytes = MAX_DRAFT_BYTES): KeptPrompt[] {
+  if (!Array.isArray(value)) return [];
+  const queue: KeptPrompt[] = [];
+  for (const entry of value as unknown[]) {
+    const item = trustedDraft(entry, maxBytes);
+    if (item !== null) queue.push({ text: item.text, mentions: item.mentions });
+  }
+  return queue;
+}
+
+/** The bytes the limit counts: the draft's text and every queued prompt's. */
+function keptBytes(text: string, queue: readonly KeptPrompt[]): number {
+  return queue.reduce((sum, item) => sum + Buffer.byteLength(item.text), Buffer.byteLength(text));
 }
 
 export function createDraftStore(options: DraftStoreOptions): DraftStore {
@@ -176,23 +211,24 @@ export function createDraftStore(options: DraftStoreOptions): DraftStore {
   return {
     remove,
 
-    save(key, draft) {
-      if (draft.text === "") {
+    save(key, draft, queue = []) {
+      if (draft.text === "" && queue.length === 0) {
         remove(key);
         return "saved";
       }
-      if (Buffer.byteLength(draft.text) > maxBytes) {
+      if (keptBytes(draft.text, queue) > maxBytes) {
         // An older draft of the session must not come back in place of this one.
         remove(key);
         return "too_large";
       }
       const body = JSON.stringify({
-        version: 1,
+        version: 2,
         harness: key.harness,
         sessionId: key.sessionId,
         text: draft.text,
         cursor: draft.cursor,
         mentions: draft.mentions,
+        queue: queue.map((item) => ({ text: item.text, mentions: item.mentions })),
         savedAt: now(),
       });
       const target = pathOf(key);
@@ -226,15 +262,26 @@ export function createDraftStore(options: DraftStoreOptions): DraftStore {
     },
 
     load(key) {
-      const file = pathOf(key);
-      try {
-        if (statSync(file).size > MAX_FILE_BYTES) return null;
-        const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
-        if (!isRecord(parsed) || parsed["version"] !== 1 || parsed["harness"] !== key.harness || parsed["sessionId"] !== key.sessionId) return null;
-        return trustedDraft(parsed, maxBytes);
-      } catch {
-        return null;
-      }
+      return loadKept(key)?.draft ?? null;
     },
+
+    loadKept,
   };
+
+  function loadKept(key: DraftKey): Kept | null {
+    const file = pathOf(key);
+    try {
+      if (statSync(file).size > MAX_FILE_BYTES) return null;
+      const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+      if (!isRecord(parsed) || (parsed["version"] !== 1 && parsed["version"] !== 2) || parsed["harness"] !== key.harness || parsed["sessionId"] !== key.sessionId) return null;
+      if (typeof parsed["text"] !== "string") return null;
+      const queue = parsed["version"] === 2 ? trustedQueue(parsed["queue"], maxBytes) : [];
+      if (keptBytes(parsed["text"], queue) > maxBytes) return null;
+      const draft = trustedDraft(parsed, maxBytes);
+      if (draft === null && queue.length === 0) return null;
+      return { draft, queue };
+    } catch {
+      return null;
+    }
+  }
 }

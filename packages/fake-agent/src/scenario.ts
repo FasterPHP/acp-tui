@@ -59,6 +59,8 @@ export interface ScenarioContext {
   readonly prompt: readonly ContentBlock[];
   /** Appends a scenario-defined entry to the `--log` file (nothing without `--log`). */
   log(method: string, params: unknown): void;
+  /** This turn's number in its session, counted from 1, so a scenario can keep its message IDs unique across turns. */
+  readonly turnNumber: number;
   /** The `--long-gap` knob; only `slow-turn` reads it. */
   readonly longGap: boolean;
   /** The `--hold` knob; only `task-messages` reads it. */
@@ -203,9 +205,11 @@ export function createScenarioContext(
   longGap = false,
   tools = 6,
   hold = false,
+  turnNumber = 1,
 ): ScenarioContext {
   return {
     sessionId,
+    turnNumber,
     cancelled,
     items,
     chunk,

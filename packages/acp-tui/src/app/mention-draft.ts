@@ -182,17 +182,22 @@ export function createMentionDraft(options: MentionDraftOptions): MentionDraft {
       mentions = [...next];
       highlight();
     },
-    links: (text) =>
-      mentionLinks(text, mentions, {
-        uri: (path) => fileUri(cwd(), path),
-        size: (path) => {
-          try {
-            const stat = statSync(resolve(cwd(), path));
-            return stat.isFile() ? stat.size : null;
-          } catch {
-            return null;
-          }
-        },
-      }),
+    links: (text) => linksIn(cwd(), text, mentions),
   };
+}
+
+/** The `resource_link` blocks of `mentions` in `text`, against the directory `cwd` (also for a
+ *  queued prompt restored from a draft file). */
+export function linksIn(cwd: string, text: string, mentions: readonly Mention[]): ResourceLinkBlock[] {
+  return mentionLinks(text, mentions, {
+    uri: (path) => fileUri(cwd, path),
+    size: (path) => {
+      try {
+        const stat = statSync(resolve(cwd, path));
+        return stat.isFile() ? stat.size : null;
+      } catch {
+        return null;
+      }
+    },
+  });
 }

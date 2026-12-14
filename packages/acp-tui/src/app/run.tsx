@@ -79,6 +79,8 @@ import { installJediTermFilter } from "../renderer/jediterm-filter.ts";
 import { createMouseReload, createMouseToggle, installMouseInput } from "../renderer/mouse.ts";
 import { wheelStep, type WheelStep } from "../renderer/wheel.ts";
 import { createTerminalSignals } from "../renderer/terminal-signals.ts";
+import { createPromptQueue, keptQueueNotice } from "../session/queue.ts";
+import { linksIn } from "./mention-draft.ts";
 import { attentionFromConfig, type AttentionSettings } from "../renderer/attention.ts";
 import type { KeyMap } from "../keys/keymap.ts";
 import type { InterruptSetting } from "../keys/settings.ts";
@@ -214,6 +216,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   let openFailed = false;
   // The draft the exit text prints: the prompt box's text when it was not kept (session/draft-keeper.ts).
   let unsent: string | null = null;
+  // The queued prompts the exit text prints after it: those not kept with the draft.
+  let unsentQueue: readonly string[] = [];
   // A notice in the prompt box's top border for a while (configuration problems, several agents
   // with the session ID, an unwritable index).
   // A successful outcome (a move to Paseo, a reload) is drawn `muted`, as the other success
@@ -271,7 +275,24 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   const clipboardMode = (): ClipboardMode => config.config().clipboard;
   // The terminal title, attention signals and the wheel with the mouse off (renderer/terminal-signals.ts);
   // attention reads `attention.*` at each signal.
-  const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
+  // The prompt queue and steering (session/queue.ts): every prompt the prompt box sends goes through
+  // it. Its host reads the session in use at each call (the controller exists once the harness has
+  // started; nothing is sent while a switch or a move is under way).
+  const queue = createPromptQueue({
+    host: {
+      session: () => store.snapshot(),
+      onChange: (listener) => store.onChange(listener),
+      prompt: (text, links, promptOptions) => actions.prompt(text, links, promptOptions),
+      steering: () => controller()?.steering ?? false,
+      steer: (text, links) => controller()?.steer(text, links) ?? Promise.resolve({ outcome: "refused", reason: "no_session" }),
+      steersOutstanding: () => controller()?.steersOutstanding() ?? 0,
+      links: (text, mentions) => linksIn(store.snapshot().cwd ?? process.cwd(), text, mentions),
+    },
+    enterWhileRunning: () => config.config().prompt.enter_while_running,
+    logger: options.logger,
+  });
+  // The title's busy marker also covers queued prompts about to be sent (`queue.pending`).
+  const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, busyMarker: () => config.config().title.busy_marker, busy: { pending: queue.pending, onPending: queue.onPending }, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
   // The command palette, the slash menu, the config pickers and key help (mvp-chrome-and-keys task
   // group 6; src/overlay/Overlay.tsx).
   // The `provider` option's picker before the first prompt of a new session through Paseo (spec
@@ -327,6 +348,9 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     store: createDraftStore({ dir: draftsDirectory(), onWarning: notice }),
     enabled: () => config.config().prompt.keep_drafts,
     current: () => switcher.current(),
+    queue,
+    notify: (text) => notice(text, "muted"),
+    keptNotice: keptQueueNotice,
   });
   const switcher = createSessionSwitcher({
     drafts,
@@ -408,7 +432,10 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
 
   const actions: AppActions = {
     // Nothing is sent while a switch or a move is under way: it would reach the session being left.
-    prompt: (text, links) => (switcher.switching() ? { accepted: false, reason: "switching" } : (controller()?.prompt(text, links) ?? null)),
+    prompt: (text, links, promptOptions) => (switcher.switching() ? { accepted: false, reason: "switching" } : (controller()?.prompt(text, links, promptOptions) ?? null)),
+    steer: (text, links) => controller()?.steer(text, links) ?? Promise.resolve({ outcome: "refused", reason: "no_session" }),
+    steering: () => controller()?.steering ?? false,
+    steersOutstanding: () => controller()?.steersOutstanding() ?? 0,
     cancel: () => {
       cards.cancel();
       controller()?.cancel();
@@ -454,7 +481,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       return true;
     },
   };
-  const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts };
+  const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts, queue };
 
   return new Promise<number>((resolve) => {
     const run = (): void => {
@@ -471,6 +498,9 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
           // The prompt box's draft is read while it still exists: kept for a session that can be
           // reopened, else left for the exit text to print.
           unsent = drafts.leaveForExit();
+          unsentQueue = drafts.queuedForExit();
+          // Kept or printed: nothing more is sent from the queue while the harness is detached.
+          queue.stop();
           await switcher.detach();
         },
         // The resume line names the session open at exit (after a switch, the one switched to),
@@ -479,7 +509,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
         // `last-answer` and `transcript` (mvp-conversation task 7.1) wrap at the terminal's width at
         // exit.
         exitText: () => {
-          if (openFailed) return exitText(config.config().exit.print, { session: null, draft: unsent });
+          if (openFailed) return exitText(config.config().exit.print, { session: null, draft: unsent, queued: unsentQueue });
           const current = switcher.current();
           const session = current?.controller.getSession() ?? null;
           const state = current?.recorder ? sessionExitState({ controller: current.controller, recorder: current.recorder, opened: current.opened }, current.launch) : null;
@@ -491,6 +521,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
             hadPromptOrOpened: state ? state.hadPrompt || state.openedFromHistory : false,
             adHocCommand: state?.adHocCommand ?? null,
             draft: unsent,
+            queued: unsentQueue,
           });
         },
         exit: (code) => {
@@ -502,6 +533,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
           setRenderSettings(null);
           capture.restore();
           void clipboard.dispose();
+          queue.dispose();
           store.dispose();
           resolve(code);
         },

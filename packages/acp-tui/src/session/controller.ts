@@ -12,8 +12,8 @@
 // is both steps for a new session, as before. Switching sessions (task 7.4,
 // design decision 7): `reuse` gives a new controller over the same agent
 // process and connection, and the agent's messages are routed to it.
-import { createSession, parsePaseoAgentMeta, reduce, type ModelEvent, type PaseoAgentMeta, type Session, type SessionOpenMode } from "acp-model";
-import type { Implementation, ListSessionsResponse, ResourceLink } from "@agentclientprotocol/sdk";
+import { createSession, parsePaseoAgentMeta, reduce, sanitise, type ModelEvent, type PaseoAgentMeta, type Session, type SessionOpenMode } from "acp-model";
+import type { Implementation, ListSessionsResponse, ResourceLink, StopReason } from "@agentclientprotocol/sdk";
 import { createClientHandler, type ClientHandler, type ClientHandlerOptions, type ElicitationHandler } from "../agent/client-handler.ts";
 import {
   createConnection,
@@ -23,6 +23,7 @@ import {
   loadSession,
   resumeSession,
   sessionSupport,
+  steeringSupported,
   type AcpClient,
   type SessionSupport,
 } from "../agent/connection.ts";
@@ -33,9 +34,10 @@ import { launchAgent, type LaunchedAgent } from "../agent/launch.ts";
 import { isAuthRequired, isLoggedOutSignature, isNoApiKey, loggedOutStartMessage, loginCommandFor, LoginRequiredError, loginMessage, noApiKeyMessage } from "../agent/login.ts";
 import { type HarnessProfile, profileFor } from "../agent/harness-profiles.ts";
 import { agentErrorText } from "../agent/errors.ts";
-import { FOREIGN_TURN_NOTICE, paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
+import { FOREIGN_TURN_NOTICE, paseoErrorKind, paseoErrorMessage, type PaseoErrorKind } from "../agent/paseo-error.ts";
 import { indexingIntercept, type IndexingSink } from "../agent/indexing.ts";
 import { createDebugLogger, type DebugLogger } from "../log.ts";
+import { testHooks } from "../renderer/test-hooks.ts";
 import type { Pace } from "../renderer/frame-pace.ts";
 
 /** Why a prompt was refused: a turn is running, a turn a different Paseo client started is running
@@ -49,6 +51,49 @@ export type PromptRefusal = "turn_running" | "foreign_turn" | "opening" | "no_se
 export type ResourceLinkBlock = ResourceLink & { type: "resource_link" };
 
 export type PromptResult ={ readonly accepted: true } | { readonly accepted: false; readonly reason: PromptRefusal };
+
+/**
+ * How a prompt that was sent ended, for `prompt`'s `onSettled` (the queue's pacing and pausing):
+ * answered with a stop reason; answered with an error (the session's error line already shows
+ * `message`), with the Paseo bridge's error kind when it named one (`turn_running`: another client
+ * started a turn first); or closed without an answer (detach, or the harness exited).
+ */
+export type PromptSettlement =
+  | { readonly kind: "answered"; readonly stopReason: StopReason }
+  | { readonly kind: "error"; readonly message: string; readonly paseo: PaseoErrorKind | null }
+  | { readonly kind: "closed" };
+
+/** `prompt`'s options: `onSettled` hears how the prompt ended; `receipt` marks a message sent as a
+ *  new prompt because its steer found the turn ended (drawn `sent as a new prompt`). */
+export interface PromptOptions {
+  readonly onSettled?: (settlement: PromptSettlement) => void;
+  readonly receipt?: "sent_as_new_prompt";
+  /** Sent from the queue: refused by the bridge's `turn_running` (another client's turn started
+   *  first), its message is withdrawn from the conversation with no error line, since the queue
+   *  puts it back at its head (spec tui-paseo "Refused queued prompt pauses the queue"). */
+  readonly fromQueue?: boolean;
+}
+
+/**
+ * What became of a steer (`steer`): `injected` (the harness took it into the running turn; the
+ * message is already in the conversation, marked steered); `promptRequired` (no turn was running,
+ * so nothing was started and the message is the caller's to send as a prompt); `not_steered` (the
+ * outcome `failed`, a JSON-RPC error, or any other outcome: `reason` is one sanitised line for the
+ * receipt `not steered: <reason>; queued`); `unanswered` (no answer within the bound: the harness
+ * may have taken it, so it must not be sent again on its own; a late answer is only logged); and
+ * `refused` (nothing was sent: the harness does not advertise steering, or there is no session).
+ */
+export type SteerOutcome =
+  | { readonly outcome: "injected" }
+  | { readonly outcome: "promptRequired" }
+  | { readonly outcome: "not_steered"; readonly reason: string }
+  | { readonly outcome: "unanswered" }
+  | { readonly outcome: "refused"; readonly reason: "no_steering" | "no_session" };
+
+/** How long a steer may go unanswered before its outcome is `unanswered` (spec tui-queue "Steer not
+ *  answered"); the test hook `short-steer-timeout` makes it 2 s. */
+export const STEER_TIMEOUT_MS = 30_000;
+const SHORT_STEER_TIMEOUT_MS = 2_000;
 
 /** Thrown by `openSession` when the agent advertises neither `loadSession` nor
  *  `sessionCapabilities.resume` (mvp-sessions design decision 3); nothing is sent. */
@@ -78,6 +123,10 @@ export interface SessionController {
   readonly agentInfo: Implementation | null;
   /** The harness's profile (`profileFor(agentInfo)`, src/agent/harness-profiles.ts), or null when it has none. */
   readonly profile: HarnessProfile | null;
+  /** Whether the harness advertised steering in `initialize` (a top-level `_meta.steering.supported`
+   *  of `true`), read on each harness start (spec tui-agent-session "Steering capability read from
+   *  initialize"). */
+  readonly steering: boolean;
   /** Sends `session/new` with `cwd` (once per controller, instead of `openSession`), and
    *  `options.additionalDirectories` when given and non-empty (the caller checks `support`). */
   newSession(cwd: string, options?: SessionDirectories): Promise<void>;
@@ -119,7 +168,21 @@ export interface SessionController {
    * the caller (the composer) knows to keep the text (spec "Submit while running"), while the
    * session is being opened (`opening`), and before it exists.
    */
-  prompt(text: string, links?: readonly ResourceLinkBlock[]): PromptResult;
+  prompt(text: string, links?: readonly ResourceLinkBlock[], options?: PromptOptions): PromptResult;
+  /**
+   * Steers the running turn with `text` and `links` (built as `prompt`'s blocks): the request
+   * `_session/steering` with the opt-in `_meta.steering.idleBehavior: "promptRequired"`, so a steer
+   * that finds no turn running comes back as `promptRequired` instead of starting a turn acp-tui
+   * cannot see. Never sent when the harness did not advertise steering (`refused`). One steer is in
+   * flight per session: a second is sent only once the first is answered or given up on. On
+   * `injected` the message is recorded in the open turn (`prompt_steered`) in the answer's place in
+   * wire order, before the steered work the harness streams after it. Never sends `session/prompt`:
+   * on `promptRequired` the caller sends it (or keeps it, when its queue is paused).
+   */
+  steer(text: string, links?: readonly ResourceLinkBlock[]): Promise<SteerOutcome>;
+  /** The number of steers sent (or waiting to be sent) and not yet answered or given up on: while
+   *  it is not 0 the queue sends nothing (spec tui-queue "Queue sent in order"). */
+  steersOutstanding(): number;
   /**
    * Cancels a running turn: answers every open permission request with outcome `cancelled`, then
    * sends `session/cancel` (spec "Turn cancellation", in that order). A no-op while idle.
@@ -229,6 +292,8 @@ export interface StartSessionOptions {
   onNotice?(text: string): void;
   /** How long `detach()` waits for the child to exit on its own before killing it (ms). */
   detachGraceMs?: number;
+  /** How long a steer may go unanswered (ms); default `STEER_TIMEOUT_MS`, 2 s with the test hook `short-steer-timeout`. */
+  readonly steerTimeoutMs?: number;
   /** Answers elicitation requests and advertises the capability (the app always gives one). */
   elicitation?: ElicitationHandler;
   /** Paces the replay's drain and the agent read loop around the renderer's frames during a load
@@ -251,6 +316,16 @@ export interface LaunchedHarness {
 const KILL_TREE_WAIT_MS = 3000;
 
 const errorMessage = agentErrorText;
+
+/** `text` sanitised and cut to its first non-empty line, for a receipt or the debug log. */
+function oneLine(text: string): string {
+  return (
+    sanitise(text)
+      .split(/\r\n|\r|\n/)
+      .map((part) => part.trim())
+      .find((part) => part !== "") ?? ""
+  );
+}
 
 /**
  * Launches `options.command`, completes `initialize` and `session/new`, and returns a
@@ -278,6 +353,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
   const logger = options.logger ?? createDebugLogger(undefined);
   const now = options.now ?? Date.now;
   const detachGraceMs = options.detachGraceMs ?? 2000;
+  const steerTimeoutMs = options.steerTimeoutMs ?? (testHooks().has("short-steer-timeout") ? SHORT_STEER_TIMEOUT_MS : STEER_TIMEOUT_MS);
 
   let disconnected = false;
   // Set synchronously when detach() starts, before the connection is closed.
@@ -294,6 +370,9 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
     readonly listeners: Set<(session: Session) => void>;
     readonly handler: ClientHandler;
     claimed: boolean;
+    /** The last steer of this session, so the next is sent only after it (one in flight). */
+    steerChain: Promise<unknown>;
+    steersOutstanding: number;
     dispatch(event: ModelEvent): void;
   }
   const retired = new Set<string>();
@@ -340,6 +419,8 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
       listeners,
       handler,
       claimed: false,
+      steerChain: Promise.resolve(),
+      steersOutstanding: 0,
       dispatch,
     };
   }
@@ -462,6 +543,7 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
     // a hook never fails the start-up
   }
   const support = sessionSupport(init);
+  const steering = steeringSupported(init);
   const agentInfo = init.agentInfo ?? null;
   // A harness whose program has a login command is launched with its `loginHint` (src/agent/hints.ts).
   // A harness with a profile names the profile's login command instead (spec "Login command from the profile").
@@ -497,10 +579,80 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
     }
     const { handler, dispatch } = core;
 
+    /** Records a prompt's JSON-RPC error in the session as its error line; returns the line's text. */
+    function recordPromptError(sessionId: string, error: unknown): string {
+      const fail = (message: string): string => {
+        dispatch({ type: "prompt_error", message, at: now() });
+        return message;
+      };
+      if (isAuthRequired(error)) {
+        logger.log({ event: "auth_required", phase: "prompt" });
+        logger.log({ event: "prompt_error", sessionId });
+        return fail(loginMessage(error, loginOptions));
+      }
+      logger.log({ event: "prompt_error", sessionId });
+      // The bridge's own refusals (tui-paseo "Errors from the bridge"): a turn a different client
+      // started shows the foreign-turn notice, and a daemon that went away the bridge's
+      // message in the prompt box's border too. Any other kind is an ordinary agent error.
+      const kind = paseoErrorKind(error);
+      if (kind === "turn_running") return fail(FOREIGN_TURN_NOTICE);
+      if (kind === "daemon_unreachable") {
+        const text = paseoErrorMessage(error);
+        if (text !== null) options.onNotice?.(text);
+      }
+      // Auggie 1.x with no login answers every prompt `No API key found ...` (spec "Auggie 1.x not logged in on a prompt").
+      if (isNoApiKey(profile, error)) return fail(noApiKeyMessage(error, loginOptions));
+      return fail(errorMessage(error));
+    }
+
+    /** Sends one steer and turns its answer into an outcome (D3 of queue-and-steer). */
+    function sendSteer(sessionId: string, text: string, links: readonly ResourceLinkBlock[]): Promise<SteerOutcome> {
+      const prompt = [{ type: "text" as const, text }, ...links];
+      const sentAt = now();
+      logger.log({ event: "steer_sent", sessionId, blocks: prompt.length });
+      return new Promise<SteerOutcome>((resolve) => {
+        let given = false;
+        const timer = setTimeout(() => {
+          given = true;
+          logger.log({ event: "steer_unanswered", sessionId, ms: now() - sentAt });
+          resolve({ outcome: "unanswered" });
+        }, steerTimeoutMs);
+        const settle = (outcome: SteerOutcome): void => {
+          if (given) return; // a late answer is only logged
+          clearTimeout(timer);
+          resolve(outcome);
+        };
+        void conn.steer({ sessionId, prompt, _meta: { steering: { idleBehavior: "promptRequired" } } }, (answer) => {
+          const ms = now() - sentAt;
+          if ("error" in answer) {
+            const code = (answer.error as { code?: unknown } | null)?.code;
+            logger.log({ event: "steer_failed", sessionId, code: typeof code === "number" ? code : null, message: oneLine(errorMessage(answer.error)), ms, ...(given ? { late: true } : {}) });
+            if (detached || disconnected) return settle({ outcome: "not_steered", reason: "the harness closed" });
+            return settle({ outcome: "not_steered", reason: code === -32601 ? "the harness does not serve steering" : oneLine(errorMessage(answer.error)) });
+          }
+          const result = (typeof answer.result === "object" && answer.result !== null ? answer.result : {}) as { outcome?: unknown; reason?: unknown };
+          const outcome = typeof result.outcome === "string" ? result.outcome : null;
+          const reason = typeof result.reason === "string" ? oneLine(result.reason) : null;
+          logger.log({ event: "steer_answered", sessionId, outcome, reason, ms, ...(given ? { late: true } : {}) });
+          if (given) return;
+          if (outcome === "injected") {
+            // In the answer's place in wire order, so the steered work the harness streams next is drawn below it.
+            dispatch({ type: "prompt_steered", text, at: now() });
+            return settle({ outcome: "injected" });
+          }
+          if (outcome === "promptRequired") return settle({ outcome: "promptRequired" });
+          if (outcome === "failed") return settle({ outcome: "not_steered", reason: reason ?? "the harness could not steer the turn" });
+          if (outcome === "startedNewTurn") return settle({ outcome: "not_steered", reason: "the harness started a turn of its own" });
+          return settle({ outcome: "not_steered", reason: outcome === null ? "the harness gave no outcome" : `the harness answered ${oneLine(outcome)}` });
+        });
+      });
+    }
+
     return {
       support,
       agentInfo,
       profile,
+      steering,
       paseo,
       holdStartup() {
         conn.watch?.hold();
@@ -605,7 +757,21 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         return () => core.listeners.delete(listener);
       },
 
-      prompt(text: string, links: readonly ResourceLinkBlock[] = []): PromptResult {
+      steer(text: string, links: readonly ResourceLinkBlock[] = []): Promise<SteerOutcome> {
+        if (!steering) return Promise.resolve({ outcome: "refused", reason: "no_steering" });
+        const sessionId = core.session.id;
+        if (!sessionId || core.session.opening !== null) return Promise.resolve({ outcome: "refused", reason: "no_session" });
+        core.steersOutstanding += 1;
+        const run = core.steerChain.then(() => sendSteer(sessionId, text, links)).finally(() => {
+          core.steersOutstanding -= 1;
+        });
+        core.steerChain = run.catch(() => {});
+        return run;
+      },
+
+      steersOutstanding: () => core.steersOutstanding,
+
+      prompt(text: string, links: readonly ResourceLinkBlock[] = [], promptOptions?: PromptOptions): PromptResult {
         const session = core.session;
         if (session.opening !== null) return { accepted: false, reason: "opening" };
         // Refused here, before the bridge's own `turn_running` refusal, so nothing is sent.
@@ -615,46 +781,39 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         }
         const sessionId = session.id;
         if (!sessionId) return { accepted: false, reason: "no_session" };
-        dispatch({ type: "prompt_sent", text, at: now() });
+        const settled = (settlement: PromptSettlement): void => {
+          try {
+            promptOptions?.onSettled?.(settlement);
+          } catch {
+            // a listener never breaks the session
+          }
+        };
+        dispatch({ type: "prompt_sent", text, at: now(), ...(promptOptions?.receipt ? { receipt: promptOptions.receipt } : {}) });
+        // The user message `prompt_sent` appended, for a withdrawal.
+        const itemId = core.session.order.at(-1) ?? null;
         logger.log({ event: "prompt_request", sessionId });
         void conn.prompt({ sessionId, prompt: [{ type: "text", text }, ...links] }).then(
           (response) => {
             logger.log({ event: "prompt_response", sessionId, stopReason: response.stopReason });
             dispatch({ type: "prompt_response", stopReason: response.stopReason, at: now() });
+            settled({ kind: "answered", stopReason: response.stopReason });
           },
           (error: unknown) => {
-            if (disconnected) return; // already recorded as an agent-exited disconnect
+            if (disconnected) return settled({ kind: "closed" }); // already recorded as an agent-exited disconnect
             if (detached) {
               // Closing the connection on detach rejects the pending prompt ("ACP connection
               // closed"); that is the user's exit, not a prompt error.
               logger.log({ event: "prompt_closed_by_detach", sessionId });
-              return;
+              return settled({ kind: "closed" });
             }
-            if (isAuthRequired(error)) {
-              logger.log({ event: "auth_required", phase: "prompt" });
-              logger.log({ event: "prompt_error", sessionId });
-              dispatch({ type: "prompt_error", message: loginMessage(error, loginOptions), at: now() });
-              return;
+            const paseo = paseoErrorKind(error);
+            if (promptOptions?.fromQueue && paseo === "turn_running" && itemId !== null) {
+              logger.log({ event: "prompt_withdrawn", sessionId, reason: "turn_running" });
+              dispatch({ type: "prompt_withdrawn", itemId, at: now() });
+              return settled({ kind: "error", message: FOREIGN_TURN_NOTICE, paseo });
             }
-            logger.log({ event: "prompt_error", sessionId });
-            // The bridge's own refusals (tui-paseo "Errors from the bridge"): a turn a different client
-            // started shows the foreign-turn notice, and a daemon that went away the bridge's
-            // message in the prompt box's border too. Any other kind is an ordinary agent error.
-            const kind = paseoErrorKind(error);
-            if (kind === "turn_running") {
-              dispatch({ type: "prompt_error", message: FOREIGN_TURN_NOTICE, at: now() });
-              return;
-            }
-            if (kind === "daemon_unreachable") {
-              const text = paseoErrorMessage(error);
-              if (text !== null) options.onNotice?.(text);
-            }
-            if (isNoApiKey(profile, error)) {
-              // Auggie 1.x with no login answers every prompt `No API key found ...` (spec "Auggie 1.x not logged in on a prompt").
-              dispatch({ type: "prompt_error", message: noApiKeyMessage(error, loginOptions), at: now() });
-              return;
-            }
-            dispatch({ type: "prompt_error", message: errorMessage(error), at: now() });
+            const message = recordPromptError(sessionId, error);
+            settled({ kind: "error", message, paseo });
           },
         );
         return { accepted: true };

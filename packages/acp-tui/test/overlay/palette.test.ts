@@ -131,6 +131,11 @@ describe("Key help (task 6.8)", () => {
     expect(prompt.find((i) => i.title === "Send the prompt")?.keys).toEqual(["enter"]);
     // Key help shows paste's three keys (task 12.2).
     expect(prompt.find((i) => i.title === "Paste from the clipboard")?.keys).toEqual(["ctrl+v", "ctrl+shift+v", "alt+v", "super+v"]);
+    // queue-and-steer: Tab queues; the queue rows' keys under their own heading, `s` steering a row.
+    expect(prompt.find((i) => i.title === "Queue the prompt for the next turn (while a turn runs)")?.keys).toEqual(["tab"]);
+    const queued = items.filter((i) => i.group === "Queued prompts");
+    expect(queued.find((i) => i.title === "Steer the running turn with the queued prompt")?.keys).toEqual(["s"]);
+    expect(queued.find((i) => i.title === "Delete the queued prompt")?.keys).toEqual(["del", "backspace"]);
     const global = items.filter((i) => i.group === "Anywhere");
     expect(global.find((i) => i.title === "Move focus to the next region")?.keys).toEqual(["tab"]);
     expect(global.find((i) => i.title === "Interrupt the running turn (press twice)")?.keys).toEqual(["esc"]);

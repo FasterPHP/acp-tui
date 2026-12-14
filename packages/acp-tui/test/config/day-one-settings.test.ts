@@ -36,7 +36,7 @@ describe("busy.track_percent", () => {
 
 describe("title.format", () => {
   test("defaults to the directory's name and the instance counter", () => {
-    expect(defaultConfig().title).toEqual({ format: "{dir}{counter}" });
+    expect(defaultConfig().title).toEqual({ format: "{dir}{counter}", busy_marker: true });
   });
 
   test("Agent title kept: a format with {title} is accepted", () => {

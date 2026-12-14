@@ -30,6 +30,12 @@ export function interruptHintKey(map: KeyMap, interrupt: InterruptSetting = DEFA
 // the setting in use, so the interrupt hint names the presses it takes.
 export function hintsForKeyMap(map: KeyMap, interrupt: InterruptSetting = DEFAULT_INTERRUPT): HintRule[] {
   const rules: (Omit<HintRule, "key"> & { key: string | null })[] = [
+    // queue-and-steer (spec tui-layout "Queue key hints"): while a queue row is selected only its
+    // keys are shown.
+    { key: actionLabel(map, "queue", "edit"), label: "edit", when: { queueSelected: true }, exclusive: true },
+    { key: actionLabel(map, "queue", "delete"), label: "delete", when: { queueSelected: true }, exclusive: true },
+    { key: actionLabel(map, "queue", "steer"), label: "steer now", when: { queueSelected: true, canSteer: true }, exclusive: true },
+    { key: actionLabel(map, "queue", "back"), label: "back", when: { queueSelected: true }, exclusive: true },
     // The most pressing first: a narrow status row keeps the leading hints.
     // The focus cycle is prompt box, then the card (the conversation is never a stop,
     // paseo-skill-and-feedback design D10): the card is one press away.
@@ -41,6 +47,12 @@ export function hintsForKeyMap(map: KeyMap, interrupt: InterruptSetting = DEFAUL
     // Esc interrupts on a double press (task 8.2), the first press arming it, or on one under
     // `interrupt: single`.
     { key: interruptHintKey(map, interrupt), label: "interrupt", when: { turn: "running" } },
+    // While a turn runs with a draft: Enter's steer (where it steers) and Tab's queue; with an
+    // empty box and a queue, Up selects it; idle with a paused queue, Enter resumes it.
+    { key: actionLabel(map, "prompt", "submit"), label: "steer", when: { turn: "running", focus: "prompt", promptEmpty: false, enterSteers: true } },
+    { key: actionLabel(map, "prompt", "queue"), label: "queue", when: { turn: "running", focus: "prompt", promptEmpty: false, permissionOpen: false, questionOpen: false } },
+    { key: actionLabel(map, "prompt", "submit"), label: "resume queue", when: { turn: "idle", focus: "prompt", promptEmpty: true, queuePaused: true, queued: true } },
+    { key: actionLabel(map, "queue", "up"), label: "queue", when: { focus: "prompt", promptEmpty: true, queued: true } },
     // No send or newline hints: the splash and key help show them (mvp-chrome-and-keys design D5).
     // An idle, focused prompt box: the mode key first, so it keeps its place when the others leave,
     // then for an empty box the agent's commands (`/`) and the command palette (`?`; task 12.1).

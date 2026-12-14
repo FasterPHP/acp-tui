@@ -7,7 +7,7 @@
 // from its --log.
 import { afterEach, describe, expect, test } from "bun:test";
 import { bracketedPaste, type PtySession } from "../pty/harness.ts";
-import { blankAbovePrompt, promptBox, promptRows, promptText, READY, RUNNING, statusRow } from "../pty/regions.ts";
+import { blankAbovePrompt, promptBox, promptRows, promptText, READY, RUNNING, statusRow, withoutBar } from "../pty/regions.ts";
 import { startCli } from "../keys/cli-pty.ts";
 import { configEnv } from "../pty/config-home.ts";
 
@@ -124,10 +124,8 @@ describe("prompt box (task 6.3)", () => {
     expect(promptBox(run.s).at(-1)).toBe(`╰${"─".repeat(50)} 38k/200k ─╯`);
   }, 20000);
 
-  test("submit while running: no second session/prompt, text kept, the status row and a notice say a turn is running", async () => {
+  test("submit while running (queue-and-steer): no second session/prompt, the box emptied, the draft a queue row, the notice that steering is unavailable", async () => {
     // delay-scale 1000: the basic scenario's first step waits 5 s, so the turn stays running.
-    // The busy track at 25 per cent (the default before 15 October 2026): at 40 per cent of 63
-    // columns the whole notice no longer fits beside it, and this test is about the notice.
     const run = startCli("basic", 1000, { ...SIZE, env: configEnv({ density: "compact", busy: { track_percent: 25 } }) });
     session = run.s;
     await run.s.waitFor(READY, 10000);
@@ -138,15 +136,55 @@ describe("prompt box (task 6.3)", () => {
     run.s.sendKeys({ text: "second" });
     await run.s.waitFor((p) => promptText(p)[0] === "second", 5000);
     run.s.sendKeys("Enter");
-    await run.s.waitFor("a turn is running: esc twice to cancel it", 5000);
+    await run.s.waitFor("steering unavailable; queued", 5000);
+    await run.s.waitFor((p) => promptText(p)[0] === "", 5000);
     expect(run.s.screenText().join("\n")).toMatch(RUNNING);
-    expect(statusRow(run.s)).toMatch(/connected$/);
-    // The notice sits in the middle of the prompt box's top border, after the busy indicator's track.
-    expect(promptBox(run.s)[0]).toMatch(/^╭[─━╼╾╴╶ ]{11,} a turn is running: esc twice to cancel it ─+╮$/);
-    expect(promptText(run.s)).toEqual(["second"]);
-    await Bun.sleep(300);
+    // The queue row directly above the prompt box's frame.
+    const screen = run.s.screenText();
+    const top = screen.findIndex((r) => r.startsWith("╭"));
+    expect(screen[top - 1]!.trimEnd()).toBe("  queued  second");
     expect(run.methods().filter((m) => m === "session/prompt")).toHaveLength(1);
   }, 20000);
+});
+
+describe("queue and steer under a PTY (queue-and-steer)", () => {
+  test("Enter steers where the harness advertises steering: _session/steering, no second prompt, the message drawn in the turn with its receipt", async () => {
+    const run = startCli("slow-turn", 1, { ...SIZE, rows: 30, agentArgs: ["--steering"], env: configEnv({ density: "verbose" }) });
+    session = run.s;
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "go" }, "Enter");
+    await run.s.waitFor(RUNNING, 5000);
+    run.s.sendKeys({ text: "use the pool" });
+    await run.s.waitFor((p) => promptText(p)[0] === "use the pool", 5000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor("steered: use the pool", 10000);
+    // The steered message's card and its receipt, drawn by the next frames.
+    // The scrollbar may be drawn beside it once the turn's rows overflow, so the bar's column is left out.
+    await run.s.waitFor((p) => withoutBar(p.screenText()).some((r) => r.trim() === "steered"), 5000);
+    expect(run.methods().filter((m) => m === "session/prompt")).toHaveLength(1);
+    expect(run.methods().filter((m) => m === "_session/steering")).toHaveLength(1);
+    const text = withoutBar(run.s.screenText()).map((r) => r.trimEnd());
+    const message = text.findIndex((r) => r.endsWith("use the pool") && !r.includes("steered:"));
+    expect(message).toBeGreaterThan(-1);
+    // Below the card (its padding row between), the muted receipt.
+    expect(text.slice(message + 1).find((r) => r.trim() !== "")?.trim()).toBe("steered");
+  }, 30000);
+
+  test("Tab queues during a turn and the queued prompt is sent once the turn ends", async () => {
+    const run = startCli("slow-turn", 1, { ...SIZE, agentArgs: ["--steering"], env: configEnv({ density: "compact" }) });
+    session = run.s;
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "go" }, "Enter");
+    await run.s.waitFor(RUNNING, 5000);
+    run.s.sendKeys({ text: "then this" });
+    await run.s.waitFor((p) => promptText(p)[0] === "then this", 5000);
+    run.s.sendKeys("Tab");
+    await run.s.waitFor((p) => p.screenText().some((r) => r.trimEnd() === "  queued  then this"), 5000);
+    expect(promptText(run.s)).toEqual([""]);
+    await run.s.waitFor(() => run.methods().filter((m) => m === "session/prompt").length === 2, 15000);
+    await run.s.waitFor((p) => !p.screenText().some((r) => r.startsWith("  queued")), 5000);
+    expect(run.methods().filter((m) => m === "_session/steering")).toHaveLength(0);
+  }, 30000);
 });
 
 function unframeCursor(row: string): string {

@@ -47,6 +47,12 @@ interface ItemBase {
 export interface UserMessageItem extends ItemBase {
   readonly kind: "user_message";
   readonly text: string;
+  /** Set on a message steered into a running turn (`prompt_steered`): it joined the open turn
+   *  instead of starting one. Absent on every other user message. */
+  readonly steered?: true;
+  /** Set on a message sent as a new prompt because the steer it was meant as found the turn ended
+   *  (`_session/steering` answered `promptRequired`): drawn as the receipt `sent as a new prompt`. */
+  readonly receipt?: "sent_as_new_prompt";
 }
 
 export interface AgentMessageItem extends ItemBase {
@@ -142,6 +148,11 @@ export type MarkerItem =
       readonly interrupted: boolean;
       readonly durationMs: number;
       readonly usage: UsageUpdate | null;
+      /** What the turn added to the context: `usage.used` at its end minus the figure the session held
+       *  when the turn started (spec model-session "Context growth recorded at a turn's end"). Absent
+       *  with no figure at the end, none before the turn started, or a smaller figure (a compaction);
+       *  0 is kept. */
+      readonly contextGrowth?: number;
       /** Set on the end of a turn a different client started (`_paseo/turn` with origin `other`): its
        *  end state. `stopReason` is `cancelled` for a cancelled turn, else `end_turn`, so the line
        *  reads as an own turn's; a failed foreign turn ends with an error marker instead, as an own
@@ -204,6 +215,10 @@ interface TurnRuntime {
   readonly planReportedThisTurn: boolean;
   /** Set by `interrupt_requested`; carried onto the turn-end marker. */
   readonly interrupted: boolean;
+  /** The context used (`usage.used`) the session held when the turn started, the baseline of its
+   *  context growth; null when there was no figure then. A figure first reported during the turn
+   *  is not its baseline. */
+  readonly contextBaseline: number | null;
 }
 
 /** One command from the agent's `available_commands_update`, sanitised. */
@@ -406,12 +421,22 @@ export type ModelEvent =
   /** An error from the client itself (a failed `/add-dir`): appended like `client_notice`, as a
    *  final `error` marker with origin `replay`; the state is unchanged. */
   | { readonly type: "client_error"; readonly text: string; readonly at: number }
-  | { readonly type: "prompt_sent"; readonly text: string; readonly at: number }
+  | { readonly type: "prompt_sent"; readonly text: string; readonly at: number; readonly receipt?: "sent_as_new_prompt" }
+  /** A message the harness accepted into the running turn (`_session/steering` answered
+   *  `injected`): appended as a final user message marked `steered`, without starting a turn,
+   *  changing the turn's start or ending its live tool calls. A live message or thought becomes
+   *  final, as before any other new item. */
+  | { readonly type: "prompt_steered"; readonly text: string; readonly at: number }
   /** The user asked to cancel the running turn (dispatched before `session/cancel` is sent). No
    *  effect while idle. */
   | { readonly type: "interrupt_requested"; readonly at: number }
   | { readonly type: "prompt_response"; readonly stopReason: StopReason; readonly at: number }
   | { readonly type: "prompt_error"; readonly message: string; readonly at: number }
+  /** A prompt the harness refused before it began (the Paseo bridge's `turn_running`: another
+   *  client's turn started first) whose sender takes it back (acp-tui's queue): the own turn ends
+   *  with no marker and no error line, and the user message `prompt_sent` appended (`itemId`) is
+   *  removed, so the text is shown once, where the sender keeps it. */
+  | { readonly type: "prompt_withdrawn"; readonly itemId: string; readonly at: number }
   | {
       readonly type: "permission_opened";
       readonly toolCallId: string;

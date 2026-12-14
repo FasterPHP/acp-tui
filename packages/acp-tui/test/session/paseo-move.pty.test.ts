@@ -7,8 +7,8 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
-import { promptText, READY, statusRow } from "../pty/regions.ts";
-import { draftFileName } from "../../src/session/drafts.ts";
+import { promptText, queueRows, READY, statusRow } from "../pty/regions.ts";
+import { createDraftStore, draftFileName } from "../../src/session/drafts.ts";
 import { listWorld, type ListWorld } from "./list-world.ts";
 
 let session: PtySession | null = null;
@@ -518,4 +518,72 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect((JSON.parse(readFileSync(draftFile(w, "s-42"), "utf8")) as { text: string }).text).toBe("half a thought");
     expect(existsSync(draftFile(w, "paseo-imported-1"))).toBe(false);
   }, 90000);
+
+  // spec tui-paseo "Queue carried over by a move" (queue-and-steer).
+  describe("a paused queue and the move", () => {
+    const ROWS = "  paused  first|  queued  second";
+    /** `s-42` with two queued prompts kept from an earlier run, so it opens with them paused. */
+    function keptQueue(w: ListWorld): void {
+      createDraftStore({ dir: join(w.stateHome, "acp-tui", "drafts") }).save({ harness: "fake", sessionId: "s-42" }, { text: "", cursor: 0, mentions: [] }, [
+        { text: "first", mentions: [] },
+        { text: "second", mentions: [] },
+      ]);
+    }
+    const prompts = (w: ListWorld) => [...w.received("fake"), ...w.received("bridge")].filter((r) => r.method === "session/prompt");
+
+    test("Moved with a paused queue: the Paseo session shows both prompts under paused, nothing is sent, and exit keeps them under the new ID", async () => {
+      const w = listWorld();
+      const repo = w.dir("repo");
+      stubBridge(w);
+      directSession(w, repo);
+      keptQueue(w);
+      const s = await openAndAsk(w, repo);
+      await afterGuard();
+      s.sendKeys({ text: "1" }, "Enter");
+      await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
+      await s.waitFor((p) => flat(p).includes("moved to Paseo: this session also shows"), 10000);
+      await s.waitFor((p) => queueRows(p).join("|") === ROWS, 10000);
+      s.sendKeys("Ctrl+D");
+      expect(await s.wait(10000)).toBe(0);
+      expect(prompts(w)).toEqual([]);
+      expect(existsSync(draftFile(w, "s-42"))).toBe(false);
+      const kept = JSON.parse(readFileSync(draftFile(w, "paseo-imported-1"), "utf8")) as { queue: { text: string }[] };
+      expect(kept.queue.map((q) => q.text)).toEqual(["first", "second"]);
+    }, 90000);
+
+    test("A failed import leaves the queue as it was: the reopened direct session shows both prompts under paused, nothing sent", async () => {
+      const w = listWorld();
+      const repo = w.dir("repo");
+      stubBridge(w, ["--paseo-import-fail=session_open"]);
+      directSession(w, repo);
+      keptQueue(w);
+      const s = await openAndAsk(w, repo);
+      await afterGuard();
+      s.sendKeys({ text: "1" }, "Enter");
+      await s.waitFor((p) => flat(p).includes("the session was not moved to Paseo; it runs directly again"), 20000);
+      await s.waitFor((p) => queueRows(p).join("|") === ROWS, 10000);
+      await s.waitFor(READY, 10000);
+      s.sendKeys("Ctrl+D");
+      expect(await s.wait(10000)).toBe(0);
+      expect(prompts(w)).toEqual([]);
+      const kept = JSON.parse(readFileSync(draftFile(w, "s-42"), "utf8")) as { queue: { text: string }[] };
+      expect(kept.queue.map((q) => q.text)).toEqual(["first", "second"]);
+    }, 90000);
+
+    test("Import done, load failed: the queue stays as it was, paused, and nothing is sent", async () => {
+      const w = listWorld();
+      const repo = w.dir("repo");
+      stubBridge(w, ["--paseo-import-load-fail"]);
+      directSession(w, repo);
+      keptQueue(w);
+      const s = await openAndAsk(w, repo);
+      await afterGuard();
+      s.sendKeys({ text: "1" }, "Enter");
+      await s.waitFor((p) => bare(flat(p)).includes(bare("reopen it with acp-tui --resume paseo-imported-1")), 20000);
+      await s.waitFor((p) => queueRows(p).join("|") === ROWS, 10000);
+      s.sendKeys("Ctrl+D");
+      expect(await s.wait(10000)).toBe(0);
+      expect(prompts(w)).toEqual([]);
+    }, 90000);
+  });
 });

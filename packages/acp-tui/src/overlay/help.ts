@@ -17,6 +17,7 @@ import { wrapText, type ListItem } from "./list.ts";
 export const HELP_GROUPS: readonly { readonly context: KeyContext; readonly label: string; readonly only?: readonly string[]; readonly except?: readonly string[] }[] = [
   { context: "global", label: "Anywhere", except: CONVERSATION_ACTIONS },
   { context: "prompt", label: "Prompt box" },
+  { context: "queue", label: "Queued prompts" },
   { context: "global", label: "Conversation", only: CONVERSATION_ACTIONS },
   { context: "selection", label: "Selection" },
   { context: "card", label: "Permission card" },
