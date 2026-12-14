@@ -8,10 +8,12 @@
 //
 // 1. A command result (command-result.ts), as before; its output's lines take diff roles when the
 //    output is a unified diff.
-// 2. Diff output: a bare fence or a `console`-family fence whose code is a unified diff (the fence
-//    keeps its label), or an unfenced text block of an `execute` or `edit` call that is one (drawn
-//    as a code block with no label). The Paseo bridge's shell text, a first line `$ <command>`
-//    and a last line `exit code <n>` around the diff, is accepted, those lines muted.
+// 2. Diff output: a bare fence or a `console`-family fence whose code holds a unified diff (the
+//    fence keeps its label), or an unfenced text block of an `execute` or `edit` call that holds
+//    one (drawn as a code block with no label). Lines before the diff's first header (a combined
+//    command's output) and a hunk cut short with anything after it (a truncation note) are plain;
+//    at least one complete hunk is needed. The Paseo bridge's first line `$ <command>` and last
+//    line `exit code <n>` are muted.
 // 3. File contents: a bare fence on a call other than `execute` whose path names a bundled grammar,
 //    or the one unfenced text block of a `read` call whose path does (Auggie 1.x, the bridge). The
 //    code is highlighted in that language, with no label; a line-number prefix on every line
@@ -128,98 +130,148 @@ const NO_NEWLINE = /^\\ /;
 const SHELL_COMMAND = /^\$ /;
 const EXIT_CODE = /^exit code -?\d+$/;
 
+/** Whether line `i` begins a diff: `diff --git `, a `commit <sha>` line, or `--- ` followed by
+ *  `+++ ` and an `@@` hunk header. */
+function startsDiff(lines: readonly string[], i: number): boolean {
+  const line = lines[i]!;
+  return (
+    line.startsWith("diff --git ") ||
+    COMMIT.test(line) ||
+    (line.startsWith("--- ") && (lines[i + 1] ?? "").startsWith("+++ ") && HUNK.test(lines[i + 2] ?? ""))
+  );
+}
+
+/** Whether `line` could be a hunk's body line (context, removed or added). */
+function bodyLike(lines: readonly string[], i: number): boolean {
+  const line = lines[i]!;
+  if (line.startsWith("--- ") && (lines[i + 1] ?? "").startsWith("+++ ")) return false;
+  return line[0] === " " || line[0] === "-" || line[0] === "+";
+}
+
 /**
- * Each line's role token when `lines` is a unified diff, else null (see the module header and
- * design D5): the text starts with `diff --git `, a `---`/`+++`/`@@` triple or a `commit` header;
- * every hunk has exactly the lines its header counts (`\ No newline` not counted); and every other
- * line is a diff header line, a blank line or a further commit header. Header lines are muted, a
- * hunk header `diff.hunk`, removed and added lines `diff.remove` and `diff.add`, context
- * `code.default`.
+ * The hunk whose header is line `at`: its tokens and the index after it when its line counts
+ * match its header exactly (`\ No newline` not counted, and no further body line right after it),
+ * else null (cut short by the end of the text or by a line that is not a body line, or too long).
  */
-export function unifiedDiffTokens(lines: readonly string[]): TokenName[] | null {
+function hunkAt(lines: readonly string[], at: number): { readonly end: number; readonly tokens: readonly TokenName[] } | null {
+  const hunk = HUNK.exec(lines[at]!)!;
+  let old = hunk[1] === undefined ? 1 : Number(hunk[1]);
+  let neu = hunk[2] === undefined ? 1 : Number(hunk[2]);
+  const tokens: TokenName[] = ["diff.hunk"];
+  let i = at + 1;
+  while (old > 0 || neu > 0) {
+    if (i >= lines.length) return null;
+    const body = lines[i]!;
+    const sign = body[0];
+    if (NO_NEWLINE.test(body)) tokens.push("muted");
+    else if (sign === " " || body === "") {
+      if (old === 0 || neu === 0) return null;
+      old--;
+      neu--;
+      tokens.push("code.default");
+    } else if (sign === "-") {
+      if (old === 0) return null;
+      old--;
+      tokens.push("diff.remove");
+    } else if (sign === "+") {
+      if (neu === 0) return null;
+      neu--;
+      tokens.push("diff.add");
+    } else return null;
+    i++;
+  }
+  while (i < lines.length && NO_NEWLINE.test(lines[i]!)) {
+    tokens.push("muted");
+    i++;
+  }
+  if (i < lines.length && bodyLike(lines, i)) return null;
+  return { end: i, tokens };
+}
+
+/**
+ * One diff from its start line `from` (see `startsDiff`): header lines muted, complete hunks in
+ * their roles, written into `tokens`. It ends at the first line that is none of these, or at a
+ * hunk cut short or too long, which is left plain. Returns the index where it ended and the
+ * number of complete hunks; with none, nothing is written.
+ */
+function diffFrom(lines: readonly string[], from: number, tokens: TokenName[]): { readonly end: number; readonly hunks: number } {
   const n = lines.length;
-  const tokens: TokenName[] = new Array(n).fill("muted");
-  let i = 0;
-  while (i < n && lines[i]!.trim() === "") i++;
-  const first = lines[i] ?? "";
-  const startsDiff =
-    first.startsWith("diff --git ") ||
-    COMMIT.test(first) ||
-    (first.startsWith("--- ") && (lines[i + 1] ?? "").startsWith("+++ ") && HUNK.test(lines[i + 2] ?? ""));
-  if (!startsDiff) return null;
+  const own: [number, TokenName][] = [];
   let hunks = 0;
-  while (i < n) {
+  let i = from;
+  scan: while (i < n) {
     const line = lines[i]!;
     if (COMMIT.test(line)) {
-      // A commit header, up to the first `diff --git` (or the next commit, or the end).
-      i++;
-      while (i < n && !lines[i]!.startsWith("diff ") && !COMMIT.test(lines[i]!)) {
-        if (!COMMIT_HEADER.test(lines[i]!)) return null;
-        i++;
+      // A commit header, up to the first `diff ` line (or the next commit, or the end).
+      own.push([i, "muted"]);
+      let j = i + 1;
+      while (j < n && !lines[j]!.startsWith("diff ") && !COMMIT.test(lines[j]!)) {
+        if (!COMMIT_HEADER.test(lines[j]!)) break scan;
+        own.push([j, "muted"]);
+        j++;
       }
+      i = j;
       continue;
     }
     if (line.startsWith("--- ") && (lines[i + 1] ?? "").startsWith("+++ ")) {
+      own.push([i, "muted"], [i + 1, "muted"]);
       i += 2;
       continue;
     }
-    const hunk = HUNK.exec(line);
-    if (hunk) {
-      tokens[i] = "diff.hunk";
-      let old = hunk[1] === undefined ? 1 : Number(hunk[1]);
-      let neu = hunk[2] === undefined ? 1 : Number(hunk[2]);
-      i++;
-      while (old > 0 || neu > 0) {
-        if (i >= n) return null;
-        const body = lines[i]!;
-        if (NO_NEWLINE.test(body)) {
-          i++;
-          continue;
-        }
-        const sign = body[0];
-        if (sign === " " || body === "") {
-          if (old === 0 || neu === 0) return null;
-          old--;
-          neu--;
-          tokens[i] = "code.default";
-        } else if (sign === "-") {
-          if (old === 0) return null;
-          old--;
-          tokens[i] = "diff.remove";
-        } else if (sign === "+") {
-          if (neu === 0) return null;
-          neu--;
-          tokens[i] = "diff.add";
-        } else return null;
-        i++;
-      }
+    if (HUNK.test(line)) {
+      const hunk = hunkAt(lines, i);
+      if (!hunk) break;
+      hunk.tokens.forEach((token, k) => own.push([i + k, token]));
       hunks++;
+      i = hunk.end;
       continue;
     }
     if (line.trim() === "" || FILE_HEADER.test(line) || NO_NEWLINE.test(line)) {
+      own.push([i, "muted"]);
       i++;
       continue;
     }
-    return null;
+    break;
+  }
+  if (hunks > 0) for (const [k, token] of own) if (k < i) tokens[k] = token;
+  return { end: i, hunks };
+}
+
+/**
+ * Each line's role token when `lines` hold a unified diff, else null (design D5). A diff starts
+ * at a line that begins one (`diff --git `, a `---`/`+++`/`@@` triple or a `commit` header), so
+ * lines before it (status lines, a shell's warnings) are plain. Within it, every hunk whose line
+ * counts match its header is drawn in its roles; a hunk cut short (by a truncation note or the end
+ * of the text) ends the diff and is plain, as is anything after it up to the next start line.
+ * At least one complete hunk is required. Header lines are muted, a hunk header `diff.hunk`,
+ * removed and added lines `diff.remove` and `diff.add`, context and plain lines `code.default`.
+ */
+export function unifiedDiffTokens(lines: readonly string[]): TokenName[] | null {
+  const tokens: TokenName[] = new Array(lines.length).fill("code.default");
+  let hunks = 0;
+  let i = 0;
+  while (i < lines.length) {
+    if (!startsDiff(lines, i)) {
+      i++;
+      continue;
+    }
+    const diff = diffFrom(lines, i, tokens);
+    hunks += diff.hunks;
+    i = Math.max(diff.end, i + 1);
   }
   return hunks > 0 ? tokens : null;
 }
 
-/** `unifiedDiffTokens` over `code`'s lines, also accepting the bridge's shell text around it: a
- *  first line `$ <command>` and a last line `exit code <n>`, both muted. */
+/** `unifiedDiffTokens` over `code`'s lines, with the bridge's shell text around it muted: a
+ *  first line `$ <command>` and a last line `exit code <n>`. */
 export function diffOutputTokens(code: string): TokenName[] | null {
   const lines = code.split("\n");
-  let from = 0;
-  let to = lines.length;
-  while (to > from && lines[to - 1]!.trim() === "") to--;
-  const head = from < to && SHELL_COMMAND.test(lines[from]!);
-  if (head) from++;
-  const tail = to > from && EXIT_CODE.test(lines[to - 1]!);
-  if (tail) to--;
-  const inner = unifiedDiffTokens(lines.slice(from, to));
-  if (!inner) return null;
-  const tokens: TokenName[] = lines.map(() => "muted");
-  inner.forEach((token, k) => (tokens[from + k] = token));
+  const tokens = unifiedDiffTokens(lines);
+  if (!tokens) return null;
+  if (SHELL_COMMAND.test(lines[0]!)) tokens[0] = "muted";
+  let last = lines.length - 1;
+  while (last > 0 && lines[last]!.trim() === "") last--;
+  if (last > 0 && EXIT_CODE.test(lines[last]!)) tokens[last] = "muted";
   return tokens;
 }
 

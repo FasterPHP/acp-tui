@@ -15,7 +15,7 @@ import { rowText, type CodeSource, type Row, type Span } from "../../src/convers
 import { projectItem } from "../../src/selection/projection.ts";
 import { cardCells } from "../../src/selection/rows.ts";
 import { itemsOf, runScenario } from "../selection/fixtures.ts";
-import { DIFF_U } from "./diff-output-samples.ts";
+import { BRIDGE_STATUS_CLIPPED, CLIPPED_DIFF, DIFF_U, STATUS_THEN_DIFF } from "./diff-output-samples.ts";
 import { fence, toolItem } from "./tool-colour-helpers.ts";
 
 const FAKE_AGENT = join(import.meta.dir, "../../../fake-agent/src");
@@ -254,6 +254,32 @@ describe("diff output recognised", () => {
       if (t.startsWith("+new")) expect(row.spans[0]!.token).toBe("diff.add");
     }
   });
+});
+
+describe("diff output inside larger output", () => {
+  const cases = [
+    { name: "Claude: git status && git diff in a console fence", item: () => toolItem({ kind: "execute", texts: [fence("console", STATUS_THEN_DIFF)] }), code: STATUS_THEN_DIFF },
+    { name: "Claude: a clipped diff with its truncation note", item: () => toolItem({ kind: "execute", texts: [fence("console", CLIPPED_DIFF)] }), code: CLIPPED_DIFF },
+    { name: "the bridge: combined and clipped, unfenced", item: () => toolItem({ kind: "execute", texts: [BRIDGE_STATUS_CLIPPED] }), code: BRIDGE_STATUS_CLIPPED },
+  ];
+  for (const c of cases) {
+    test(`${c.name}: plain lines plain, complete hunks coloured, heights exact, copy as sent`, () => {
+      const item = c.item();
+      const l = layout(item, 100);
+      const row = (start: string) => l.rows.find((r) => rowText(r).startsWith(start))!;
+      expect(row("@@ -1,").spans[0]!.token).toBe("diff.hunk");
+      expect(l.rows.some((r) => r.spans.some((s) => s.token === "diff.add"))).toBe(true);
+      if (c.code.includes("On branch")) expect(row("On branch").spans[0]!.token).toBe("code.default");
+      if (c.code.includes("[Output truncated")) {
+        expect(row("[Output truncated").spans[0]!.token).toBe("code.default");
+        expect(row("+    for row in ro").spans[0]!.token).toBe("code.default");
+      }
+      for (const width of [36, 59, 96])
+        for (const full of [false, true])
+          expect(toolCardHeight(fresh(item), width, full, DEFAULT_GLYPHS, true)).toBe(toolCardLayout(fresh(item), width, full, DEFAULT_GLYPHS, true).rows.length);
+      expect(projectItem(item).text).toContain(c.code);
+    });
+  }
 });
 
 describe("estimates equal drawn heights", () => {

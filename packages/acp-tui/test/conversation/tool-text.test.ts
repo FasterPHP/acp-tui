@@ -13,7 +13,19 @@ import {
   unifiedDiffTokens,
   withinHighlightCap,
 } from "../../src/conversation/tool-text.ts";
-import { DIFF_U, GIT_DIFF, GIT_DIFF_CACHED, GIT_DIFF_STAT, GIT_LOG_P, GIT_SHOW } from "./diff-output-samples.ts";
+import {
+  BRIDGE_STATUS_CLIPPED,
+  CLIPPED_DIFF,
+  DIFF_U,
+  GIT_DIFF,
+  GIT_DIFF_CACHED,
+  GIT_DIFF_STAT,
+  GIT_LOG_P,
+  GIT_SHOW,
+  SANDBOX_THEN_DIFF,
+  SHORT_STATUS_THEN_CACHED,
+  STATUS_THEN_DIFF,
+} from "./diff-output-samples.ts";
 import { fence, toolItem } from "./tool-colour-helpers.ts";
 
 describe("filetypeForPath", () => {
@@ -202,5 +214,85 @@ describe("unifiedDiffTokens on real output", () => {
     expect(tokens.at(-1)).toBe("muted");
     expect(tokens).toContain("diff.add");
     expect(diffOutputTokens("$ ls\nREADME.md\nexit code 0")).toBeNull();
+  });
+});
+
+describe("unifiedDiffTokens inside larger output", () => {
+  const roles = (text: string) => unifiedDiffTokens(text.split("\n"));
+  /** The lines of `text` drawn in `token`. */
+  const linesIn = (text: string, tokens: readonly string[], token: string) => text.split("\n").filter((_, i) => tokens[i] === token);
+
+  test("git status && git diff: the status lines plain, the diff in its roles", () => {
+    const tokens = roles(STATUS_THEN_DIFF)!;
+    expect(tokens).not.toBeNull();
+    const lines = STATUS_THEN_DIFF.split("\n");
+    const start = lines.indexOf("diff --git i/app.py w/app.py");
+    for (let i = 0; i < start; i++) expect(tokens[i]).toBe("code.default");
+    expect(tokens[start]).toBe("muted");
+    expect(tokens[lines.indexOf("@@ -1,4 +1,7 @@")]).toBe("diff.hunk");
+    expect(tokens[lines.indexOf("+def mean(xs):")]).toBe("diff.add");
+    // The diff's own tokens are those of the diff alone.
+    expect(tokens.slice(start)).toEqual(unifiedDiffTokens(GIT_DIFF.replace(/\n$/, "").split("\n"))!);
+  });
+
+  test("git status --short && git diff --cached, and a sandboxed shell's warnings first", () => {
+    const cached = roles(SHORT_STATUS_THEN_CACHED)!;
+    expect(cached.slice(0, 2)).toEqual(["code.default", "code.default"]);
+    expect(cached[2]).toBe("muted");
+    expect(cached).toContain("diff.remove");
+    const sandbox = roles(SANDBOX_THEN_DIFF)!;
+    expect(sandbox).toEqual(["code.default", "code.default", "muted", "muted", "diff.hunk", "code.default", "diff.remove", "diff.add", "code.default"]);
+  });
+
+  test("a diff clipped by Claude Code: complete hunks coloured, the cut hunk and the note plain", () => {
+    const tokens = roles(CLIPPED_DIFF)!;
+    expect(tokens).not.toBeNull();
+    expect(linesIn(CLIPPED_DIFF, tokens, "diff.hunk")).toEqual(["@@ -1,3 +1,3 @@", "@@ -20,2 +20,3 @@ def total(xs):"]);
+    expect(linesIn(CLIPPED_DIFF, tokens, "diff.add")).toEqual(["+TAX = 0.25", "+"]);
+    // The second file's header lines are muted; its cut hunk and the note are plain.
+    expect(linesIn(CLIPPED_DIFF, tokens, "muted").at(-1)).toBe("+++ b/src/report.py");
+    const lines = CLIPPED_DIFF.split("\n");
+    for (let i = lines.indexOf("@@ -1,4 +1,6 @@"); i < lines.length; i++) expect(tokens[i]).toBe("code.default");
+    // The same clip at the end of the output, with no note.
+    const bare = roles(lines.slice(0, -1).join("\n"))!;
+    expect(bare.slice(0, -3)).toEqual(tokens.slice(0, -4));
+    expect(bare.slice(-3)).toEqual(["code.default", "code.default", "code.default"]);
+  });
+
+  test("the bridge's shell text of a combined, clipped command: $ and exit code muted, the rest as above", () => {
+    const tokens = diffOutputTokens(BRIDGE_STATUS_CLIPPED)!;
+    const lines = BRIDGE_STATUS_CLIPPED.split("\n");
+    expect(tokens[0]).toBe("muted");
+    expect(tokens.at(-1)).toBe("muted");
+    expect(tokens[1]).toBe("code.default");
+    expect(tokens[lines.indexOf("+TAX = 0.25")]).toBe("diff.add");
+    expect(tokens[lines.findIndex((l) => l.startsWith("[Output truncated"))]).toBe("code.default");
+  });
+
+  test("stderr after a complete diff is plain", () => {
+    const tokens = roles(`${DIFF_U}warning: could not open directory 'cache/': Permission denied`)!;
+    expect(tokens.at(-1)).toBe("code.default");
+    expect(tokens).toContain("diff.add");
+  });
+
+  test("a second diff after plain lines is found too", () => {
+    const text = `${DIFF_U}done\n${DIFF_U.replace(/\n$/, "")}`;
+    expect(roles(text)!.filter((t) => t === "diff.hunk")).toHaveLength(2);
+  });
+
+  test("near misses stay plain: no complete hunk after a start line, or no start line at all", () => {
+    const misses = [
+      // Jest's diff: a hunk header and - and + lines, but no file header.
+      "- Expected\n+ Received\n\n@@ -1,3 +1,3 @@\n  Object {\n-   \"a\": 1,\n+   \"a\": 2,\n  }",
+      // git log without -p.
+      "commit fa9e4462c7316cbf9610ba5d94628be853248639\nAuthor: A Developer <dev@example.com>\nDate:   Sat Dec 12 10:00:00 2026 +0000\n\n    Add mean\n\ncommit 751c0a9140f4cc382661160ade1dc8fc40d1b60c\nAuthor: A Developer <dev@example.com>",
+      // Status lines, then only a hunk cut short by the note (a clip inside the first hunk).
+      `On branch main\n${CLIPPED_DIFF.split("\n").slice(13).join("\n")}`,
+      // Status lines, then a hunk with one line too many.
+      "On branch main\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n+c",
+      // A test runner's lines with a commit-like line and a stray file header.
+      "ok 1 - totals\n--- PASS: TestTotal (0.00s)\n+++ ok\ncommit 1234567 done\n- removed cache\n+ added fixture",
+    ];
+    for (const miss of misses) expect(roles(miss)).toBeNull();
   });
 });
