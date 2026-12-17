@@ -772,3 +772,72 @@ describe("acp-tui's name wins a clash (agent-command-shadowing)", () => {
     await run.s.waitFor(() => sentPrompts(run).length === 1, 5000);
   }, 20000);
 });
+
+describe("Typed command with an argument (session-name-and-jump-keys)", () => {
+  test("`/name foo` typed straight into the empty prompt box: the menu steps aside as the space is typed, keeping `/name `, and Enter names the session", async () => {
+    const run = start("basic", { cols: 90 });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => agentOpen(run.s), 5000);
+    run.s.sendKeys({ text: "name" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/name")), 3000);
+    expect(agentOpen(run.s)).toBe(true);
+    run.s.sendKeys({ text: " " });
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/name", 3000);
+    run.s.sendKeys({ text: "foo" });
+    await run.s.waitFor(() => draft(run.s) === "/name foo", 3000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => run.s.screenText().join("\n").includes("session named foo"), 5000);
+    expect(draft(run.s)).toBe("");
+    expect(sentPrompts(run)).toHaveLength(0);
+  }, 20000);
+
+  test("An unknown first word keeps the menu open with no matches and the prompt box empty", async () => {
+    const run = start("basic", { cols: 90 });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => agentOpen(run.s), 5000);
+    run.s.sendKeys({ text: "nonesuch foo" });
+    await run.s.waitFor(() => agentList(run.s).some((r) => r.includes("nonesuch foo")), 3000);
+    expect(agentOpen(run.s)).toBe(true);
+    expect(run.s.screenText().join("\n")).toContain("no matches");
+  }, 20000);
+
+  test("Backspace over the space does not reopen the menu", async () => {
+    const run = start("basic", { cols: 90 });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => agentOpen(run.s), 5000);
+    run.s.sendKeys({ text: "name " });
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/name", 3000);
+    run.s.sendKeys("Backspace");
+    await run.s.waitFor(() => draft(run.s) === "/name", 3000);
+    await run.s.flush();
+    expect(agentOpen(run.s)).toBe(false);
+  }, 20000);
+
+  test("`/add-dir <dir>` typed whole adds the directory", async () => {
+    const dir = tempDir();
+    const run = start("basic", { cols: 120 });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => agentOpen(run.s), 5000);
+    run.s.sendKeys({ text: `add-dir ${dir}` });
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s).replace(/\s+/g, "").includes("/add-dir"), 3000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => /added|additional|restart|reopen/i.test(run.s.screenText().join("\n")), 8000);
+    expect(sentPrompts(run)).toHaveLength(0);
+  }, 20000);
+
+  test("an agent command with arguments typed whole is sent as typed", async () => {
+    const run = start("basic", { cols: 90, agentArgs: ["--commands", "review"] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/review")), 5000);
+    run.s.sendKeys({ text: "review 12" });
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/review 12", 3000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => sentPrompts(run).length === 1, 5000);
+    await run.s.waitFor(() => draft(run.s) === "", 5000);
+  }, 20000);
+});

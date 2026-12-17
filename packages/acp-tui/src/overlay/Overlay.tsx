@@ -104,6 +104,7 @@ import {
   completionOf,
   enterCompletes,
   slashItems,
+  filterTypesCommand,
   typedAddDirectory,
   typedName,
   shadowedAgentNames,
@@ -898,7 +899,18 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     }
     const typed = typedText(key);
     if (typed !== null) {
-      setFilter((f) => f + typed);
+      const next = filter() + typed;
+      // `/name foo` typed whole: once the filter is a listed command's name and white space, the
+      // menu steps aside and the prompt box holds `/` and the filter as typed (tui-palette "Typed
+      // command with an argument"). Only into an empty prompt box, as `/` opens the menu there.
+      if (mode()?.kind === "agent" && /\s/.test(typed) && promptEmpty() && filterTypesCommand(next, commandCatalogue(keymap, keyMap), slashState())) {
+        close("prompt");
+        store.setFocus("prompt");
+        controller.composer()?.insertCommand?.(`/${next}`, null);
+        key.preventDefault();
+        return;
+      }
+      setFilter(next);
       resetSelection();
       key.preventDefault();
     }

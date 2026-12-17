@@ -487,6 +487,18 @@ export function slashItems(catalogue: readonly CatalogueEntry[], state: SlashSta
   })).sort(byName);
 }
 
+/** Whether the slash menu's filter is the name of one listed entry, the agent's or acp-tui's, then
+ *  white space (and perhaps more): the user is typing the command with its arguments, so the menu
+ *  steps aside for the prompt box (spec tui-palette "Typed command with an argument"). The name
+ *  compares exactly, as a sent prompt does (`/NAME x` is text), and an agent command hidden by a
+ *  listed slash command of the same name counts as that command. */
+export function filterTypesCommand(filter: string, catalogue: readonly CatalogueEntry[], state: SlashState): boolean {
+  const match = /^(\S+)\s/.exec(filter);
+  if (!match) return false;
+  const name = match[1]!;
+  return state.agentCommands.includes(name) || availableSlash(catalogue, state).some(({ command }) => command.name === name);
+}
+
 /** The slash command a sent prompt is exactly, ignoring white space around it, while it can run
  *  (design D10; spec tui-palette "Typed acp-tui commands": "with white space before and after it
  *  ignored", so a completed `/exit ` runs), whether or not the agent advertises a command of

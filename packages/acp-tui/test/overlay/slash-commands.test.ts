@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { filterItems } from "../../src/overlay/list.ts";
 import { COMMAND_TITLES, DEFAULT_KEY_MAP, KEY_ACTIONS, KEY_CONTEXTS, keyLabel, keysFor } from "../../src/keys/keymap.ts";
 import type { CatalogueEntry } from "../../src/keys/register.ts";
-import { ACP_TUI_GROUP, agentItems, completionOf, enterCompletes, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedName, typedSlashCommand } from "../../src/overlay/palette.ts";
+import { ACP_TUI_GROUP, agentItems, completionOf, enterCompletes, filterTypesCommand, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedName, typedSlashCommand } from "../../src/overlay/palette.ts";
 
 function fullCatalogue(): CatalogueEntry[] {
   return KEY_CONTEXTS.flatMap((context) =>
@@ -295,5 +295,34 @@ describe("/name (session-name-and-jump-keys; spec tui-palette \"Naming the sessi
     expect(completionOf(name)).toEqual({ text: "/name ", hint: null });
     expect(completionOf(name, "auth refactor")).toEqual({ text: "/name auth refactor", hint: null });
     expect(enterCompletes(name)).toBe(true);
+  });
+});
+
+describe("Typed command with an argument (session-name-and-jump-keys; spec tui-palette)", () => {
+  const options = state();
+
+  test("a listed name then white space steps the menu aside; the name alone, an unknown first word and a changed case do not", () => {
+    const cat = fullCatalogue();
+    expect(filterTypesCommand("name foo", cat, options)).toBe(true);
+    expect(filterTypesCommand("name ", cat, options)).toBe(true);
+    expect(filterTypesCommand("add-dir ../lib", cat, options)).toBe(true);
+    expect(filterTypesCommand("name", cat, options)).toBe(false);
+    expect(filterTypesCommand("nam ", cat, options)).toBe(false);
+    expect(filterTypesCommand("Name ", cat, options)).toBe(false);
+    expect(filterTypesCommand(" name ", cat, options)).toBe(false);
+    expect(filterTypesCommand("nonesuch foo", cat, options)).toBe(false);
+  });
+
+  test("an agent command steps aside too; an unlisted acp-tui name is the agent's or nothing", () => {
+    const cat = fullCatalogue();
+    expect(filterTypesCommand("review 12", cat, { ...options, agentCommands: ["review"] })).toBe(true);
+    expect(filterTypesCommand("review 12", cat, options)).toBe(false);
+    // `effort` is listed only with a thinking level option: without one, only the agent's own counts.
+    expect(filterTypesCommand("effort ", cat, options)).toBe(false);
+    expect(filterTypesCommand("effort ", cat, { ...options, agentCommands: ["effort"] })).toBe(true);
+  });
+
+  test("an agent command hidden by acp-tui's counts as acp-tui's", () => {
+    expect(filterTypesCommand("help ", fullCatalogue(), { ...options, agentCommands: ["help"] })).toBe(true);
   });
 });

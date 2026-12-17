@@ -11,6 +11,10 @@
 - `/name <name>` (or `Name this session…` in the command palette) gives the session a name of up to 40 columns, kept in acp-tui's session index, shown in the session list and in the terminal title in place of the directory, with the waiting, busy and attention markers kept. This is the way to name a tab in an IDE: a tab renamed in the IDE keeps the name you typed and hides acp-tui's title and markers. `/name` alone clears the name. The name is carried by "Move this session to Paseo" and is never sent to the harness or Paseo.
 - `title.format` gains `{name}` and `{label}`; a custom format shows the name only if it uses one of them.
 
+### Slash menu
+
+- Typing a command with its argument straight after `/` now works: `/name auth refactor`, `/add-dir ../lib` or an agent command with arguments. When the filter is the name of a listed command followed by a space, the menu closes and the text stays in the prompt box, so Enter runs or sends it. Before, nothing matched and Enter did nothing.
+
 ### Keys
 
 - The conversation's jumps have default keys again, working from the prompt box, a card and the conversation: `alt+up` and `alt+down` for the previous and next prompt, `alt+shift+up` and `alt+shift+down` for the previous and next tool call. They do nothing while the palette, a picker or the find bar has focus.
