@@ -210,7 +210,7 @@ describe("command palette (task 13.2; mvp-chrome-and-keys tasks 6.1 and 6.2, wit
       /^Key help +f1$/,
       // The key column shows the key alone; where it works is in the group heading (task 13.11).
       // At 63 columns a title is cut before its key column is.
-      /^Next tool call$/,
+      /^Next tool call +alt\+shift\+down$/,
       /^Cycle the density +ctrl\+g$/,
       /^First item of the conversation.* +home$/,
       /^Copy the selection +ctrl\+c super\+c$/,

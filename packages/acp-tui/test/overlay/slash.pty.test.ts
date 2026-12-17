@@ -30,7 +30,7 @@ afterEach(async () => {
   session = undefined;
 });
 
-function start(scenario = "config-options", opts: { cols?: number; env?: Record<string, string | undefined>; agentArgs?: string[] } = {}): ChromeRun {
+function start(scenario = "config-options", opts: { cols?: number; rows?: number; env?: Record<string, string | undefined>; agentArgs?: string[] } = {}): ChromeRun {
   const run = startChrome({ scenario, ...opts });
   session = run.s;
   return run;
@@ -55,7 +55,7 @@ const sentPrompts = (run: ChromeRun) => run.agent().filter((e) => e.method === "
 describe("`/` opens the slash menu (task 12.1; day-one-feedback task 10)", () => {
   test("Slash in an empty prompt box: the agent's commands first, then acp-tui's, with an empty filter; Agent slash command typed as text: Esc leaves `/`, then `s7` and Enter send `/s7`", async () => {
     // 90 columns: at 63 the border has no room left for the `esc types /` hint after the completion hints.
-    const run = start("config-options", { cols: 90 });
+    const run = start("config-options", { cols: 90, rows: 34 });
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "/" });
     await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/compact")), 3000);
@@ -73,8 +73,8 @@ describe("`/` opens the slash menu (task 12.1; day-one-feedback task 10)", () =>
       expect.stringMatching(/^\/add-dir {2}Add a directory/),
     ]);
     // Each group in alphabetical order of name (slash-command-completion, Marcus, 22 October 2026).
-    expect(list.filter((r) => r.startsWith("/")).map((r) => r.split(/\s/)[0])).toEqual(["/compact", "/review", "/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
-    expect(rows[0]).toMatch(/Slash commands 12 /);
+    expect(list.filter((r) => r.startsWith("/")).map((r) => r.split(/\s/)[0])).toEqual(["/compact", "/review", "/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/name", "/sessions"]);
+    expect(rows[0]).toMatch(/Slash commands 13 /);
     expect(paletteOpen(run.s)).toBe(false);
     // The border names what Esc does.
     expect(rows.at(-1)).toContain("esc types /");
@@ -104,13 +104,13 @@ describe("`/` opens the slash menu (task 12.1; day-one-feedback task 10)", () =>
     await run.s.waitFor(() => agentOpen(run.s), 3000);
     await run.s.flush();
     const rows = agentList(run.s);
-    expect(rows[0]).toMatch(/Slash commands 7 /);
+    expect(rows[0]).toMatch(/Slash commands 8 /);
     // The note is a line of its own under the filter, not an entry; `basic` has no config
     // options, so /model, /mode and /effort are left out.
     expect(inner(rows[2]!)).toBe("the harness offers no commands; ? opens acp-tui's commands");
     const list = listRows(rows).slice(1);
     expect(list[0]).toBe("acp-tui");
-    expect(list.slice(1).map((r) => r.split(/\s/)[0])).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/sessions"]);
+    expect(list.slice(1).map((r) => r.split(/\s/)[0])).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/name", "/sessions"]);
     expect(rows.join("\n")).not.toContain("no matches");
     expect(rows.join("\n")).not.toContain("/review");
     // Esc closes the list and leaves the `/` as text; no prompt is sent.
@@ -445,7 +445,7 @@ describe("Completing a slash command (slash-command-completion)", () => {
 
 describe("The slash menu names its keys (slash-command-completion)", () => {
   test("Default hints: with an agent command selected the border reads `enter complete` and `tab complete`; with /help selected `enter run`; with /add-dir `enter complete`", async () => {
-    const run = start("config-options", { cols: 90 });
+    const run = start("config-options", { cols: 90, rows: 34 });
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "/" });
     await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/review")), 3000);
@@ -724,7 +724,7 @@ describe("acp-tui's name wins a clash (agent-command-shadowing)", () => {
     await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r.startsWith("/review")), 5000);
     await run.s.flush();
     const list = listRows(agentList(run.s));
-    expect(list.filter((r) => r.startsWith("/")).map((r) => r.split(/\s/)[0])).toEqual(["/review", "/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/sessions"]);
+    expect(list.filter((r) => r.startsWith("/")).map((r) => r.split(/\s/)[0])).toEqual(["/review", "/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/name", "/sessions"]);
     expect(list.indexOf("acp-tui")).toBe(list.findIndex((r) => r.startsWith("/review")) + 2);
   }, 20000);
 

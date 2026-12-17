@@ -233,7 +233,7 @@ describe("agent commands in the slash menu (tasks 6.4 and 12.1)", () => {
     await run.s.waitFor(READY, 5000);
     run.s.sendKeys({ text: "/" });
     // The one agent command and acp-tui's ten.
-    await run.s.waitFor(/Slash commands 11 /, 3000);
+    await run.s.waitFor(/Slash commands 12 /, 3000);
     expect(listRows(run.s, "Slash commands")[0]).toMatch(/^\/review {2}Review a pull request$/);
     expect(listRows(run.s, "Slash commands").filter((r) => r.startsWith("/compact"))).toEqual([]);
     run.s.sendKeys({ text: "/compact" });
