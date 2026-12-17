@@ -8,6 +8,13 @@
 // renderer two Esc key presses, each dispatched against the focus the one
 // before it left. Alt+Esc is bound to nothing, so nothing is lost. It is a
 // handler of its own, so other input handlers compose with it.
+//
+// The same reading makes `ESC ESC [ A` (a fast Esc then Up in one read) Alt+Up, the same as the
+// xterm form `CSI 1 ; 3 A`, which would make a quick Esc then Up jump to the previous prompt
+// instead of arming the interrupt (session-name-and-jump-keys decision 15, spec tui-keymap "Esc
+// then an arrow in one read"). `ESC ESC [ A` and `ESC ESC [ B`, and their Shift forms
+// (`ESC ESC [ 1 ; 2 A`), are taken as an Esc press and then the arrow; Alt+Up and Alt+Down are
+// recognised in the xterm form only.
 import { parseKeypress, type CliRenderer } from "@opentui/core";
 
 const ESC = "\x1b";
@@ -17,12 +24,21 @@ export function isDoubleEsc(sequence: string): boolean {
   return sequence === ESC + ESC;
 }
 
-/** Installs the split; `ESC ESC` becomes two Esc key presses and is not passed on. */
+/** Esc, then Up or Down (with or without Shift), in one read: the arrow's own sequence, else null. */
+export function escThenArrow(sequence: string): string | null {
+  const match = /^\x1b\x1b(\[(?:1;2)?[AB])$/.exec(sequence);
+  return match ? ESC + match[1]! : null;
+}
+
+/** Installs the split; `ESC ESC` becomes two Esc key presses, and `ESC ESC [ A` an Esc press and an
+ *  Up press; neither is passed on. */
 export function installDoubleEsc(renderer: CliRenderer): void {
   renderer.prependInputHandler((sequence) => {
-    if (!isDoubleEsc(sequence)) return false;
-    for (let press = 0; press < 2; press++) {
-      const key = parseKeypress(ESC);
+    const parts = isDoubleEsc(sequence) ? [ESC, ESC] : escThenArrow(sequence) !== null ? [ESC, escThenArrow(sequence)!] : null;
+    if (parts === null) return false;
+    // Each press is dispatched against the focus the one before it left.
+    for (const part of parts) {
+      const key = parseKeypress(part);
       if (key) renderer.keyInput.processParsedKey(key);
     }
     return true;

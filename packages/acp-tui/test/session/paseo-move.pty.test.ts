@@ -18,6 +18,8 @@ afterEach(async () => {
   session = null;
 });
 
+/** Every title the output set with OSC 0, in order. */
+const titlesOf = (raw: string): string[] => [...raw.matchAll(/\x1b\]0;([^\x07\x1b]*)\x07/g)].map((m) => m[1]!);
 const screen = (s: PtySession) => s.screenText().join("\n");
 /** The screen's rows joined with spaces and runs of white space made one, so wrapped text matches. */
 const flat = (s: PtySession) => s.screenText().map((row) => row.replace(/[│╭╮╰╯─]/g, " ")).join(" ").replace(/\s+/g, " ");
@@ -395,6 +397,40 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     s.sendKeys("Ctrl+D");
     expect(await s.wait(10000)).toBe(0);
   }, 60000);
+
+  test("Session name carried over by a move: the title keeps the name, the index records it for the Paseo session, and the bridge is sent none", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w);
+    directSession(w, repo);
+    w.record({ agent: "fake", sessionId: "s-42", directory: repo, title: "Before Paseo", transport: "direct", name: "auth refactor" });
+    const s = await openAndAsk(w, repo);
+    expect(titlesOf(s.rawOutput()).at(-1)).toBe("auth refactor");
+    await afterGuard();
+    s.sendKeys({ text: "1" }, "Enter");
+    await s.waitFor((p) => screen(p).includes("moved to Paseo: this session also shows"), 20000);
+    await s.waitFor(() => w.index().listAll().find((r) => r.sessionId === "paseo-imported-1")?.name === "auth refactor", 10000);
+    expect(titlesOf(s.rawOutput()).at(-1)).toBe("auth refactor");
+    expect(w.index().listAll().find((r) => r.sessionId === "s-42")).toMatchObject({ transport: "direct", movedTo: "paseo-imported-1", name: "auth refactor" });
+    expect(JSON.stringify(w.received("bridge"))).not.toContain("auth refactor");
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+  }, 90000);
+
+  test("Moved but not opened: the index records the name for the returned session, so -r reopens it named", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    stubBridge(w, ["--paseo-import-load-fail"]);
+    directSession(w, repo);
+    w.record({ agent: "fake", sessionId: "s-42", directory: repo, title: "Before Paseo", transport: "direct", name: "auth refactor" });
+    const s = await openAndAsk(w, repo);
+    await afterGuard();
+    s.sendKeys({ text: "1" }, "Enter");
+    await s.waitFor((p) => bare(flat(p)).includes(bare("reopen it with acp-tui --resume paseo-imported-1")), 20000);
+    expect(w.index().listAll().find((r) => r.sessionId === "paseo-imported-1")).toMatchObject({ transport: "paseo", name: "auth refactor" });
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+  }, 90000);
 
   test("Import done, load failed: the error line says how to reopen it, the direct harness is not relaunched, the move is recorded, nothing is left running, and a later --resume of the old ID opens the Paseo session", async () => {
     const w = listWorld();

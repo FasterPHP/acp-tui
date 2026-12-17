@@ -598,3 +598,29 @@ describe("a remote harness's rows ignore the directory scope (phase-2c)", () => 
     expect(mergeSessions([], records, { name: "paseo", command: null }, "/work/repo").map((r) => r.sessionId)).toEqual(["far"]);
   });
 });
+
+describe("Session names in the session list (session-name-and-jump-keys; spec tui-sessions)", () => {
+  const items = (records: SessionRecord[]) => mergeSessions([], records, FAKE, "/work/repo").map((entry) => sessionListItem(entry, { now: Date.parse("2026-12-17T12:00:00Z"), home: null }));
+
+  test("Named row: the name stands where the title would", () => {
+    const [row] = items([record("s-1", "fake", "/work/repo", "2026-12-17T10:00:00Z", { title: "Refactor the login flow", name: "auth refactor" })]);
+    expect(row!.title).toBe("auth refactor");
+  });
+
+  test("Filter by title: a row still matches the title it no longer shows, and the name", () => {
+    const list = items([
+      record("s-1", "fake", "/work/repo", "2026-12-17T10:00:00Z", { title: "Refactor the login flow", name: "auth refactor" }),
+      record("s-2", "fake", "/work/repo", "2026-12-17T09:00:00Z", { title: "Unrelated" }),
+    ]);
+    expect(filterItems(list, "login").map((i) => i.title)).toEqual(["auth refactor"]);
+    expect(filterItems(list, "auth").map((i) => i.title)).toEqual(["auth refactor"]);
+  });
+
+  test("an unnamed row is drawn as before, and a name is not replaced by the harness's own listing", () => {
+    const [row] = items([record("s-1", "fake", "/work/repo", "2026-12-17T10:00:00Z", { title: "Only a title" })]);
+    expect(row!.title).toBe("Only a title");
+    const listed: SessionInfo[] = [{ sessionId: "s-1", cwd: "/work/repo", title: "The agent's title", updatedAt: "2026-12-17T10:00:00Z" }];
+    const [merged] = mergeSessions(listed, [record("s-1", "fake", "/work/repo", "2026-12-17T10:00:00Z", { title: "Only a title", name: "mine" })], FAKE, "/work/repo");
+    expect(merged!.name).toBe("mine");
+  });
+});

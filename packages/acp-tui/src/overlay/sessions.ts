@@ -57,6 +57,9 @@ export interface SessionEntry {
   readonly command: readonly string[] | null;
   readonly directory: string;
   readonly title: string | null;
+  /** The name the user gave the session in acp-tui (`/name`), from the index; the row shows it in
+   *  place of the title. */
+  readonly name?: string;
   readonly updatedAt: string | null;
   /** The session belongs to the agent in use (its own list, or the index with the same agent). */
   readonly current: boolean;
@@ -174,6 +177,7 @@ export function mergeSessions(
       rows.set(k, {
         ...listedRow,
         title: record.title ?? listedRow.title,
+        ...(record.name ? { name: record.name } : {}),
         ...(record.harness ? { harness: record.harness } : {}),
         ...(record.transport ? { transport: record.transport } : {}),
         ...(listedRow.workspace ?? recordedPlace(record) ? { workspace: (listedRow.workspace ?? recordedPlace(record))! } : {}),
@@ -189,6 +193,7 @@ export function mergeSessions(
       command: record.command ?? null,
       directory: record.directory,
       title: record.title,
+      ...(record.name ? { name: record.name } : {}),
       updatedAt: record.updatedAt,
       current: mine,
       ...(record.harness ? { harness: record.harness } : {}),
@@ -290,12 +295,13 @@ export function sessionListItem(
   return {
     id: `session:${JSON.stringify([entry.agent, entry.command, entry.sessionId])}`,
     group: null,
-    title: entry.title ?? entry.sessionId,
+    title: entry.name ?? entry.title ?? entry.sessionId,
     details: [paseo?.name ?? agent, activityTime(entry.updatedAt, context.now), where],
     // Drawn muted, and still chosen (to show why it cannot be opened), once the harness is known.
     ...(otherGeneration(entry, context.generation ?? null) ? { dim: true } : {}),
     // The filter matches the title, the agent or the directory (spec tui-sessions "Filter").
-    search: [agent, paseo?.name ?? "", entry.directory, directory, entry.workspace ?? ""].join(" "),
+    // The row shows the name in place of the title, so the title is searched here.
+    search: [agent, paseo?.name ?? "", entry.directory, directory, entry.workspace ?? "", entry.name !== undefined ? (entry.title ?? "") : ""].join(" "),
   };
 }
 

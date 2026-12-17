@@ -6,8 +6,9 @@
 //
 // - No keyboard focus (paseo-skill-and-feedback design D10): the conversation
 //   is never a focus stop and has no item cursor. Its own actions are global:
-//   `cycleDensity` (Ctrl+G) and, from the palette, the jumps to the previous
-//   or next prompt or tool call from the reading position (`jump`).
+//   `cycleDensity` (Ctrl+G) and the jumps to the previous or next prompt or tool
+//   call from the reading position (`jump`; Alt+Up, Alt+Down, Alt+Shift+Up and
+//   Alt+Shift+Down, and the palette).
 // - Entries, not items (entries.ts): the rows are built from the model under a
 //   density (`compact`, `verbose`, `focus`; `cycleDensity` switches it, and a
 //   notice names the new one), with runs of
@@ -642,12 +643,16 @@ export function WindowedConversation(props: { readonly scrollbar?: boolean } = {
    *  or next prompt or tool call over the whole session, mounted or not, from the reading position
    *  (the top entry; the end of the conversation while following), put on the top row so that the
    *  next jump starts from it; the view stays put when there is none. */
-  function jump(direction: -1 | 1, what: "prompt" | "tool"): void {
+  function jump(direction: -1 | 1, what: "prompt" | "tool"): boolean {
+    // The keys are global, so an overlay (the palette, the session list) and the find bar, which
+    // own their arrow keys, are guarded here as `cycleMode` is in Overlay.tsx.
+    if (store.ui.focus === "overlay" || store.ui.focus === "find") return false;
     const items = store.snapshot().items;
     const l = list();
     const from = vm.following || !vm.anchor ? null : resolveKey(vm.anchor.id, l);
     const target = jumpTarget(l, (id) => items.get(id), from, direction, what);
     if (target !== null) revealKey(target, true);
+    return true;
   }
 
   /** Home in an empty prompt box: the first item on the top row. */

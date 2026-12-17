@@ -57,6 +57,7 @@ import type { DebugLogger } from "../log.ts";
 import { AgentNotAcpError, AgentStartupTimeoutError } from "../agent/startup-watch.ts";
 import { CannotReopenError, connectAgent, type ConnectedController, type LaunchedHarness, type SessionController } from "./controller.ts";
 import { createSessionRecorder, type SessionRecorder } from "./recorder.ts";
+import type { SessionNames } from "./session-name.ts";
 import { userHome } from "../platform/paths.ts";
 import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorKind, paseoErrorMessage } from "../agent/paseo-error.ts";
@@ -108,6 +109,9 @@ export interface StartLaunchOptions {
   readonly launch: LaunchDescription;
   readonly logger?: DebugLogger;
   readonly index: SessionIndex;
+  /** The name of the session in use (session-name.ts): the recorder writes it with the session's
+   *  first record. */
+  readonly names?: SessionNames;
   /** Shows a notice (the prompt box's top border in the app), in `token` (default the warning colour). */
   notify?(text: string, token?: NoticeToken): void;
   /** Called as soon as the agent is initialised, before any session request, so the caller can
@@ -577,7 +581,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
   const recorder = createSessionRecorder(
     index,
     { agent: launch.agentName, transport: launch.transport ?? "direct", ...(recorded ? { harness: recorded } : {}), ...(launch.agentName === AD_HOC_AGENT ? { command } : {}), ...(launch.addedDirectories ? { addedDirectories: launch.addedDirectories } : {}) },
-    options.now ? { now: options.now } : {},
+    { ...(options.now ? { now: options.now } : {}), ...(options.names ? { name: () => options.names!.get() } : {}) },
   );
   controller.subscribe((session) => recorder.observe(session));
   options.onConnected?.(controller, recorder);

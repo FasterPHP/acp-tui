@@ -15,7 +15,7 @@ import type { CliRenderer } from "@opentui/core";
 import { RESOLVED_SETS } from "../conversation/glyphs.ts";
 import { activeGlyphs } from "../conversation/live-glyphs.ts";
 import { truncateEnd } from "../layout/segments.ts";
-import { DEFAULT_TITLE_FORMAT, expandTitleFormat, titleFormatUsesAttention, titleFormatUsesCounter } from "./title-format.ts";
+import { DEFAULT_TITLE_FORMAT, expandTitleFormat, titleFormatUsesAttention, titleFormatUsesCounter, titleFormatUsesLabel } from "./title-format.ts";
 import type { TitleSlots } from "./title-slot.ts";
 
 export const TITLE_PUSH = "\x1b[22;0t";
@@ -39,6 +39,8 @@ export function titlePart(text: string | null | undefined): string {
 export interface TitleInput {
   /** The session title the agent reported, if any. */
   readonly title: string | null;
+  /** The name the user gave the session in acp-tui (`/name`), if any. */
+  readonly name?: string | null;
   /** The agent's name. */
   readonly agent: string | null;
   /** The session directory; only its last component is shown. */
@@ -79,9 +81,13 @@ export function terminalTitle(
   const showBusy = input.busy === true && !input.waiting;
   const showAttention = input.attention && !input.waiting && !showBusy;
   const slot = showBusy ? busyGlyph : showAttention ? attentionGlyph : "";
+  const dir = titleDirectory(input.cwd);
+  const name = titlePart(input.name);
   const values = {
     attention: slot,
-    dir: titleDirectory(input.cwd),
+    dir,
+    name,
+    label: name || dir,
     counter: instance > 1 ? ` ${instance}` : "",
     agent: titlePart(input.agent),
     title: titlePart(input.title),
@@ -95,9 +101,10 @@ export function terminalTitle(
 }
 
 /** The title of a model snapshot, under `format` and as instance `instance` of its directory. */
-export function titleOf(session: Session, format?: string, instance?: number, attention = false, busy = false): string {
+export function titleOf(session: Session, format?: string, instance?: number, attention = false, busy = false, name: string | null = null): string {
   return terminalTitle({
     title: session.title,
+    name,
     agent: session.agent?.title ?? session.agent?.name ?? null,
     cwd: session.cwd,
     waiting: session.state === "requires_action",
@@ -140,6 +147,12 @@ export interface TitleOptions {
   /** The instance counter's slots; without them every instance is the first. A slot is taken only
    *  while the format names `{counter}`. */
   readonly slots?: TitleSlots;
+  /** The name of the session in use (`/name`, session/session-name.ts): the title is set again
+   *  whenever it changes. */
+  readonly name?: {
+    get(): string | null;
+    onChange(listener: (name: string | null) => void): () => void;
+  };
   /** The directory the session will start in, shown until the session reports its own (the launch
    *  directory or the directory argument), so the tab does not flash `acp-tui` first. */
   readonly directory?: string | null;
@@ -179,15 +192,19 @@ export function installTerminalTitle(
   const apply = (session: Session): void => {
     if (renderer.isDestroyed || stopped) return;
     const format = options.format?.() ?? DEFAULT_TITLE_FORMAT;
-    // The slot follows the directory's name and is held only while the format shows the counter.
+    // The slot follows the label the title shows (the session's name, else the directory's name)
+    // when the format names `{name}` or `{label}`, else the directory's name, and is held only
+    // while the format shows the counter.
     const shown = session.cwd ?? options.directory ?? null;
+    const name = titlePart(options.name?.get() ?? null);
     const dir = titleDirectory(shown);
-    const counted = options.slots !== undefined && dir !== "" && titleFormatUsesCounter(format);
+    const slotKey = titleFormatUsesLabel(format) ? name || dir : dir;
+    const counted = options.slots !== undefined && slotKey !== "" && titleFormatUsesCounter(format);
     if (!counted) options.slots?.release();
-    const instance = counted ? options.slots!.acquire(dir) : 1;
+    const instance = counted ? options.slots!.acquire(slotKey) : 1;
     const marked = options.attention !== undefined && options.attention.pending() && (options.attention.enabled?.() ?? true);
     const busy = (options.busy?.enabled?.() ?? true) && (turnRunning(session) || (options.busy?.pending?.() ?? false));
-    const text = titleOf(shown === session.cwd ? session : { ...session, cwd: shown }, format, instance, marked, busy);
+    const text = titleOf(shown === session.cwd ? session : { ...session, cwd: shown }, format, instance, marked, busy, name || null);
     if (text === last) return;
     last = text;
     renderer.setTerminalTitle(text);
@@ -197,7 +214,9 @@ export function installTerminalTitle(
   const stopFeed = feed.onChange(({ session }) => apply(session));
   const stopPending = options.attention?.onPending(() => apply(feed.snapshot()));
   const stopBusy = options.busy?.onPending?.(() => apply(feed.snapshot()));
+  const stopName = options.name?.onChange(() => apply(feed.snapshot()));
   const stop = (): void => {
+    stopName?.();
     stopFeed();
     stopPending?.();
     stopBusy?.();

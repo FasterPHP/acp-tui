@@ -69,6 +69,7 @@ export const PALETTE_COMMANDS: { readonly [C in KeyContext]?: readonly string[] 
     "configProblems",
     "addDirectory",
     "moveToPaseo",
+    "nameSession",
     "detach",
     ...CONVERSATION_ACTIONS,
   ],
@@ -378,16 +379,29 @@ const SLASH_ID_PREFIX = "slash:";
 /** What completing a slash menu entry puts in the prompt box: `/<name> ` and, for an agent
  *  command, its input hint as the placeholder; null for an entry that is not a slash command.
  *  acp-tui's own entries use their slash name, never the catalogue title. */
-export function completionOf(item: PaletteItem): { readonly text: string; readonly hint: string | null } | null {
+export function completionOf(item: PaletteItem, sessionName: string | null = null): { readonly text: string; readonly hint: string | null } | null {
+  // `/name` completes with the current name, so Enter on it never clears a name by accident.
+  if (item.id === `${SLASH_ID_PREFIX}name`) return { text: `/name ${sessionName ?? ""}`, hint: null };
   if (item.action.kind === "agent") return { text: `/${item.action.name} `, hint: item.action.inputHint };
   if (item.id.startsWith(SLASH_ID_PREFIX)) return { text: `/${item.id.slice(SLASH_ID_PREFIX.length)} `, hint: null };
   return null;
 }
 
-/** Whether Enter completes the entry into the prompt box (an agent command, and `/add-dir`, which
- *  takes a path) instead of running it. */
+/** Whether Enter completes the entry into the prompt box (an agent command, `/add-dir`, which
+ *  takes a path, and `/name`, which takes a name) instead of running it. */
 export function enterCompletes(item: PaletteItem): boolean {
-  return item.action.kind === "agent" || item.id === `${SLASH_ID_PREFIX}add-dir`;
+  return item.action.kind === "agent" || item.id === `${SLASH_ID_PREFIX}add-dir` || item.id === `${SLASH_ID_PREFIX}name`;
+}
+
+/** The text of a sent prompt that is `/name` followed by a name: what to name the session. The name
+ *  is whatever follows the command (cleaned by the caller); null for anything else, including `/name`
+ *  alone, which is the bare command (it clears the name). Matches while the menu lists the command,
+ *  whatever the agent advertises (spec tui-palette "Typed acp-tui commands"). */
+export function typedName(text: string, catalogue: readonly CatalogueEntry[], state: SlashState): string | null {
+  const match = /^\s*\/name[ \t]+(\S[\s\S]*?)\s*$/.exec(text);
+  if (!match) return null;
+  if (!availableSlash(catalogue, state).some(({ command }) => command.name === "name")) return null;
+  return match[1]!;
 }
 
 /** One of acp-tui's slash commands: `/<name>` runs the catalogue command `command`. */
@@ -412,6 +426,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "export", command: "global.export", context: "global" },
   { name: "add-dir", command: "global.addDirectory", context: "global" },
   { name: "move-to-paseo", command: "global.moveToPaseo", context: "global" },
+  { name: "name", command: "global.nameSession", context: "global" },
   { name: "help", command: "global.keyHelp", context: "global" },
   { name: "exit", command: "global.detach", context: "global" },
 ];

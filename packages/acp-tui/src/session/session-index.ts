@@ -6,7 +6,7 @@
 // `0600`. It gives `acp-tui --resume <id>` its agent and directory, gives
 // agents without `session/list` a list, and holds a title for every session.
 //
-// Writing: one record per event (`recorded`, `title`, `activity`), appended
+// Writing: one record per event (`recorded`, `title`, `name`, `activity`), appended
 // with a single `write` of one line on a descriptor opened with O_APPEND, so
 // two instances never interleave a record. A `recorded` record is complete; a
 // `title` or `activity` record carries only what changed. Reading: the
@@ -96,6 +96,31 @@ export interface RecordedDaemon {
   readonly serverId?: string;
 }
 
+/** The longest session name kept, in columns (session-name-and-jump-keys decision 4). */
+export const SESSION_NAME_MAX_COLUMNS = 40;
+
+/** A session name as acp-tui keeps it: printable, on one line and at most 40 columns, or null when
+ *  nothing is left (which clears a name). Used on write and on read, since the file is not trusted. */
+export function cleanSessionName(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const clean = oneLine(value);
+  if (clean === "") return null;
+  return fitColumns(clean, SESSION_NAME_MAX_COLUMNS);
+}
+
+/** Text cut at a code point so it is at most `max` columns wide. */
+function fitColumns(text: string, max: number): string {
+  let out = "";
+  let width = 0;
+  for (const ch of text) {
+    const w = Bun.stringWidth(ch);
+    if (width + w > max) break;
+    out += ch;
+    width += w;
+  }
+  return out.trim();
+}
+
 /** The longest stored ID kept (a session ID, a workspace ID). */
 const ID_FIELD_MAX = 200;
 
@@ -143,6 +168,9 @@ export interface SessionRecord {
   /** The session's directory, absolute. */
   readonly directory: string;
   readonly title: string | null;
+  /** The name the user gave the session in acp-tui (`/name`), never replaced by an agent's title;
+   *  absent when it has none. */
+  readonly name?: string;
   /** The directories added for this session (`--add-dir`, or during the session), absolute; absent
    *  for a session that has none, and for entries written before the field existed. The
    *  configuration's directories are not recorded. */
@@ -174,6 +202,8 @@ export interface RecordInput extends SessionKey {
   readonly command?: readonly string[];
   readonly directory: string;
   readonly title?: string | null;
+  /** The session's name, written with it. */
+  readonly name?: string | null;
   /** The directories added for the session, written with it. */
   readonly addedDirectories?: readonly string[];
   /** The harness that is recording the session. */
@@ -207,6 +237,8 @@ export interface SessionIndex {
   record(input: RecordInput): void;
   /** Sets or clears a session's title. */
   updateTitle(key: SessionKey, title: string | null): void;
+  /** Sets or clears (null) a session's name. */
+  updateName(key: SessionKey, name: string | null): void;
   /** Sets a session's last-activity time (epoch milliseconds; default now). */
   updateActivity(key: SessionKey, at?: number): void;
   find(sessionId: string): FindResult;
@@ -263,6 +295,7 @@ export function oneLine(text: string): string {
 type Line =
   | { readonly v: number; readonly kind: "recorded"; readonly record: SessionRecord }
   | { readonly v: number; readonly kind: "title"; readonly agent: string; readonly sessionId: string; readonly title: string | null }
+  | { readonly v: number; readonly kind: "name"; readonly agent: string; readonly sessionId: string; readonly name: string | null }
   | { readonly v: number; readonly kind: "activity"; readonly agent: string; readonly sessionId: string; readonly updatedAt: string };
 
 function isString(value: unknown): value is string {
@@ -280,6 +313,8 @@ function readRecord(value: unknown): SessionRecord | null {
   if (!isString(r["sessionId"]) || !isString(r["agent"]) || !isString(r["directory"])) return null;
   if (!isInstant(r["createdAt"]) || !isInstant(r["updatedAt"])) return null;
   if (r["title"] !== null && !isString(r["title"])) return null;
+  // Optional; an older acp-tui ignores it, and a name that is not text is dropped.
+  const name = cleanSessionName(r["name"]);
   const command = r["command"];
   if (command !== undefined && !(Array.isArray(command) && command.every(isString))) return null;
   // Optional, and ignored when it is not a list of strings (the file is not trusted).
@@ -299,6 +334,7 @@ function readRecord(value: unknown): SessionRecord | null {
     ...(command !== undefined ? { command: command as string[] } : {}),
     directory: oneLine(r["directory"]),
     title: r["title"] === null ? null : oneLine(r["title"]) || null,
+    ...(name ? { name } : {}),
     ...(addedDirectories.length > 0 ? { addedDirectories } : {}),
     ...(harness ? { harness } : {}),
     ...(transport ? { transport } : {}),
@@ -329,6 +365,9 @@ function parseLine(text: string): Line | null {
   const key = { agent: oneLine(l["agent"]), sessionId: oneLine(l["sessionId"]) };
   if (l["kind"] === "title" && (l["title"] === null || isString(l["title"]))) {
     return { v: FORMAT_VERSION, kind: "title", ...key, title: l["title"] === null ? null : oneLine(l["title"]) || null };
+  }
+  if (l["kind"] === "name" && (l["name"] === null || isString(l["name"]))) {
+    return { v: FORMAT_VERSION, kind: "name", ...key, name: cleanSessionName(l["name"]) };
   }
   if (l["kind"] === "activity" && isInstant(l["updatedAt"])) {
     return { v: FORMAT_VERSION, kind: "activity", ...key, updatedAt: l["updatedAt"] };
@@ -370,6 +409,8 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
         ...(line.record.daemon ?? previous.daemon ? { daemon: (line.record.daemon ?? previous.daemon)! } : {}),
         createdAt: Date.parse(previous.createdAt) < Date.parse(line.record.createdAt) ? previous.createdAt : line.record.createdAt,
         title: line.record.title ?? previous.title,
+        // A later record without a name keeps the earlier one; only a `name` record clears it.
+        ...(line.record.name ?? previous.name ? { name: (line.record.name ?? previous.name)! } : {}),
         updatedAt: Date.parse(previous.updatedAt) > Date.parse(line.record.updatedAt) ? previous.updatedAt : line.record.updatedAt,
       });
       continue;
@@ -379,7 +420,10 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
     // A change to a session the file does not (or no longer) record is ignored.
     if (!previous) continue;
     if (line.kind === "title") sessions.set(k, { ...previous, title: line.title });
-    else sessions.set(k, { ...previous, updatedAt: line.updatedAt });
+    else if (line.kind === "name") {
+      const { name: _dropped, ...rest } = previous;
+      sessions.set(k, line.name === null ? rest : { ...rest, name: line.name });
+    } else sessions.set(k, { ...previous, updatedAt: line.updatedAt });
   }
   return sessions;
 }
@@ -506,6 +550,7 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
     record(input) {
       const at = iso(input.at ?? now());
       const title = input.title == null ? null : oneLine(input.title) || null;
+      const name = cleanSessionName(input.name);
       const harness = cleanHarness(input.harness);
       const transport = cleanTransport(input.transport);
       const movedTo = cleanId(input.movedTo);
@@ -518,6 +563,7 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
         ...(input.command ? { command: [...input.command] } : {}),
         directory: oneLine(input.directory),
         title,
+        ...(name ? { name } : {}),
         ...(input.addedDirectories && input.addedDirectories.length > 0 ? { addedDirectories: input.addedDirectories.map(oneLine).filter((d) => d !== "") } : {}),
         ...(harness ? { harness } : {}),
         ...(transport ? { transport } : {}),
@@ -533,6 +579,10 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
 
     updateTitle(key, title) {
       append({ v: FORMAT_VERSION, kind: "title", agent: oneLine(key.agent), sessionId: oneLine(key.sessionId), title: title === null ? null : oneLine(title) || null });
+    },
+
+    updateName(key, name) {
+      append({ v: FORMAT_VERSION, kind: "name", agent: oneLine(key.agent), sessionId: oneLine(key.sessionId), name: cleanSessionName(name) });
     },
 
     updateActivity(key, at) {

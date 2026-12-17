@@ -35,8 +35,8 @@ describe("busy.track_percent", () => {
 });
 
 describe("title.format", () => {
-  test("defaults to the directory's name and the instance counter", () => {
-    expect(defaultConfig().title).toEqual({ format: "{dir}{counter}", busy_marker: true });
+  test("defaults to the label (the session's name, else the directory's name) and the instance counter", () => {
+    expect(defaultConfig().title).toEqual({ format: "{label}{counter}", busy_marker: true });
   });
 
   test("Agent title kept: a format with {title} is accepted", () => {
@@ -51,9 +51,17 @@ describe("title.format", () => {
     const problem = parsed.problems[0]!;
     expect(problem.path).toBe("title.format");
     expect(problem.message).toContain("{repo}");
-    expect(problem.message).toContain("{dir}, {counter}, {agent}, {title}");
+    expect(problem.message).toContain("{dir}, {name}, {label}, {counter}, {agent}, {title}");
     // The section keeps its last good value (here: absent, so the default applies).
     expect(parsed.sections["title"]).toBeUndefined();
+  });
+
+  test("Name beside the directory: {name} and {label} are accepted", () => {
+    for (const format of ["{dir}{counter} · {name}", "{label}{counter}", "{name}"]) {
+      const parsed = parse(`{ "title": { "format": ${JSON.stringify(format)} } }`);
+      expect(parsed.problems).toEqual([]);
+      expect(parsed.sections["title"]).toEqual({ format });
+    }
   });
 
   test("an unparsable template is a problem too", () => {

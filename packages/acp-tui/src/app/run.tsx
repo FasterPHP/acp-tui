@@ -79,6 +79,8 @@ import { installJediTermFilter } from "../renderer/jediterm-filter.ts";
 import { createMouseReload, createMouseToggle, installMouseInput } from "../renderer/mouse.ts";
 import { wheelStep, type WheelStep } from "../renderer/wheel.ts";
 import { createTerminalSignals } from "../renderer/terminal-signals.ts";
+import { titleFormatUsesLabel } from "../renderer/title-format.ts";
+import { createSessionNames } from "../session/session-name.ts";
 import { createPromptQueue, keptQueueNotice } from "../session/queue.ts";
 import { linksIn } from "./mention-draft.ts";
 import { attentionFromConfig, type AttentionSettings } from "../renderer/attention.ts";
@@ -292,7 +294,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     logger: options.logger,
   });
   // The title's busy marker also covers queued prompts about to be sent (`queue.pending`).
-  const terminalSignals = createTerminalSignals({ store, logger: options.logger, titleFormat: () => config.config().title.format, busyMarker: () => config.config().title.busy_marker, busy: { pending: queue.pending, onPending: queue.onPending }, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
+  const names = createSessionNames();
+  const terminalSignals = createTerminalSignals({ store, names, logger: options.logger, titleFormat: () => config.config().title.format, busyMarker: () => config.config().title.busy_marker, busy: { pending: queue.pending, onPending: queue.onPending }, directory: launch.directory, attention: extras.attention ?? (() => attentionFromConfig(config.config().attention)) });
   // The command palette, the slash menu, the config pickers and key help (mvp-chrome-and-keys task
   // group 6; src/overlay/Overlay.tsx).
   // The `provider` option's picker before the first prompt of a new session through Paseo (spec
@@ -355,6 +358,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
   const switcher = createSessionSwitcher({
     drafts,
     launch,
+    names,
     logger: options.logger,
     index: openSessionIndex({ onWarning: notice }),
     store,
@@ -464,6 +468,14 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       await using.setModel(modelId);
     },
     addDirectory: (path, confirm) => switcher.addDirectory(path, confirm),
+    // `/name` and `Name this session…` (session-name-and-jump-keys): acp-tui's own name for the
+    // session, shown in the terminal title and written to the index; sent to nobody.
+    sessionName: () => names.get(),
+    nameSession: (name) => {
+      const held = names.set(name);
+      switcher.current()?.recorder?.setName(held);
+      return { name: held, titleShows: titleFormatUsesLabel(config.config().title.format) };
+    },
     // "Move this session to Paseo" (phase-2c design D10): never while one of the cards waits for an answer.
     moveToPaseo: async () => {
       if (cards.elicitation.current() !== null || indexing.current() !== null || paseoCard.current() !== null) {

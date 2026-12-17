@@ -105,6 +105,7 @@ import {
   enterCompletes,
   slashItems,
   typedAddDirectory,
+  typedName,
   shadowedAgentNames,
   typedSlashCommand,
   type PaletteFacts,
@@ -678,6 +679,28 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     return true;
   };
 
+  /** `/name <text>` names the session in use and a bare `/name` clears its name (spec tui-palette
+   *  "Naming the session"): at once, whatever the session is doing, sending nothing to the harness. */
+  const runName = (text: string | null): void => {
+    const name = actions.nameSession;
+    if (!name) {
+      controller.notify("cannot name the session here", "muted");
+      return;
+    }
+    const result = name(text);
+    const base = result.name === null ? "session name cleared" : `session named ${result.name}`;
+    controller.notify(result.name !== null && !result.titleShows ? `${base}; title.format shows no {name} or {label}` : base, "muted");
+  };
+
+  /** The palette's `Name this session…`, `/name` chosen in the slash menu: `/name ` and the current
+   *  name in the prompt box, for editing (a bare Enter on the completed command would clear it). */
+  const insertName = (): boolean => {
+    close("prompt");
+    store.setFocus("prompt");
+    controller.composer()?.insertCommand?.(`/name ${actions.sessionName?.() ?? ""}`, null);
+    return true;
+  };
+
   /** A sent prompt that is exactly one of acp-tui's listed slash commands, whatever the agent
    *  advertises (acp-tui's name wins a clash): runs the command as choosing it from the menu does (the prompt box has
    *  cleared its draft); false for anything else, which is sent as text. */
@@ -688,8 +711,19 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
       runAddDirectory(directory);
       return true;
     }
+    const named = typedName(text, catalogueNow, slashState());
+    if (named !== null) {
+      runName(named);
+      return true;
+    }
     const command = typedSlashCommand(text, commandCatalogue(keymap, keyMap), slashState());
     if (!command) return false;
+    // A bare `/name` sent from the prompt box clears the name; choosing it from the menu or the
+    // palette only completes it (`nameSession`).
+    if (command.name === "name") {
+      runName(null);
+      return true;
+    }
     choosePaletteItem({
       id: `slash:${command.name}`,
       group: null,
@@ -732,6 +766,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     keyHelp: () => toggle("help"),
     configProblems: () => toggle("problems"),
     addDirectory: insertAddDirectory,
+    nameSession: insertName,
     moveToPaseo: () => {
       void actions.moveToPaseo?.();
       return true;
@@ -813,7 +848,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const completeSelected = (): boolean => {
     if (mode()?.kind !== "agent") return false;
     const item = shown()[selected()];
-    const completion = item && !item.muted ? completionOf(item as PaletteItem) : null;
+    const completion = item && !item.muted ? completionOf(item as PaletteItem, actions.sessionName?.() ?? null) : null;
     if (!completion) return false;
     close("prompt");
     store.setFocus("prompt");

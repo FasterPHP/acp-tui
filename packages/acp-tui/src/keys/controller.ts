@@ -121,6 +121,7 @@ export type ModuleGlobalAction =
   | "configProblems"
   | "addDirectory"
   | "moveToPaseo"
+  | "nameSession"
   // The conversation's own (src/conversation/window/WindowedConversation.tsx), the last answer's
   // copies (src/selection/select.tsx) and export (src/find/).
   | "cycleDensity"

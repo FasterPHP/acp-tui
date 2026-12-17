@@ -50,6 +50,12 @@ export interface AppActions {
   /** `/add-dir <path>` (session/switch.ts `addDirectory`): resolves with what was done or why not.
    *  `confirm` is asked, with the text of the restart entry, only for a harness that must restart. */
   addDirectory?(path: string, confirm: (restart: string) => Promise<boolean>): Promise<AddDirectoryResult>;
+  /** The name of the session in use (`/name`), or null (session/session-name.ts). */
+  sessionName?(): string | null;
+  /** Names the session in use, or clears its name with null (cleaned: printable, one line, 40
+   *  columns): held, shown by the title and written to the index. `titleShows` is whether
+   *  `title.format` names `{name}` or `{label}`, so the title can show it. */
+  nameSession?(name: string | null): { readonly name: string | null; readonly titleShows: boolean };
   /** "Move this session to Paseo" (session/switch.ts `moveToPaseo`): asks, moves, and says what
    *  happened in notices; resolves once done. */
   moveToPaseo?(): Promise<void>;

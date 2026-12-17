@@ -56,13 +56,17 @@ export const KEY_ACTIONS = {
   // path (the palette's `Add a directory…` and `/add-dir`, handled by src/overlay/Overlay.tsx).
   // phase-2c (design D10): `moveToPaseo` (no key) moves a direct session to Paseo (the palette's
   // `Move this session to Paseo` and `/move-to-paseo`, handled by src/overlay/Overlay.tsx).
+  // session-name-and-jump-keys (design decision 10): `nameSession` (no key) puts `/name ` and the
+  // current name in the prompt box (the palette's `Name this session…` and `/name`, handled by
+  // src/overlay/Overlay.tsx).
   // paseo-skill-and-feedback (design D10): the conversation's actions, now that it takes no
   // keyboard focus. `cycleDensity` (Ctrl+G) switches the density (src/conversation/window/); the
   // jumps `previousPrompt`, `nextPrompt`, `previousTool` and `nextTool` scroll from the reading
   // position; `copyItem` and `copyItemMarkdown` copy the last answer as plain text and Markdown
   // (src/selection/select.tsx); `export` writes the conversation as Markdown to a file
-  // (src/find/). All but `cycleDensity` have no default key: the palette lists them under
-  // `Conversation`.
+  // (src/find/). `cycleDensity` is Ctrl+G and the four jumps are Alt+Up, Alt+Down, Alt+Shift+Up
+  // and Alt+Shift+Down (session-name-and-jump-keys); the rest have no default key, and the palette
+  // lists them all under `Conversation`.
   global: [
     "escape",
     "interrupt",
@@ -87,6 +91,7 @@ export const KEY_ACTIONS = {
     "configProblems",
     "addDirectory",
     "moveToPaseo",
+    "nameSession",
     "cycleDensity",
     "previousPrompt",
     "nextPrompt",
@@ -252,6 +257,7 @@ export const COMMAND_TITLES: { readonly [C in KeyContext]: Readonly<Record<KeyAc
     configProblems: "Configuration problems",
     addDirectory: "Add a directory…",
     moveToPaseo: "Move this session to Paseo",
+    nameSession: "Name this session…",
     cycleDensity: "Cycle the density",
     previousPrompt: "Previous prompt",
     nextPrompt: "Next prompt",
@@ -404,6 +410,12 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "ctrl+t": "cycleThoughtLevel",
     f1: "keyHelp",
     "ctrl+g": "cycleDensity",
+    // session-name-and-jump-keys (design decision 12): the jumps from the reading position, from
+    // any focus outside an overlay and the find bar (WindowedConversation.tsx guards both).
+    "meta+up": "previousPrompt",
+    "meta+down": "nextPrompt",
+    "meta+shift+up": "previousTool",
+    "meta+shift+down": "nextTool",
   },
   prompt: {
     return: "submit",

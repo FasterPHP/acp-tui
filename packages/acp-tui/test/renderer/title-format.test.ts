@@ -2,13 +2,20 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_TITLE_FORMAT, expandTitleFormat, titleFormatIssue, titlePlaceholderList } from "../../src/renderer/title-format.ts";
 
-const values = { dir: "acp-tui", counter: "", agent: "Auggie", title: "", attention: "" };
+const values = { dir: "acp-tui", name: "", label: "acp-tui", counter: "", agent: "Auggie", title: "", attention: "" };
 
 describe("expandTitleFormat", () => {
-  test("the default is the directory's name, with the instance number from the second instance on", () => {
-    expect(DEFAULT_TITLE_FORMAT).toBe("{dir}{counter}");
+  test("the default is the label (the name, else the directory's name), with the instance number from the second instance on", () => {
+    expect(DEFAULT_TITLE_FORMAT).toBe("{label}{counter}");
     expect(expandTitleFormat(DEFAULT_TITLE_FORMAT, values)).toBe("acp-tui");
     expect(expandTitleFormat(DEFAULT_TITLE_FORMAT, { ...values, counter: " 2" })).toBe("acp-tui 2");
+    expect(expandTitleFormat(DEFAULT_TITLE_FORMAT, { ...values, name: "auth refactor", label: "auth refactor" })).toBe("auth refactor");
+  });
+
+  test("Name beside the directory: the separator goes while the session is unnamed", () => {
+    const format = "{dir}{counter} · {name}";
+    expect(expandTitleFormat(format, values)).toBe("acp-tui");
+    expect(expandTitleFormat(format, { ...values, name: "auth refactor" })).toBe("acp-tui · auth refactor");
   });
 
   test("Agent title kept: literal text before an empty placeholder goes with it", () => {
@@ -57,14 +64,14 @@ describe("the attention placeholder", () => {
 
 describe("titleFormatIssue", () => {
   test("valid formats have none", () => {
-    for (const format of [DEFAULT_TITLE_FORMAT, "{dir}{counter} · {title}", "{agent}", "plain text", ""]) expect(titleFormatIssue(format)).toBeNull();
+    for (const format of [DEFAULT_TITLE_FORMAT, "{dir}{counter} · {name}", "{name}", "{dir}{counter} · {title}", "{agent}", "plain text", ""]) expect(titleFormatIssue(format)).toBeNull();
   });
 
   test("Unknown placeholder: names it and the allowed ones", () => {
     const issue = titleFormatIssue("{repo}")!;
     expect(issue).toContain("{repo}");
     expect(issue).toContain(titlePlaceholderList());
-    expect(titlePlaceholderList()).toBe("{dir}, {counter}, {agent}, {title}, {attention}");
+    expect(titlePlaceholderList()).toBe("{dir}, {name}, {label}, {counter}, {agent}, {title}, {attention}");
   });
 
   test("an unparsable template is a problem too", () => {

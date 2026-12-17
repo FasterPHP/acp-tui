@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- The default `title.format` is now `{label}{counter}` (the session's name, else the directory's name). With no name given the title is unchanged. An older acp-tui that compacts the session index may drop session names.
+
+### Session names
+
+- `/name <name>` (or `Name this session…` in the command palette) gives the session a name of up to 40 columns, kept in acp-tui's session index, shown in the session list and in the terminal title in place of the directory, with the waiting, busy and attention markers kept. This is the way to name a tab in an IDE: a tab renamed in the IDE keeps the name you typed and hides acp-tui's title and markers. `/name` alone clears the name. The name is carried by "Move this session to Paseo" and is never sent to the harness or Paseo.
+- `title.format` gains `{name}` and `{label}`; a custom format shows the name only if it uses one of them.
+
+### Keys
+
+- The conversation's jumps have default keys again, working from the prompt box, a card and the conversation: `alt+up` and `alt+down` for the previous and next prompt, `alt+shift+up` and `alt+shift+down` for the previous and next tool call. They do nothing while the palette, a picker or the find bar has focus.
+- A quick Esc followed by an arrow key is read as Esc and the arrow, so a terminal that sends Alt+Up as `ESC ESC [ A` is not taken for a double Esc.
+
 ## 0.12.0
 
 You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew. Tool cards now use syntax and diff colours.
