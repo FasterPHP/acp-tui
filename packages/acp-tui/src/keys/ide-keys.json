@@ -193,7 +193,12 @@
         { "key": "ctrl+shift+right", "bytes": "CSI 1 ; 6 C", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+x", "bytes": "0x18", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+z", "bytes": "0x1a", "note": "day-two-feedback task 10.4" },
-        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" }
+        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" },
+        { "key": "meta+up", "bytes": "CSI 1 ; 3 A", "note": "Alt+Up, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "meta+down", "bytes": "CSI 1 ; 3 B", "note": "Alt+Down, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "meta+shift+up", "bytes": "CSI 1 ; 4 A", "note": "Alt+Shift+Up, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "meta+shift+down", "bytes": "CSI 1 ; 4 B", "note": "Alt+Shift+Down, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "escape up", "bytes": "ESC ESC [ A in one read (Esc then Up typed fast), which OpenTUI parses as meta+up, the same as Alt+Up", "note": "Zed 1.30.2 sends Alt+Up as the xterm form, not as ESC then plain CSI A (session-name-and-jump-keys task 6.2)" }
       ],
       "kept": [
         {
