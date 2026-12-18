@@ -900,12 +900,12 @@ The conversation takes no keyboard focus: keys always go to the prompt box (or t
 | Action | Palette entry | Default key |
 | --- | --- | --- |
 | `cycleDensity` | `Cycle the density` | `ctrl+g` |
-| `previousPrompt`, `nextPrompt` | `Previous prompt`, `Next prompt` | `alt+up`, `alt+down` |
-| `previousTool`, `nextTool` | `Previous tool call`, `Next tool call` | `alt+shift+up`, `alt+shift+down` |
+| `previousPrompt`, `nextPrompt` | `Previous prompt`, `Next prompt` | `alt+up`, `alt+down` (also `super+up`, `super+down`) |
+| `previousTool`, `nextTool` | `Previous tool call`, `Next tool call` | `alt+shift+up`, `alt+shift+down` (also `shift+super+up`, `shift+super+down`) |
 | `copyItem`, `copyItemMarkdown` | `Copy the last answer`, `Copy the last answer as Markdown` | none |
 | `export` | `Export the conversation as Markdown to a file` | none |
 
-The jump keys work from the prompt box, a card and the conversation alike, but not while the palette, a picker or the find bar has focus. A quick Esc then an arrow key is read as Esc and the arrow (so terminals that send Alt+Up as `ESC ESC [ A` jump, and do not count as a double Esc). The jumps start from the top row on screen (from the end while the conversation follows it) and put the prompt or tool call they reach at the top. The wheel and `pgup` and `pgdn` scroll, and `home` and `end` in an empty prompt box go to the first and last item. A click toggles a tool call, thought or line, opens a link, or shows a tool's whole output (on the `N lines hidden` marker); `ctrl+o` toggles the latest tool call. A `keys.conversation` section from an earlier version is ignored: `config --check` names each of its keys with a warning saying which palette entry or global key replaced it, and acp-tui still starts.
+The jump keys work from the prompt box, a card and the conversation alike, but not while the palette, a picker or the find bar has focus. PhpStorm's reworked terminal on a Mac sends Option with the arrows as `super` (`CSI 1;9A`), which is why the `super` forms are bound too; key help and the palette list both. `ESC ESC [ A` in one read is Alt+Up (PhpStorm's classic terminal on a Mac sends Option+Up that way), so a very fast Esc then Up that lands in one read jumps, while a second Esc still interrupts. PhpStorm's classic terminal on a Mac sends nothing for Option+Down and drops Shift from Option+Shift+Up and Down, so there only `alt+up` works by key and the palette is the route for the others. The jumps start from the top row on screen (from the end while the conversation follows it) and put the prompt or tool call they reach at the top. The wheel and `pgup` and `pgdn` scroll, and `home` and `end` in an empty prompt box go to the first and last item. A click toggles a tool call, thought or line, opens a link, or shows a tool's whole output (on the `N lines hidden` marker); `ctrl+o` toggles the latest tool call. A `keys.conversation` section from an earlier version is ignored: `config --check` names each of its keys with a warning saying which palette entry or global key replaced it, and acp-tui still starts.
 
 #### Selection keys in the conversation
 
@@ -949,6 +949,8 @@ PhpStorm, Zed and Windows Terminal keep some keys for themselves, so they never 
 | --- | --- | --- | --- |
 | PhpStorm (both) | `ctrl+f` | Opens PhpStorm's own terminal find bar | `f3`; the palette's `Find in the conversation` |
 | PhpStorm (both) | `ctrl+v` | PhpStorm pastes the clipboard itself, as one bracketed paste | PhpStorm's own paste; `alt+v`; the palette's paste |
+| PhpStorm classic on macOS | `alt+down` (Option+Down) | Kept by the IDE: nothing reaches the terminal | the palette's `Next prompt` |
+| PhpStorm classic on macOS | `alt+shift+up`, `alt+shift+down` | Arrive as Option+Up and Option+Down without Shift (`ESC ESC [ A`, `ESC ESC [ B`), so `alt+shift+up` jumps to the previous prompt | the palette's `Previous tool call` and `Next tool call` |
 | PhpStorm (both) | `ctrl+shift+v` | Kept by the IDE | `alt+v`; the palette's paste |
 | PhpStorm (both) | `ctrl+shift+c` | Arrives as Ctrl+C's byte, so it acts as Ctrl+C | `ctrl+c`; the palette's `Copy the last answer as Markdown` |
 | PhpStorm (both) | `ctrl+shift+z` | Arrives as Ctrl+Z's byte, so it undoes instead of redoing | `ctrl+y`; the palette's `Redo the edit` |

@@ -18,7 +18,7 @@
 ### Keys
 
 - The conversation's jumps have default keys again, working from the prompt box, a card and the conversation: `alt+up` and `alt+down` for the previous and next prompt, `alt+shift+up` and `alt+shift+down` for the previous and next tool call. They do nothing while the palette, a picker or the find bar has focus.
-- A quick Esc followed by an arrow key is read as Esc and the arrow, so a terminal that sends Alt+Up as `ESC ESC [ A` is not taken for a double Esc.
+- PhpStorm's reworked terminal on a Mac sends Option with the arrows as `super`, so the jumps are bound to `super+up`, `super+down`, `shift+super+up` and `shift+super+down` as well. `ESC ESC [ A` in one read is Alt+Up (PhpStorm's classic terminal on a Mac sends Option+Up that way); that terminal sends nothing for Option+Down and drops Shift from Option+Shift+Up and Down, so the palette is the route for those.
 
 ## 0.12.0
 

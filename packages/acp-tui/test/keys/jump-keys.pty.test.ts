@@ -1,13 +1,11 @@
-// session-name-and-jump-keys (spec tui-keymap "Jump keys" and "Esc then an arrow in one read",
+// session-name-and-jump-keys (spec tui-keymap "Jump keys",
 // tui-conversation "Previous prompt by key", tui-palette "Jump keys shown"): Alt+Up and Alt+Down
 // jump to the previous and next prompt, Alt+Shift+Up and Alt+Shift+Down to the previous and next
-// tool call, from the prompt box with a draft in it; a quick Esc then Up in one read is an Esc press
-// and then Up, never Alt+Up. The real CLI against fake-agent, in `compact` density.
+// tool call, from the prompt box with a draft in it; ESC ESC [ A in one read is Alt+Up. The real CLI against fake-agent, in `compact` density.
 import { afterEach, describe, expect, test } from "bun:test";
 import type { PtySession } from "../pty/harness.ts";
 import { promptText, READY, RUNNING, statusRow } from "../pty/regions.ts";
 import { sendPrompt, settle, startCli, type CliRun } from "../conversation/cli.ts";
-import { escThenArrow } from "../../src/renderer/double-esc.ts";
 
 let run: CliRun | undefined;
 afterEach(async () => {
@@ -20,6 +18,10 @@ const ALT_UP = "\x1b[1;3A";
 const ALT_DOWN = "\x1b[1;3B";
 const ALT_SHIFT_UP = "\x1b[1;4A";
 const ALT_SHIFT_DOWN = "\x1b[1;4B";
+// PhpStorm's reworked terminal on a Mac sends Option+Up as `CSI 1;9A` (modifier bit 8, which OpenTUI
+// names `super`; session-name-and-jump-keys task 6.5).
+const OPTION_UP_MAC = "\x1b[1;9A";
+const OPTION_DOWN_MAC = "\x1b[1;9B";
 
 /** The first conversation rows (below the top margin): where a jump puts its target. */
 const topRows = (s: PtySession): string => s.screenText().slice(1, 4).join("\n");
@@ -53,6 +55,16 @@ describe("Jump keys", () => {
     s.write(ALT_DOWN);
     await s.waitFor((p) => topRows(p).includes("charlie prompt"), 5000);
     expect(run!.agentMethods().filter((m) => m === "session/prompt")).toHaveLength(3);
+  }, 90000);
+
+  test("Option with an arrow in PhpStorm on the Mac: CSI 1;9A jumps to the previous prompt and CSI 1;9B back", async () => {
+    const s = await threeTurns();
+    s.write(OPTION_UP_MAC);
+    await settle(s, 80);
+    s.write(OPTION_UP_MAC);
+    await s.waitFor((p) => topRows(p).includes("bravo prompt"), 5000);
+    s.write(OPTION_DOWN_MAC);
+    await s.waitFor((p) => topRows(p).includes("charlie prompt"), 5000);
   }, 90000);
 
   test("From a draft: with the cursor on the second line of a two-line draft, Alt+Up jumps and the cursor stays where it was", async () => {
@@ -102,34 +114,14 @@ describe("Jump keys", () => {
   }, 60000);
 });
 
-describe("Esc then an arrow in one read", () => {
-  test("the split: Esc then Up or Down, with or without Shift, is two keys; anything else is not", () => {
-    expect(escThenArrow("\x1b\x1b[A")).toBe("\x1b[A");
-    expect(escThenArrow("\x1b\x1b[B")).toBe("\x1b[B");
-    expect(escThenArrow("\x1b\x1b[1;2A")).toBe("\x1b[1;2A");
-    for (const other of ["\x1b[1;3A", "\x1b\x1b", "\x1b\x1b[C", "\x1b\x1b[1;3A", "\x1b[A", "\x1b\x1b[Ax"]) expect(escThenArrow(other)).toBeNull();
-  });
-
-  test("Quick Esc then Up at an idle prompt: the conversation does not jump, where the xterm form of Alt+Up does", async () => {
+describe("Alt+Up as ESC ESC [ A (PhpStorm's classic terminal on a Mac)", () => {
+  test("ESC ESC [ A in one read jumps to the previous prompt, as Alt+Up", async () => {
     const s = await threeTurns();
     s.write("\x1b\x1b[A");
-    await settle(s, 80);
-    expect(statusRow(s)).not.toMatch(/scrolled/);
-    s.write(ALT_UP);
     await s.waitFor((p) => /scrolled/.test(statusRow(p)), 5000);
   }, 90000);
 
-  test("Quick Esc then Up with the palette open: Esc closes it, Up does not jump the conversation", async () => {
-    const s = await threeTurns();
-    s.sendKeys("Ctrl+P");
-    await s.waitFor((p) => /Commands \d+/.test(p.screenText().join("\n")), 5000);
-    s.write("\x1b\x1b[A");
-    await s.waitFor((p) => !/Commands \d+/.test(p.screenText().join("\n")), 5000);
-    await settle(s, 80);
-    expect(statusRow(s)).not.toMatch(/scrolled/);
-  }, 90000);
-
-  test("Quick Esc then Up while a turn runs: it jumps nowhere and interrupts nothing by itself, and Esc Esc still interrupts", async () => {
+  test("ESC ESC [ A while a turn runs interrupts nothing, and a later double Esc still interrupts", async () => {
     run = startCli({ scenario: "slow-turn", delayScale: 1, cols: 100, rows: 24 });
     const s = run.session;
     await sendPrompt(s, "go");
@@ -137,7 +129,6 @@ describe("Esc then an arrow in one read", () => {
     s.write("\x1b\x1b[A");
     await Bun.sleep(400);
     expect(run.agentMethods()).not.toContain("session/cancel");
-    expect(statusRow(s)).not.toMatch(/scrolled/);
     s.write("\x1b\x1b");
     await s.waitFor(() => run!.agentMethods().includes("session/cancel"), 5000);
   }, 90000);

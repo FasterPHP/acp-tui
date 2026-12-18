@@ -416,6 +416,15 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "meta+down": "nextPrompt",
     "meta+shift+up": "previousTool",
     "meta+shift+down": "nextTool",
+    // PhpStorm's reworked terminal on a Mac sends Option with the arrows as `CSI 1;9A` and the like,
+    // which OpenTUI names `super` (modifier bit 8), not `meta`; Zed and foot send the `meta` forms
+    // above. Bit 8 is not mapped to meta in general: under the kitty keyboard protocol it is Cmd
+    // (Ghostty, kitty). The meta forms stay first, so key help and hints show `alt+up`
+    // (design decision 19; src/keys/ide-keys.json).
+    "super+up": "previousPrompt",
+    "super+down": "nextPrompt",
+    "shift+super+up": "previousTool",
+    "shift+super+down": "nextTool",
   },
   prompt: {
     return: "submit",
