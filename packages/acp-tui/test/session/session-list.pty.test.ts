@@ -284,9 +284,9 @@ describe("Reaching the session list (task 7.2)", () => {
     await s.waitFor(/Commands \d+/, 3000);
     s.sendKeys({ text: "session list" });
     await s.waitFor("Open the session list", 3000);
-    // No key is bound to it: the entry shows its title alone.
+    // No key is bound to it: the entry shows its typed command as a hint.
     const entry = s.screenText().find((r) => r.includes("Open the session list"))!;
-    expect(unframe(entry)).toBe("Open the session list");
+    expect(unframe(entry)).toMatch(/^Open the session list +\/sessions$/);
     s.sendKeys("Enter");
     await s.waitFor(() => listBody(s).some((r) => r.startsWith("Fix the router")), 5000);
     s.sendKeys("Esc");

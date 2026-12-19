@@ -30,6 +30,8 @@ const ALT_C = "\x1bc";
 const ALT_SHIFT_C = "\x1bC";
 /** Kitty keyboard protocol: code 99 with modifiers 1 + shift (1) + alt (2). */
 const ALT_SHIFT_C_KITTY = "\x1b[99;4u";
+/** Windows Terminal 1.25's form, with the shifted key as the alternate (`99:67`; the probe's P2). */
+const ALT_SHIFT_C_WT = "\x1b[99:67;4u";
 
 async function start(): Promise<PtySession> {
   run = startCli({
@@ -63,7 +65,7 @@ describe("Copy keys", () => {
     expect(run!.events("clipboard").map((e) => e["trigger"])).toEqual(["copyItem"]);
   }, 60000);
 
-  test("ESC C (Alt+Shift+C, legacy) and CSI 99;4u (kitty) both copy the Markdown source", async () => {
+  test("ESC C (Alt+Shift+C, legacy), CSI 99;4u (kitty) and CSI 99:67;4u (Windows Terminal) all copy the Markdown source", async () => {
     const s = await start();
     s.sendKeys({ text: "draft" });
     await s.waitFor((p) => (promptText(p)[0] ?? "").startsWith("draft"), 5000);
@@ -71,7 +73,9 @@ describe("Copy keys", () => {
     expect(await nextPayload(s, 0)).toBe(golden("list.md"));
     s.write(ALT_SHIFT_C_KITTY);
     expect(await nextPayload(s, 1)).toBe(golden("list.md"));
-    expect(run!.events("clipboard").map((e) => e["trigger"])).toEqual(["copyItemMarkdown", "copyItemMarkdown"]);
+    s.write(ALT_SHIFT_C_WT);
+    expect(await nextPayload(s, 2)).toBe(golden("list.md"));
+    expect(run!.events("clipboard").map((e) => e["trigger"])).toEqual(["copyItemMarkdown", "copyItemMarkdown", "copyItemMarkdown"]);
     expect(promptText(s)[0]).toStartWith("draft");
   }, 60000);
 

@@ -163,7 +163,7 @@ export function App(props: AppProps): JSX.Element {
   const screenView = () => ({ ...props.context.store.view(), hints: hints(), configProblems: configProblems(), queue: queueView() });
   const dims = useTerminalDimensions();
   // The palette's hint for the configuration's problems names the module as the status row draws it.
-  const chrome = { configModule: () => configModuleText(props.layout, screenView(), dims().width) };
+  const chrome = { configModule: () => (configProblems() === 0 ? null : configModuleText(props.layout, screenView(), dims().width)) };
   // A click on the status row's `config` module runs `configProblems` (spec tui-layout "The config
   // module opens the problems"); focus stays where it was, as with a click on a pill.
   const onModule = (module: string) => {
