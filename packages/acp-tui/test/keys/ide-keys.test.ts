@@ -87,8 +87,10 @@ describe("Alternatives for keys an IDE keeps (task 3.8)", () => {
     // paste, its own commands and Ctrl+C with a selection; IntelliJ's terminal on Windows keeps what
     // PhpStorm's reworked terminal does, minus the Mac's Cmd keys and with Ctrl+Shift+C and
     // Ctrl+Shift+Z arriving unshifted.
-    expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+return", "shift+f3"]);
-    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "shift+f3"]);
+    expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+down", "meta+return", "meta+shift+down", "meta+shift+up", "meta+up", "shift+f3"]);
+    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+shift+down", "meta+shift+up", "shift+f3"]);
+    // Alt+Up, Alt+Down and Alt+Shift+Up and Down on Windows (session-name-and-jump-keys task 6.4): Windows Terminal
+    // keeps all four when the tab has two panes; IntelliJ drops Shift from the Alt+Shift pair.
   });
 
   test("Recorded table checked: every kept key bound by default has its listed alternatives bound or in the palette", () => {
