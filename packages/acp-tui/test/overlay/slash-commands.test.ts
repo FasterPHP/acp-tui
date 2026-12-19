@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { filterItems } from "../../src/overlay/list.ts";
 import { COMMAND_TITLES, DEFAULT_KEY_MAP, KEY_ACTIONS, KEY_CONTEXTS, keyLabel, keysFor } from "../../src/keys/keymap.ts";
 import type { CatalogueEntry } from "../../src/keys/register.ts";
-import { ACP_TUI_GROUP, agentItems, completionOf, enterCompletes, filterTypesCommand, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedName, typedSlashCommand } from "../../src/overlay/palette.ts";
+import { ACP_TUI_GROUP, ACP_TUI_TAG, agentItems, completionOf, enterCompletes, filterTypesCommand, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedName, typedSlashCommand } from "../../src/overlay/palette.ts";
 
 function fullCatalogue(): CatalogueEntry[] {
   return KEY_CONTEXTS.flatMap((context) =>
@@ -235,9 +235,10 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     const shown = shownFor(items, "appl");
     expect(names(shown)).toEqual(["/openspec-apply-change", "/diagnose-crash", "/zed"]);
     expect(shown.map((i) => i.subheadingAbove ?? null)).toEqual([null, "-- matching descriptions --", null]);
-    // The acp-tui group gets its own when it has such entries: `/model`'s description.
+    // With acp-tui's own matching too, the one list has one subheading, above the first
+    // description-only entry of all.
     const second = shownFor(menu([agent("compact", "model context")]), "model");
-    expect(second.map((i) => [i.title, i.subheadingAbove ?? null])).toEqual([["/compact", "-- matching descriptions --"], ["/model", null]]);
+    expect(second.map((i) => [i.title, i.subheadingAbove ?? null])).toEqual([["/model", null], ["/compact", "-- matching descriptions --"]]);
     // No filter, no subheading; and no description-only entry, no subheading.
     expect(rankSlashMatches(items, "").some((i) => i.subheadingAbove)).toBe(false);
     expect(shownFor(items, "openspec").some((i) => i.subheadingAbove)).toBe(false);
@@ -245,19 +246,55 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     expect(shownFor(items, "matched")).toEqual([]);
   });
 
-  test("Name match in the acp-tui group: /compact (description) stays first in its group, /mode and /model follow, and the selection starts on /mode", () => {
+  test("Name match in the acp-tui group: /mode and /model come before /compact (description), the one list has no groups and the selection starts on /mode", () => {
     const items = menu([agent("compact", "Compact the conversation and its model context")]);
     const shown = shownFor(items, "mode");
-    expect(names(shown)).toEqual(["/compact", "/mode", "/model"]);
-    expect(shown.map((i) => i.group)).toEqual([null, ACP_TUI_GROUP, ACP_TUI_GROUP]);
-    expect(slashStart(shown, "mode", () => false)).toBe(1);
+    expect(names(shown)).toEqual(["/mode", "/model", "/compact"]);
+    expect(shown.map((i) => i.group)).toEqual([null, null, null]);
+    expect(slashStart(shown, "mode", () => false)).toBe(0);
   });
 
-  test("Description only: no name matches, the order is each group's alphabetical order and the selection starts on the first entry", () => {
+  test("Both sources in one list: `name` puts acp-tui's /name first, tagged, then Claude's /rename, then description matches under one subheading, with no group", () => {
+    const items = menu([agent("rename", "Rename the conversation"), agent("btw", "Ask a side question about the name"), agent("compact", "Compact the conversation and name it")]);
+    const shown = shownFor(items, "name");
+    expect(names(shown)).toEqual(["/name", "/rename", "/btw", "/compact"]);
+    expect(shown.map((i) => i.group)).toEqual([null, null, null, null]);
+    expect(shown.map((i) => i.tag ?? null)).toEqual([ACP_TUI_TAG, null, null, null]);
+    expect(shown.map((i) => i.subheadingAbove ?? null)).toEqual([null, null, "-- matching descriptions --", null]);
+    expect(slashStart(shown, "name", () => false)).toBe(0);
+    // The tag and the group are the ranking's, not the items': Enter and Tab still act on the entry.
+    expect(shown[0]!.id).toBe("slash:name");
+    expect(enterCompletes(shown[0] as ReturnType<typeof slashItems>[number])).toBe(true);
+  });
+
+  test("Both sources: the order is alphabetical across them in each tier, an exact name first in the first tier", () => {
+    const items = menu([agent("a-mode", "x"), agent("zmode-tool", "x")], { configOptions: [select("model"), select("mode")] });
+    // `/a-mode` (word start) would sort before `/mode`; the exact name goes first. `/model` is not a word-start-only match: it starts a word too.
+    const shown = shownFor(items, "mode");
+    expect(names(shown)).toEqual(["/mode", "/a-mode", "/model", "/zmode-tool"]);
+    expect(shown.map((i) => i.tag ?? null)).toEqual([ACP_TUI_TAG, null, ACP_TUI_TAG, null]);
+  });
+
+  test("One source only: the groups, the heading and no tag stay as they were", () => {
+    const items = menu([agent("compact", "Compact the conversation"), agent("review", "Review")]);
+    // Only the agent's commands match.
+    const agentOnly = shownFor(items, "comp");
+    expect(names(agentOnly)).toEqual(["/compact"]);
+    expect(agentOnly[0]!.tag).toBeUndefined();
+    // Only acp-tui's match: its group stays, so its heading shows.
+    const ownOnly = shownFor(items, "export");
+    expect(ownOnly.map((i) => i.group)).toEqual([ACP_TUI_GROUP]);
+    expect(ownOnly.some((i) => i.tag)).toBe(false);
+    // No filter: both groups, no tag.
+    expect(rankSlashMatches(items, "").some((i) => i.tag)).toBe(false);
+  });
+
+  test("Description only: no name matches, the order is alphabetical order across both sources and the selection starts on the first entry", () => {
     const items = menu([agent("zed", "the conversation"), agent("alpha", "also the conversation")]);
     const shown = shownFor(items, "conversation");
     expect(names(shown)[0]).toBe("/alpha");
-    expect(names(shown).slice(0, 2)).toEqual(["/alpha", "/zed"]);
+    // acp-tui's `/export` and `/find` mention the conversation too: one alphabetical list across both sources.
+    expect(names(shown)).toEqual(["/alpha", "/export", "/find", "/zed"]);
     expect(slashStart(shown, "conversation", () => false)).toBe(0);
   });
 

@@ -333,18 +333,32 @@ const tierOf = (item: ListItem, words: readonly string[]): 0 | 1 | 2 => {
 /** The line above a group's description-only tier (`ListItem.subheadingAbove`). */
 export const DESCRIPTION_SUBHEADING = "-- matching descriptions --";
 
+/** The muted tag after a command's name in a filtered slash menu that lists commands of both
+ *  sources (`ListItem.tag`): it marks acp-tui's own, the agent's carrying none. */
+export const ACP_TUI_TAG = "(acp-tui)";
+
+/** Whether an entry of the slash menu is one of acp-tui's own (the agent's carry no group). */
+const isAcpTui = (item: ListItem): boolean => item.group === ACP_TUI_GROUP;
+
 /**
  * The slash menu's matches in rank order (spec tui-palette "Name matches first in the slash menu"
  * and "Description matches set apart"): given the items that match the filter, in the menu's order,
  * each group's entries in three tiers, each keeping its alphabetical order: every word of the
  * filter starts the name or a word of it, then the name holds every word elsewhere, then the entries
  * matched only through their description or other text, the first of which carries the muted
- * subheading. The groups stay in their places, so no heading repeats. An empty filter leaves the
- * order as it is and adds no subheading.
+ * subheading. An empty filter leaves the order as it is and adds no subheading.
+ *
+ * While the matches come from both sources (the agent's and acp-tui's), the groups give way to one
+ * list (spec tui-palette "Both sources in one filtered list"): the same three tiers over all of
+ * them, each in alphabetical order of name with a name that is exactly the one word typed first in
+ * the first tier, acp-tui's entries tagged (`ACP_TUI_TAG`) and without their group, so no heading
+ * shows and the order does not depend on which source an entry is from. Matches from one source
+ * keep their group and carry no tag.
  */
 export function rankSlashMatches(matches: readonly ListItem[], query: string): ListItem[] {
   const words = wordsOf(query);
   if (words.length === 0) return [...matches];
+  if (matches.some(isAcpTui) && matches.some((item) => !isAcpTui(item))) return rankMixed(matches, words);
   const out: ListItem[] = [];
   for (let start = 0; start < matches.length; ) {
     let end = start;
@@ -355,6 +369,22 @@ export function rankSlashMatches(matches: readonly ListItem[], query: string): L
       out.push(...(tier === 2 && members.length > 0 ? [{ ...members[0]!, subheadingAbove: DESCRIPTION_SUBHEADING }, ...members.slice(1)] : members));
     }
     start = end;
+  }
+  return out;
+}
+
+/** The filtered list of both sources as one: see `rankSlashMatches`. */
+function rankMixed(matches: readonly ListItem[], words: readonly string[]): ListItem[] {
+  const exact = words.length === 1 ? `/${words[0]}` : null;
+  const merged = matches.map((item) => ({ ...item, group: null, ...(isAcpTui(item) ? { tag: ACP_TUI_TAG } : {}) }) as ListItem);
+  const out: ListItem[] = [];
+  for (const tier of [0, 1, 2] as const) {
+    const members = merged.filter((item) => tierOf(item, words) === tier);
+    members.sort((a, b) => {
+      const first = Number(b.title.toLowerCase() === exact) - Number(a.title.toLowerCase() === exact);
+      return tier === 0 && first !== 0 ? first : byName(a, b);
+    });
+    out.push(...(tier === 2 && members.length > 0 ? [{ ...members[0]!, subheadingAbove: DESCRIPTION_SUBHEADING }, ...members.slice(1)] : members));
   }
   return out;
 }

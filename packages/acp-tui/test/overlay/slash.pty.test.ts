@@ -601,14 +601,19 @@ describe("Order and ranking in the slash menu (slash-command-completion D6)", ()
     await run.s.waitFor(() => slashMenu(run.s).length === 0 && draft(run.s) === "/openspec-apply-change", 3000);
   }, 30000);
 
-  test("Name match in the acp-tui group: `mode` lists /compact (description) under the agent's commands, /mode and /model under acp-tui, and selects /mode", async () => {
+  test("Name match in the acp-tui group: `mode` lists /mode and /model (tagged acp-tui) before /compact (description) in one list, and selects /mode", async () => {
     const run = startSlashAgent();
     await run.s.waitFor(READY, 10000);
     run.s.sendKeys({ text: "/" });
     await run.s.waitFor(() => menuHas(run.s, "/review"), 5000);
     run.s.sendKeys({ text: "mode" });
     await run.s.waitFor(() => names(run.s).length === 3, 3000);
-    expect(names(run.s)).toEqual(["/compact", "/mode", "/model"]);
+    expect(names(run.s)).toEqual(["/mode", "/model", "/compact"]);
+    // One list: no group heading, acp-tui's entries tagged between the name and the description.
+    const rows = listRows(slashMenu(run.s));
+    expect(rows.some((r) => r === "acp-tui")).toBe(false);
+    expect(rows[0]).toMatch(/^\/mode {2}\(acp-tui\) {2}/);
+    expect(rows.find((r) => r.startsWith("/compact"))).not.toContain("(acp-tui)");
     run.s.sendKeys("Tab");
     await run.s.waitFor(() => slashMenu(run.s).length === 0 && draft(run.s) === "/mode", 3000);
   }, 30000);
@@ -840,4 +845,90 @@ describe("Typed command with an argument (session-name-and-jump-keys)", () => {
     await run.s.waitFor(() => sentPrompts(run).length === 1, 5000);
     await run.s.waitFor(() => draft(run.s) === "", 5000);
   }, 20000);
+});
+
+describe("One list while both sources match (session-name-and-jump-keys decision 20)", () => {
+  test("`/name` with an agent `rename`: acp-tui's /name is first and tagged, /rename follows, there is no group heading, and Enter completes /name", async () => {
+    const run = start("basic", { cols: 90, agentArgs: ["--commands", "rename,review"] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => agentOpen(run.s), 5000);
+    // Unfiltered: the agent's commands, then acp-tui's under their heading, no tag.
+    expect(listRows(agentList(run.s)).some((r) => r === "acp-tui")).toBe(true);
+    expect(listRows(agentList(run.s)).some((r) => r.includes("(acp-tui)"))).toBe(false);
+    run.s.sendKeys({ text: "name" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).length === 2, 3000);
+    const rows = listRows(agentList(run.s));
+    expect(rows[0]).toMatch(/^\/name {2}\(acp-tui\) {2}/);
+    expect(rows[1]).toMatch(/^\/rename {2}rename command/);
+    expect(rows.some((r) => r === "acp-tui")).toBe(false);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/name", 3000);
+  }, 30000);
+
+  test("Matches from one source only keep the heading: `rev` lists the agent's /review alone, `export` acp-tui's alone under its heading", async () => {
+    const run = start("basic", { cols: 90, agentArgs: ["--commands", "rename,review"] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => agentOpen(run.s), 5000);
+    run.s.sendKeys({ text: "export" });
+    await run.s.waitFor(() => listRows(agentList(run.s)).some((r) => r === "acp-tui"), 3000);
+    expect(listRows(agentList(run.s)).some((r) => r.includes("(acp-tui)"))).toBe(false);
+  }, 30000);
+});
+
+describe("The wheel scrolls a long list (session-name-and-jump-keys decision 21)", () => {
+  const many = Array.from({ length: 40 }, (_, i) => `cmd${String(i + 1).padStart(2, "0")}`);
+  const firstRow = (s: PtySession) => listRows(agentList(s))[0] ?? "";
+
+  test("In the slash menu the wheel moves the view and not the selection; the next arrow key brings the selection back into view; Enter completes the selected entry", async () => {
+    const run = start("basic", { cols: 90, rows: 21, agentArgs: ["--commands", many.join(",")] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => firstRow(run.s).startsWith("/cmd01"), 5000);
+    const y = rowOf(run.s, "Slash commands") + 3;
+    run.s.mouseWheel(10, y, 65);
+    await run.s.waitFor(() => !firstRow(run.s).startsWith("/cmd01"), 3000);
+    run.s.mouseWheel(10, y, 65);
+    await run.s.waitFor(() => /^\/cmd0[6-9]|^\/cmd1/.test(firstRow(run.s)), 3000);
+    const scrolled = firstRow(run.s);
+    // The wheel back up reaches the top and no further.
+    for (let i = 0; i < 6; i++) {
+      run.s.mouseWheel(10, y, 64);
+      await Bun.sleep(30);
+    }
+    await run.s.waitFor(() => firstRow(run.s).startsWith("/cmd01"), 3000);
+    run.s.mouseWheel(10, y, 65);
+    run.s.mouseWheel(10, y, 65);
+    await run.s.waitFor(() => firstRow(run.s) === scrolled, 3000);
+    // The selection is still the first entry, out of view: Down selects the second and shows it.
+    run.s.sendKeys("Down");
+    await run.s.waitFor(() => firstRow(run.s).startsWith("/cmd01") || firstRow(run.s).startsWith("/cmd02"), 3000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/cmd02", 3000);
+  }, 30000);
+
+  test("The wheel does not change what Enter chooses: after scrolling, Enter completes the entry that was selected before", async () => {
+    const run = start("basic", { cols: 90, rows: 21, agentArgs: ["--commands", many.join(",")] });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys({ text: "/" });
+    await run.s.waitFor(() => firstRow(run.s).startsWith("/cmd01"), 5000);
+    const y = rowOf(run.s, "Slash commands") + 3;
+    run.s.mouseWheel(10, y, 65);
+    await run.s.waitFor(() => !firstRow(run.s).startsWith("/cmd01"), 3000);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => !agentOpen(run.s) && draft(run.s) === "/cmd01", 3000);
+  }, 30000);
+
+  test("The command palette scrolls by the wheel too", async () => {
+    const run = start("basic", { cols: 90, rows: 14 });
+    await run.s.waitFor(READY, 10000);
+    run.s.sendKeys("Ctrl+P");
+    await run.s.waitFor(() => paletteOpen(run.s), 5000);
+    const first = listRows(palette(run.s))[0];
+    const y = rowOf(run.s, "Commands") + 3;
+    run.s.mouseWheel(10, y, 65);
+    run.s.mouseWheel(10, y, 65);
+    await run.s.waitFor(() => listRows(palette(run.s))[0] !== first, 3000);
+  }, 30000);
 });

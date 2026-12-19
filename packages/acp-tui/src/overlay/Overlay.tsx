@@ -60,11 +60,12 @@
 // an overlay has focus, and without such an option they say so.
 import { agentErrorText } from "../agent/errors.ts";
 import { profileFor } from "../agent/harness-profiles.ts";
-import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, For, Show, untrack, type Accessor, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, on, onCleanup, onMount, For, Index, Show, untrack, type Accessor, type JSX } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { TextAttributes, type BoxRenderable, type KeyEvent } from "@opentui/core";
 import type { SessionConfigOption } from "@agentclientprotocol/sdk";
 import { useApp } from "../app/context.ts";
+import { DEFAULT_WHEEL } from "../renderer/wheel.ts";
 import { DEFAULT_MODEL_LIST_SETTINGS, type ModelListSettings } from "../layout/provider-groups.ts";
 import { cardModel } from "../app/permission.ts";
 import { typedText } from "../card/elicitation.tsx";
@@ -218,7 +219,7 @@ export function createPalette(options: { readonly required?: RequiredChoiceHost 
 }
 
 export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost } = {}): JSX.Element {
-  const { store, actions, theme, config } = useApp();
+  const { store, actions, theme, config, wheel } = useApp();
   const { keymap, keyMap, controller } = useKeys();
   const dims = useTerminalDimensions();
 
@@ -228,6 +229,10 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const [catalogue, setCatalogue] = createSignal<CatalogueEntry[]>([]);
   let returnFocus: Focus = "prompt";
   let lastOffset = 0;
+  // The wheel scrolled the view: it stays where the wheel left it, even with the selection out of
+  // it, until a key moves the selection (tui-palette "Wheel scrolls a long list").
+  const [free, setFree] = createSignal(false);
+  const [wheelTick, setWheelTick] = createSignal(0);
   // What a selection and the focus were when the list opened, for the entries that need them
   // (`PaletteFacts`); the selection cannot change under an open list.
   const [opened, setOpened] = createSignal({ selection: false, promptSelection: false });
@@ -471,6 +476,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const isMuted = (index: number): boolean => shown()[index]?.muted === true;
   /** The selection a list starts at, or returns to when its filter changes: the first entry that can run. */
   const resetSelection = () => {
+    setFree(false);
     const start = source()?.start;
     setSelected(start ? start(shown(), filterable() ? filter() : "", isMuted) : firstActive(shown().length, isMuted));
   };
@@ -478,6 +484,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const open = (next: Mode) => {
     if (store.ui.focus !== "overlay") returnFocus = store.ui.focus;
     lastOffset = 0;
+    setFree(false);
     const promptSelection = controller.composer()?.hasSelection?.() ?? false;
     batch(() => {
       setOpened({ selection: promptSelection || controller.hasConversationSelection(), promptSelection });
@@ -828,6 +835,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
       grouped: src?.grouped ?? true,
       selected: selected(),
       offset: lastOffset,
+      free: (wheelTick(), free()),
       width: dims().width,
       rows,
       closeLabel: esc,
@@ -857,13 +865,35 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
     return true;
   };
 
-  const moveBy = (move: number | "first" | "last") => void setSelected((s) => moveSelection(shown().length, s, move, isMuted));
+  const moveBy = (move: number | "first" | "last") => {
+    batch(() => {
+      setFree(false);
+      setSelected((s) => moveSelection(shown().length, s, move, isMuted));
+    });
+  };
+  /** The wheel: the view moves by `rows` and the selection stays where it is. */
+  const scrollView = (rows: number) => {
+    const { rows: all, listHeight, offset } = layout();
+    const next = Math.max(0, Math.min(offset + rows, all.length - listHeight));
+    if (next === offset) return;
+    lastOffset = next;
+    batch(() => {
+      setFree(true);
+      setWheelTick((t) => t + 1);
+    });
+  };
   const handlers: ContextHandlers<"overlay"> = {
     up: () => moveBy(-1),
     down: () => moveBy(1),
     // A page counted in rows, headers and the blank rows before them included (task 12.7).
-    pageUp: () => void setSelected((s) => pageSelection(layout().rows, s, layout().listHeight, -1, isMuted)),
-    pageDown: () => void setSelected((s) => pageSelection(layout().rows, s, layout().listHeight, 1, isMuted)),
+    pageUp: () => batch(() => {
+      setFree(false);
+      setSelected((s) => pageSelection(layout().rows, s, layout().listHeight, -1, isMuted));
+    }),
+    pageDown: () => batch(() => {
+      setFree(false);
+      setSelected((s) => pageSelection(layout().rows, s, layout().listHeight, 1, isMuted));
+    }),
     first: () => moveBy("first"),
     last: () => moveBy("last"),
     choose: () => {
@@ -956,6 +986,8 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
           // A muted entry is neither selected by the pointer nor run by a click, and a click on it
           // stops there like a click on a header (task 13.12).
           select: (index) => void (isMuted(index) || setSelected(index)),
+          scroll: scrollView,
+          wheelRows: () => wheel?.rows ?? DEFAULT_WHEEL.rows,
           choose: (index) => {
             if (isMuted(index)) return;
             setSelected(index);
@@ -963,13 +995,15 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
           },
         })}
       >
-        <For each={layout().lines}>
+        {/* By position, so the rows' renderables survive a redraw and a burst of wheel reports
+            keeps reaching the panel (the hit grid names the renderables of the last frame). */}
+        <Index each={layout().lines}>
           {(row) => (
             <text wrapMode="none" height={1} {...theme.text("text")}>
-              <For each={row}>{(s) => <span style={spanStyle(s)}>{s.text}</span>}</For>
+              <For each={row()}>{(s) => <span style={spanStyle(s)}>{s.text}</span>}</For>
             </text>
           )}
-        </For>
+        </Index>
       </box>
     );
   }

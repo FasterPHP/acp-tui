@@ -296,12 +296,13 @@ export function sessionListItem(
     id: `session:${JSON.stringify([entry.agent, entry.command, entry.sessionId])}`,
     group: null,
     title: entry.name ?? entry.title ?? entry.sessionId,
+    // A named row still shows the start of its title, muted, after the name.
+    ...(entry.name !== undefined && entry.title ? { titleTail: entry.title } : {}),
     details: [paseo?.name ?? agent, activityTime(entry.updatedAt, context.now), where],
     // Drawn muted, and still chosen (to show why it cannot be opened), once the harness is known.
     ...(otherGeneration(entry, context.generation ?? null) ? { dim: true } : {}),
     // The filter matches the title, the agent or the directory (spec tui-sessions "Filter").
-    // The row shows the name in place of the title, so the title is searched here.
-    search: [agent, paseo?.name ?? "", entry.directory, directory, entry.workspace ?? "", entry.name !== undefined ? (entry.title ?? "") : ""].join(" "),
+    search: [agent, paseo?.name ?? "", entry.directory, directory, entry.workspace ?? ""].join(" "),
   };
 }
 

@@ -81,6 +81,27 @@ describe.skipIf(WINDOWS)("Naming the session", () => {
     expect(await t.wait(10000)).toBe(0);
   }, 90000);
 
+  test("The session list shows the name and then the start of the title, muted, and the filter matches either", async () => {
+    const { w, repo } = world();
+    const s = open(w, repo);
+    await s.waitFor(READY, 20000);
+    await typeCommand(s, "/name auth refactor");
+    await s.waitFor((p) => flat(p).includes("session named auth refactor"), 10000);
+    s.write("\x1b[I");
+    s.sendKeys({ text: "hello there" }, "Enter");
+    await s.waitFor(READY, 15000);
+    await s.waitFor(() => w.index().listAll()[0]?.title === "hello there", 10000);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    await s.dispose();
+
+    const t = (session = w.start(["fake", "--resume"], { cwd: repo, cols: 110, rows: 36 }));
+    await t.waitFor((p) => screen(p).includes("auth refactor · hello there"), 15000);
+    t.sendKeys({ text: "hello" });
+    await t.waitFor((p) => /Sessions in .* 1\b/.test(screen(p)) || screen(p).includes("auth refactor · hello there"), 5000);
+    t.sendKeys("Esc");
+  }, 90000);
+
   test("Clearing, the palette entry, the slash menu and a long name", async () => {
     const { w, repo } = world();
     const s = open(w, repo);

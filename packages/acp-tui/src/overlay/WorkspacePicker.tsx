@@ -23,11 +23,12 @@
 //   and `no workspace chosen for <target>` below the command line.
 // - Another overlay (the palette) may take the slot; the picker takes it back, with the focus,
 //   when that closes, since the session cannot go on without a workspace.
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show, untrack, type Accessor, type JSX } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { TextAttributes, type BoxRenderable, type KeyEvent } from "@opentui/core";
 import { agentErrorText } from "../agent/errors.ts";
 import { useApp } from "../app/context.ts";
+import { DEFAULT_WHEEL } from "../renderer/wheel.ts";
 import { typedText } from "../card/elicitation.tsx";
 import { createSpinner } from "../conversation/items.tsx";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
@@ -124,7 +125,7 @@ export function projectWorkspaceItems(project: ProjectEntry, now: number): ListI
 }
 
 function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
-  const { store, theme } = useApp();
+  const { store, theme, wheel } = useApp();
   const { keymap, keyMap, controller } = useKeys();
   const dims = useTerminalDimensions();
   const question = props.open.question;
@@ -142,6 +143,9 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
   const [footer, setFooter] = createSignal<{ text: string; token: TokenName } | null>(null);
   const spinner = createSpinner();
   let lastOffset = 0;
+  // The wheel scrolled the view: it stays where the wheel left it until a key moves the selection.
+  const [free, setFree] = createSignal(false);
+  const [wheelTick, setWheelTick] = createSignal(0);
   let closed = false;
   onCleanup(() => (closed = true));
 
@@ -304,6 +308,7 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
       grouped: false,
       selected: selected(),
       offset: lastOffset,
+      free: (wheelTick(), free()),
       width: dims().width,
       rows: dims().height,
       minRows: dims().height,
@@ -317,12 +322,25 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
     return result;
   });
 
-  const moveBy = (move: number | "first" | "last") => select(moveSelection(shown().length, selected(), move, (i) => shown()[i]?.muted === true));
+  const moveBy = (move: number | "first" | "last") => (setFree(false), select(moveSelection(shown().length, selected(), move, (i) => shown()[i]?.muted === true)));
   controller.setMessageSource(() => {
     const message = footer();
     return message !== null && message.token !== "muted" ? oneLine(message.text) : null;
   });
   onCleanup(() => controller.setMessageSource(null));
+  // Typing in the filter brings the selection back into view.
+  createEffect(on(() => [filter(), filter2()], () => setFree(false), { defer: true }));
+  /** The wheel: the view moves by `rows`, the selection stays. */
+  const scrollView = (rows: number) => {
+    const { rows: all, listHeight, offset } = layout();
+    const next = Math.max(0, Math.min(offset + rows, all.length - listHeight));
+    if (next === offset) return;
+    lastOffset = next;
+    batch(() => {
+      setFree(true);
+      setWheelTick((t) => t + 1);
+    });
+  };
   const handlers: ContextHandlers<"overlay"> = {
     up: () => moveBy(-1),
     down: () => moveBy(1),
@@ -392,6 +410,8 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
         onKeyDown={onKeyDown}
         {...listPointer({
           box: () => box,
+          scroll: scrollView,
+          wheelRows: () => wheel?.rows ?? DEFAULT_WHEEL.rows,
           itemAt: () => layout().itemAt,
           select: (index) => {
             if (index !== selected()) select(index);
@@ -403,13 +423,13 @@ function PickerOverlay(props: { open: OpenPicker }): JSX.Element {
           },
         })}
       >
-        <For each={layout().lines}>
+        <Index each={layout().lines}>
           {(row) => (
             <text wrapMode="none" height={1} {...theme.text("text")}>
-              <For each={row}>{(s) => <span style={spanStyle(s)}>{s.text}</span>}</For>
+              <For each={row()}>{(s) => <span style={spanStyle(s)}>{s.text}</span>}</For>
             </text>
           )}
-        </For>
+        </Index>
       </box>
     );
   }

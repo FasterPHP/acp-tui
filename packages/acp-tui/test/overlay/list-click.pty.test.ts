@@ -247,6 +247,32 @@ describe("the session list (click to select)", () => {
     expect(w.received("fake").find((e) => e.method === "session/load")?.params?.["sessionId"]).toBe("s-b");
   }, 40000);
 
+  test("The wheel scrolls a long list and leaves the selection: Enter opens the session selected before, which is out of view", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    const fixture = w.sessions(
+      "store",
+      Array.from({ length: 40 }, (_, i) => ({ sessionId: `s-${String(i).padStart(2, "0")}`, cwd: repo, title: `Session number ${String(i).padStart(2, "0")}`, updatedAt: ago((i + 1) * MINUTE), turns: [turn(`question ${i}`, `answer ${i}`)] })),
+    );
+    w.configure({ fake: ["--scenario", "copy-fixtures", "--load", "--list", "--sessions", fixture] });
+    session = w.start(["-a", "fake", "--resume"], { cwd: repo });
+    const s = session;
+    await s.waitFor(() => listBody(s).some((r) => r.startsWith("Session number 00")), 15000);
+    await s.flush();
+    // The first row is the "New session" row: Down selects session 00, which the wheel then scrolls out of view.
+    s.sendKeys("Down");
+    await Bun.sleep(200);
+    const row = s.screenText().findIndex((r) => r.startsWith("│ Session number 00"));
+    for (let i = 0; i < 3; i++) {
+      s.mouseWheel(6, row + 2, 65);
+      await Bun.sleep(30);
+    }
+    await s.waitFor(() => !listBody(s).some((r) => r.startsWith("Session number 00")), 5000);
+    s.sendKeys("Enter");
+    await s.waitFor(() => w.received("fake").some((e) => e.method === "session/load"), 10000);
+    expect(w.received("fake").find((e) => e.method === "session/load")?.params?.["sessionId"]).toBe("s-00");
+  }, 40000);
+
   test("A click on the list's frame or its filter row does nothing: the list stays open", async () => {
     const { w, repo } = world();
     session = w.start(["-a", "fake", "--resume"], { cwd: repo });
