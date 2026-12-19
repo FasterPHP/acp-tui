@@ -122,6 +122,16 @@ describe("loadKeyMap", () => {
       // paseo-skill-and-feedback (round 2): the density cycle is global, since the conversation
       // takes no focus.
       "ctrl+g": "cycleDensity",
+      // session-name-and-jump-keys: the jumps from the reading position.
+      "meta+up": "previousPrompt",
+      "meta+down": "nextPrompt",
+      "meta+shift+up": "previousTool",
+      "meta+shift+down": "nextTool",
+      // PhpStorm's reworked terminal on a Mac: Option with the arrows arrives as `super`.
+      "super+up": "previousPrompt",
+      "super+down": "nextPrompt",
+      "shift+super+up": "previousTool",
+      "shift+super+down": "nextTool",
     });
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "newline")).toEqual(["shift+return", "meta+return", "ctrl+return", "linefeed", "ctrl+j"]);
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "submit")).toEqual(["return"]);
@@ -247,10 +257,11 @@ const D16_CATALOGUE: readonly { context: (typeof KEY_CONTEXTS)[number]; action: 
   { context: "global", action: "copyItemMarkdown", keys: [] },
   { context: "global", action: "export", keys: [] },
   { context: "global", action: "cycleDensity", keys: ["ctrl+g"] },
-  { context: "global", action: "previousPrompt", keys: [] },
-  { context: "global", action: "nextPrompt", keys: [] },
-  { context: "global", action: "previousTool", keys: [] },
-  { context: "global", action: "nextTool", keys: [] },
+  { context: "global", action: "previousPrompt", keys: ["meta+up", "super+up"] },
+  { context: "global", action: "nextPrompt", keys: ["meta+down", "super+down"] },
+  { context: "global", action: "previousTool", keys: ["meta+shift+up", "shift+super+up"] },
+  { context: "global", action: "nextTool", keys: ["meta+shift+down", "shift+super+down"] },
+  { context: "global", action: "nameSession", keys: [] },
   { context: "overlay", action: "toggleScope", keys: ["tab"] },
   { context: "slash", action: "complete", keys: ["tab"] },
 ];

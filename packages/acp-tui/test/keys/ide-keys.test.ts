@@ -79,7 +79,9 @@ describe("Alternatives for keys an IDE keeps (task 3.8)", () => {
     // The Mac's Cmd+Z, Cmd+Shift+Z and Cmd+X, kept by PhpStorm on macOS (day-two-feedback task 13.4),
     // and Cmd+C, Cmd+V, Cmd+A and Cmd+X, kept by PhpStorm and Zed on macOS (Marcus, 28 November 2026).
     expect(keys("phpstorm-reworked")).toEqual(["ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
-    expect(keys("phpstorm-classic")).toEqual(["ctrl+c", "ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
+    expect(keys("phpstorm-classic")).toEqual(["ctrl+c", "ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+down", "meta+shift+down", "meta+shift+up", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
+    // Option+Down, Option+Shift+Up and Option+Shift+Down in the classic terminal on a Mac
+    // (session-name-and-jump-keys task 6.5).
     expect(keys("zed")).toEqual(["ctrl+j", "ctrl+p", "ctrl+return", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+t", "f1", "shift+f3", "super+a", "super+c", "super+v", "super+x"]);
     // windows-support task 9.4 (Windows VM, 20 October 2026): Windows Terminal keeps Alt+Enter, its
     // paste, its own commands and Ctrl+C with a selection; IntelliJ's terminal on Windows keeps what

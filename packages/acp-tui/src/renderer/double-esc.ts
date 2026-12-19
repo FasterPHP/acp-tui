@@ -8,6 +8,10 @@
 // renderer two Esc key presses, each dispatched against the focus the one
 // before it left. Alt+Esc is bound to nothing, so nothing is lost. It is a
 // handler of its own, so other input handlers compose with it.
+//
+// `ESC ESC [ A` and `ESC ESC [ B` in one read are left to OpenTUI's own reading, Alt+Up and
+// Alt+Down: PhpStorm's classic terminal sends Option+Up as exactly that, and a human Esc then Up
+// arrives as two reads (session-name-and-jump-keys decision 15, option b).
 import { parseKeypress, type CliRenderer } from "@opentui/core";
 
 const ESC = "\x1b";
@@ -21,8 +25,10 @@ export function isDoubleEsc(sequence: string): boolean {
 export function installDoubleEsc(renderer: CliRenderer): void {
   renderer.prependInputHandler((sequence) => {
     if (!isDoubleEsc(sequence)) return false;
-    for (let press = 0; press < 2; press++) {
-      const key = parseKeypress(ESC);
+    const parts = [ESC, ESC];
+    // Each press is dispatched against the focus the one before it left.
+    for (const part of parts) {
+      const key = parseKeypress(part);
       if (key) renderer.keyInput.processParsedKey(key);
     }
     return true;

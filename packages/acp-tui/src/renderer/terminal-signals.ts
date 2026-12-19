@@ -30,6 +30,8 @@ export interface TerminalSignalsOptions {
    * is set again whenever `onPending` fires. Default: never pending.
    */
   readonly busy?: { pending(): boolean; onPending(listener: () => void): () => void };
+  /** The name of the session in use, for the title's `{name}` and `{label}` (session/session-name.ts). */
+  readonly names?: { get(): string | null; onChange(listener: (name: string | null) => void): () => void };
   /** The directory the session starts in, for the title until the session reports its own. */
   readonly directory?: string | null;
   /** For tests: the title's instance slots (default: the files under the state directory). */
@@ -142,6 +144,7 @@ export function createTerminalSignals(options: TerminalSignalsOptions): Terminal
       const installed = installTerminalTitle(renderer, store, write, {
         ...(options.titleFormat ? { format: options.titleFormat } : {}),
         ...(options.directory !== undefined ? { directory: options.directory } : {}),
+        ...(options.names ? { name: options.names } : {}),
         slots: options.titleSlots ?? createTitleSlots({ dir: titleSlotDir(env) }),
         attention: { pending: () => wired.attention.pending, onPending: (listener) => wired.attention.onPending(listener), enabled: markerOn },
         busy: { enabled: busyOn, ...(options.busy ? { pending: () => options.busy!.pending(), onPending: (listener: () => void) => options.busy!.onPending(listener) } : {}) },

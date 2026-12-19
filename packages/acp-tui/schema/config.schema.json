@@ -566,8 +566,8 @@
       "type": "object",
       "properties": {
         "format": {
-          "default": "{dir}{counter}",
-          "description": "The terminal title, a template over {dir}, {counter}, {agent}, {title}, {attention}: the session directory's name, a counter that is empty for the first acp-tui instance showing that name and \" 2\", \" 3\" and so on for the next ones, the agent's name and the agent's session title (empty until it sends one). {attention} is the busy marker (see busy_marker) or the attention marker (see attention.title_marker), empty while neither is shown; without {attention} in the format the marker leads the title. Literal text directly before an empty placeholder is dropped with it. The default is \"{dir}{counter}\"; \"acp-tui | {title}\" gives the agent's title.",
+          "default": "{label}{counter}",
+          "description": "The terminal title, a template over {dir}, {name}, {label}, {counter}, {agent}, {title}, {attention}: the session directory's name, the session's name (set with /name; empty while it has none), the label (the session's name, else the directory's name), a counter that is empty for the first acp-tui instance showing that label and \" 2\", \" 3\" and so on for the next ones, the agent's name and the agent's session title (empty until it sends one). {attention} is the busy marker (see busy_marker) or the attention marker (see attention.title_marker), empty while neither is shown; without {attention} in the format the marker leads the title. Literal text directly before an empty placeholder is dropped with it. The default is \"{label}{counter}\"; \"acp-tui | {title}\" gives the agent's title. A format with neither {name} nor {label} never shows the session's name.",
           "type": "string"
         },
         "busy_marker": {
@@ -1634,6 +1634,7 @@
                   "configProblems",
                   "addDirectory",
                   "moveToPaseo",
+                  "nameSession",
                   "cycleDensity",
                   "previousPrompt",
                   "nextPrompt",
@@ -1649,7 +1650,7 @@
               }
             ]
           },
-          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, copyItem, copyItemMarkdown, export."
+          "description": "Keys of the global context, each mapped to one of its actions or to null to remove the binding. Its actions: escape, interrupt, detach, toggleFocus, toggleTool, repaint, toggleMouse, pageUp, pageDown, palette, pickModel, pickMode, pickThoughtLevel, find, findNext, findPrevious, sessions, cycleMode, cycleThoughtLevel, keyHelp, configProblems, addDirectory, moveToPaseo, nameSession, cycleDensity, previousPrompt, nextPrompt, previousTool, nextTool, copyItem, copyItemMarkdown, export."
         },
         "prompt": {
           "type": "object",

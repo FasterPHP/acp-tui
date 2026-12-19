@@ -5,7 +5,7 @@ import { describe, expect, test } from "bun:test";
 import { filterItems } from "../../src/overlay/list.ts";
 import { COMMAND_TITLES, DEFAULT_KEY_MAP, KEY_ACTIONS, KEY_CONTEXTS, keyLabel, keysFor } from "../../src/keys/keymap.ts";
 import type { CatalogueEntry } from "../../src/keys/register.ts";
-import { ACP_TUI_GROUP, agentItems, completionOf, enterCompletes, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedSlashCommand } from "../../src/overlay/palette.ts";
+import { ACP_TUI_GROUP, ACP_TUI_TAG, agentItems, completionOf, enterCompletes, filterTypesCommand, paletteItems, rankSlashMatches, SLASH_COMMANDS, shadowedAgentNames, slashItems, slashStart, typedAddDirectory, typedName, typedSlashCommand } from "../../src/overlay/palette.ts";
 
 function fullCatalogue(): CatalogueEntry[] {
   return KEY_CONTEXTS.flatMap((context) =>
@@ -24,8 +24,8 @@ const state = (over: Partial<Parameters<typeof slashItems>[1]> = {}) => ({ confi
 const names = (items: readonly { readonly title: string }[]) => items.map((i) => i.title);
 
 describe("the slash table", () => {
-  test("lists /model, /mode, /effort, /sessions, /find, /export, /add-dir, /move-to-paseo, /help and /exit (in this order, for matching typed text), each running a catalogue action", () => {
-    expect(SLASH_COMMANDS.map((c) => c.name)).toEqual(["model", "mode", "effort", "sessions", "find", "export", "add-dir", "move-to-paseo", "help", "exit"]);
+  test("lists /model, /mode, /effort, /sessions, /find, /export, /add-dir, /move-to-paseo, /name, /help and /exit (in this order, for matching typed text), each running a catalogue action", () => {
+    expect(SLASH_COMMANDS.map((c) => c.name)).toEqual(["model", "mode", "effort", "sessions", "find", "export", "add-dir", "move-to-paseo", "name", "help", "exit"]);
     const catalogue = new Set(fullCatalogue().map((e) => e.name));
     for (const command of SLASH_COMMANDS) expect(catalogue.has(command.command)).toBe(true);
   });
@@ -34,7 +34,7 @@ describe("the slash table", () => {
 describe("acp-tui commands in the slash menu (task 10.1)", () => {
   test("Auggie without built-ins: a model and a mode but no effort option leaves out /effort", () => {
     const items = slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode")], agentCommands: ["review"] }));
-    expect(names(items)).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
+    expect(names(items)).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/name", "/sessions"]);
     for (const item of items) {
       expect(item.group).toBe(ACP_TUI_GROUP);
       expect(item.action.kind).toBe("command");
@@ -45,11 +45,11 @@ describe("acp-tui commands in the slash menu (task 10.1)", () => {
   });
 
   test("an entry is listed only while its action is available: no option, no picker; an unregistered command is left out", () => {
-    expect(names(slashItems(fullCatalogue(), state()))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/sessions"]);
+    expect(names(slashItems(fullCatalogue(), state()))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/move-to-paseo", "/name", "/sessions"]);
     const noSessions = fullCatalogue().filter((e) => e.name !== "global.sessions");
     expect(names(slashItems(noSessions, state()))).not.toContain("/sessions");
     const all = slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode"), select("effort", "thought_level")] }));
-    expect(names(all)).toEqual(["/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
+    expect(names(all)).toEqual(["/add-dir", "/effort", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/name", "/sessions"]);
   });
 
   test("acp-tui's name wins: an advertised command of the same name keeps acp-tui's entry and is hidden", () => {
@@ -156,13 +156,13 @@ describe("completing a slash menu entry (slash-command-completion)", () => {
     expect(enterCompletes(compact!)).toBe(true);
   });
 
-  test("an acp-tui command completes to its slash name, never its title, with no hint; Enter completes only /add-dir", () => {
+  test("an acp-tui command completes to its slash name, never its title, with no hint; Enter completes only /add-dir and /name", () => {
     const items = slashItems(fullCatalogue(), state({ configOptions: [select("model")] }));
     const byTitle = new Map(items.map((i) => [i.title, i]));
     expect(completionOf(byTitle.get("/model")!)).toEqual({ text: "/model ", hint: null });
     expect(completionOf(byTitle.get("/add-dir")!)).toEqual({ text: "/add-dir ", hint: null });
     expect(completionOf(byTitle.get("/exit")!)).toEqual({ text: "/exit ", hint: null });
-    expect(items.filter(enterCompletes).map((i) => i.title)).toEqual(["/add-dir"]);
+    expect(items.filter(enterCompletes).map((i) => i.title)).toEqual(["/add-dir", "/name"]);
   });
 
   test("a palette entry is not a slash command", () => {
@@ -191,8 +191,8 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     expect(names(items)).toEqual(["/Bootstrap", "/compact", "/review"]);
   });
 
-  test("acp-tui's group is alphabetical: /add-dir, /exit, /export, /find, /help, /mode, /model, /move-to-paseo, /sessions", () => {
-    expect(names(slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode")] })))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/sessions"]);
+  test("acp-tui's group is alphabetical: /add-dir, /exit, /export, /find, /help, /mode, /model, /move-to-paseo, /name, /sessions", () => {
+    expect(names(slashItems(fullCatalogue(), state({ configOptions: [select("model"), select("mode")] })))).toEqual(["/add-dir", "/exit", "/export", "/find", "/help", "/mode", "/model", "/move-to-paseo", "/name", "/sessions"]);
   });
 
   test("Name before description: /appl lists /openspec-apply-change before /diagnose-crash, whose description mentions an application", () => {
@@ -235,9 +235,10 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     const shown = shownFor(items, "appl");
     expect(names(shown)).toEqual(["/openspec-apply-change", "/diagnose-crash", "/zed"]);
     expect(shown.map((i) => i.subheadingAbove ?? null)).toEqual([null, "-- matching descriptions --", null]);
-    // The acp-tui group gets its own when it has such entries: `/model`'s description.
+    // With acp-tui's own matching too, the one list has one subheading, above the first
+    // description-only entry of all.
     const second = shownFor(menu([agent("compact", "model context")]), "model");
-    expect(second.map((i) => [i.title, i.subheadingAbove ?? null])).toEqual([["/compact", "-- matching descriptions --"], ["/model", null]]);
+    expect(second.map((i) => [i.title, i.subheadingAbove ?? null])).toEqual([["/model", null], ["/compact", "-- matching descriptions --"]]);
     // No filter, no subheading; and no description-only entry, no subheading.
     expect(rankSlashMatches(items, "").some((i) => i.subheadingAbove)).toBe(false);
     expect(shownFor(items, "openspec").some((i) => i.subheadingAbove)).toBe(false);
@@ -245,19 +246,55 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     expect(shownFor(items, "matched")).toEqual([]);
   });
 
-  test("Name match in the acp-tui group: /compact (description) stays first in its group, /mode and /model follow, and the selection starts on /mode", () => {
+  test("Name match in the acp-tui group: /mode and /model come before /compact (description), the one list has no groups and the selection starts on /mode", () => {
     const items = menu([agent("compact", "Compact the conversation and its model context")]);
     const shown = shownFor(items, "mode");
-    expect(names(shown)).toEqual(["/compact", "/mode", "/model"]);
-    expect(shown.map((i) => i.group)).toEqual([null, ACP_TUI_GROUP, ACP_TUI_GROUP]);
-    expect(slashStart(shown, "mode", () => false)).toBe(1);
+    expect(names(shown)).toEqual(["/mode", "/model", "/compact"]);
+    expect(shown.map((i) => i.group)).toEqual([null, null, null]);
+    expect(slashStart(shown, "mode", () => false)).toBe(0);
   });
 
-  test("Description only: no name matches, the order is each group's alphabetical order and the selection starts on the first entry", () => {
+  test("Both sources in one list: `name` puts acp-tui's /name first, tagged, then Claude's /rename, then description matches under one subheading, with no group", () => {
+    const items = menu([agent("rename", "Rename the conversation"), agent("btw", "Ask a side question about the name"), agent("compact", "Compact the conversation and name it")]);
+    const shown = shownFor(items, "name");
+    expect(names(shown)).toEqual(["/name", "/rename", "/btw", "/compact"]);
+    expect(shown.map((i) => i.group)).toEqual([null, null, null, null]);
+    expect(shown.map((i) => i.tag ?? null)).toEqual([ACP_TUI_TAG, null, null, null]);
+    expect(shown.map((i) => i.subheadingAbove ?? null)).toEqual([null, null, "-- matching descriptions --", null]);
+    expect(slashStart(shown, "name", () => false)).toBe(0);
+    // The tag and the group are the ranking's, not the items': Enter and Tab still act on the entry.
+    expect(shown[0]!.id).toBe("slash:name");
+    expect(enterCompletes(shown[0] as ReturnType<typeof slashItems>[number])).toBe(true);
+  });
+
+  test("Both sources: the order is alphabetical across them in each tier, an exact name first in the first tier", () => {
+    const items = menu([agent("a-mode", "x"), agent("zmode-tool", "x")], { configOptions: [select("model"), select("mode")] });
+    // `/a-mode` (word start) would sort before `/mode`; the exact name goes first. `/model` is not a word-start-only match: it starts a word too.
+    const shown = shownFor(items, "mode");
+    expect(names(shown)).toEqual(["/mode", "/a-mode", "/model", "/zmode-tool"]);
+    expect(shown.map((i) => i.tag ?? null)).toEqual([ACP_TUI_TAG, null, ACP_TUI_TAG, null]);
+  });
+
+  test("One source only: the groups, the heading and no tag stay as they were", () => {
+    const items = menu([agent("compact", "Compact the conversation"), agent("review", "Review")]);
+    // Only the agent's commands match.
+    const agentOnly = shownFor(items, "comp");
+    expect(names(agentOnly)).toEqual(["/compact"]);
+    expect(agentOnly[0]!.tag).toBeUndefined();
+    // Only acp-tui's match: its group stays, so its heading shows.
+    const ownOnly = shownFor(items, "export");
+    expect(ownOnly.map((i) => i.group)).toEqual([ACP_TUI_GROUP]);
+    expect(ownOnly.some((i) => i.tag)).toBe(false);
+    // No filter: both groups, no tag.
+    expect(rankSlashMatches(items, "").some((i) => i.tag)).toBe(false);
+  });
+
+  test("Description only: no name matches, the order is alphabetical order across both sources and the selection starts on the first entry", () => {
     const items = menu([agent("zed", "the conversation"), agent("alpha", "also the conversation")]);
     const shown = shownFor(items, "conversation");
     expect(names(shown)[0]).toBe("/alpha");
-    expect(names(shown).slice(0, 2)).toEqual(["/alpha", "/zed"]);
+    // acp-tui's `/export` and `/find` mention the conversation too: one alphabetical list across both sources.
+    expect(names(shown)).toEqual(["/alpha", "/export", "/find", "/zed"]);
     expect(slashStart(shown, "conversation", () => false)).toBe(0);
   });
 
@@ -267,5 +304,62 @@ describe("order and ranking in the slash menu (slash-command-completion D6)", ()
     expect(slashStart(items, "", () => false)).toBe(0);
     expect(slashStart(items, "", (i) => i === 0)).toBe(1);
     expect(slashStart(shownFor(items, "a"), "a", (i) => i === 0)).toBeGreaterThan(0);
+  });
+});
+
+describe("/name (session-name-and-jump-keys; spec tui-palette \"Naming the session\")", () => {
+  const options = state();
+
+  test("/name with text names the session; alone it is the plain command; text that is not exactly it is sent", () => {
+    expect(typedName("/name auth refactor", fullCatalogue(), options)).toBe("auth refactor");
+    expect(typedName("  /name   spike  \n", fullCatalogue(), options)).toBe("spike");
+    expect(typedName("/name", fullCatalogue(), options)).toBeNull();
+    expect(typedName("/name ", fullCatalogue(), options)).toBeNull();
+    expect(typedSlashCommand("/name", fullCatalogue(), options)?.command).toBe("global.nameSession");
+    for (const text of ["/names x", "please /name x", "/NAME x"]) expect(typedName(text, fullCatalogue(), options)).toBeNull();
+    expect(typedSlashCommand("/name x", fullCatalogue(), options)).toBeNull();
+  });
+
+  test("Name typed: acp-tui's name wins, an advertised rename is the agent's own", () => {
+    expect(typedName("/name x", fullCatalogue(), { ...options, agentCommands: ["name"] })).toBe("x");
+    expect(typedName("/rename x", fullCatalogue(), { ...options, agentCommands: ["rename"] })).toBeNull();
+    expect(names(slashItems(fullCatalogue(), { ...options, agentCommands: ["rename"] }))).toContain("/name");
+    expect(shadowedAgentNames(fullCatalogue(), { ...options, agentCommands: ["rename"] }).has("rename")).toBe(false);
+  });
+
+  test("completion carries the current name, and Enter completes /name", () => {
+    const name = slashItems(fullCatalogue(), options).find((i) => i.title === "/name")!;
+    expect(completionOf(name)).toEqual({ text: "/name ", hint: null });
+    expect(completionOf(name, "auth refactor")).toEqual({ text: "/name auth refactor", hint: null });
+    expect(enterCompletes(name)).toBe(true);
+  });
+});
+
+describe("Typed command with an argument (session-name-and-jump-keys; spec tui-palette)", () => {
+  const options = state();
+
+  test("a listed name then white space steps the menu aside; the name alone, an unknown first word and a changed case do not", () => {
+    const cat = fullCatalogue();
+    expect(filterTypesCommand("name foo", cat, options)).toBe(true);
+    expect(filterTypesCommand("name ", cat, options)).toBe(true);
+    expect(filterTypesCommand("add-dir ../lib", cat, options)).toBe(true);
+    expect(filterTypesCommand("name", cat, options)).toBe(false);
+    expect(filterTypesCommand("nam ", cat, options)).toBe(false);
+    expect(filterTypesCommand("Name ", cat, options)).toBe(false);
+    expect(filterTypesCommand(" name ", cat, options)).toBe(false);
+    expect(filterTypesCommand("nonesuch foo", cat, options)).toBe(false);
+  });
+
+  test("an agent command steps aside too; an unlisted acp-tui name is the agent's or nothing", () => {
+    const cat = fullCatalogue();
+    expect(filterTypesCommand("review 12", cat, { ...options, agentCommands: ["review"] })).toBe(true);
+    expect(filterTypesCommand("review 12", cat, options)).toBe(false);
+    // `effort` is listed only with a thinking level option: without one, only the agent's own counts.
+    expect(filterTypesCommand("effort ", cat, options)).toBe(false);
+    expect(filterTypesCommand("effort ", cat, { ...options, agentCommands: ["effort"] })).toBe(true);
+  });
+
+  test("an agent command hidden by acp-tui's counts as acp-tui's", () => {
+    expect(filterTypesCommand("help ", fullCatalogue(), { ...options, agentCommands: ["help"] })).toBe(true);
   });
 });

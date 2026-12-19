@@ -25,12 +25,13 @@
 //   height from the first frame, so nothing moves when rows arrive; the harness's sessions are
 //   merged in place (the selected entry stays selected, on its screen row where it can); a row
 //   chosen, or Esc, before the harness is up is taken at once and carried out when it is.
-import { batch, createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, type JSX } from "solid-js";
+import { batch, createEffect, createMemo, createSignal, For, Index, on, onCleanup, onMount, Show, type JSX } from "solid-js";
 import { useTerminalDimensions } from "@opentui/solid";
 import { TextAttributes, type BoxRenderable, type KeyEvent } from "@opentui/core";
 import type { SessionInfo } from "@agentclientprotocol/sdk";
 import { agentErrorText } from "../agent/errors.ts";
 import { useApp } from "../app/context.ts";
+import { DEFAULT_WHEEL } from "../renderer/wheel.ts";
 import { typedText } from "../card/elicitation.tsx";
 import { createSpinner } from "../conversation/items.tsx";
 import { LIVE_GLYPHS } from "../conversation/live-glyphs.ts";
@@ -124,7 +125,7 @@ function SessionListOverlay(props: {
   state: () => OpenState | null;
   setState: (next: OpenState | null) => void;
 }): JSX.Element {
-  const { store, theme } = useApp();
+  const { store, theme, wheel } = useApp();
   const { keymap, keyMap, controller } = useKeys();
   const dims = useTerminalDimensions();
   const host = props.host;
@@ -162,6 +163,9 @@ function SessionListOverlay(props: {
   };
   let returnFocus: Focus = "prompt";
   let lastOffset = 0;
+  // The wheel scrolled the view: it stays where the wheel left it until a key moves the selection.
+  const [free, setFree] = createSignal(false);
+  const [wheelTick, setWheelTick] = createSignal(0);
   // The selected entry's index and key as last drawn, for keeping its screen row when rows arrive.
   let lastIndex = 0;
   let lastKey: string | null = null;
@@ -428,6 +432,7 @@ function SessionListOverlay(props: {
       grouped: false,
       selected: selected(),
       offset: lastOffset,
+      free: (wheelTick(), free()),
       width: dims().width,
       rows: dims().height,
       // The panel has its full height from the first frame to its close, blank rows below the
@@ -449,7 +454,7 @@ function SessionListOverlay(props: {
     return result;
   });
 
-  const moveBy = (move: number | "first" | "last") => select(moveSelection(shown().length, selected(), move));
+  const moveBy = (move: number | "first" | "last") => (setFree(false), select(moveSelection(shown().length, selected(), move)));
   // Ctrl+C copies the footer's message (an error, or the advice with the command to run), not
   // the progress text.
   controller.setMessageSource(() => {
@@ -457,6 +462,19 @@ function SessionListOverlay(props: {
     return message !== null && message.token !== "muted" ? oneLine(message.text) : null;
   });
   onCleanup(() => controller.setMessageSource(null));
+  // Typing in the filter brings the selection back into view.
+  createEffect(on(() => filter(), () => setFree(false), { defer: true }));
+  /** The wheel: the view moves by `rows`, the selection stays. */
+  const scrollView = (rows: number) => {
+    const { rows: all, listHeight, offset } = layout();
+    const next = Math.max(0, Math.min(offset + rows, all.length - listHeight));
+    if (next === offset) return;
+    lastOffset = next;
+    batch(() => {
+      setFree(true);
+      setWheelTick((t) => t + 1);
+    });
+  };
   const handlers: ContextHandlers<"overlay"> = {
     up: () => moveBy(-1),
     down: () => moveBy(1),
@@ -539,6 +557,8 @@ function SessionListOverlay(props: {
         onKeyDown={onKeyDown}
         {...listPointer({
           box: () => box,
+          scroll: scrollView,
+          wheelRows: () => wheel?.rows ?? DEFAULT_WHEEL.rows,
           itemAt: () => layout().itemAt,
           // The pointer selects as the keyboard does (nothing when the row is already selected, so
           // the held entry is not set by a pointer that rests); a click does what Enter does, and
@@ -553,13 +573,13 @@ function SessionListOverlay(props: {
           },
         })}
       >
-        <For each={layout().lines}>
+        <Index each={layout().lines}>
           {(row) => (
             <text wrapMode="none" height={1} {...theme.text("text")}>
-              <For each={row}>{(s) => <span style={spanStyle(s)}>{s.text}</span>}</For>
+              <For each={row()}>{(s) => <span style={spanStyle(s)}>{s.text}</span>}</For>
             </text>
           )}
-        </For>
+        </Index>
       </box>
     );
   }

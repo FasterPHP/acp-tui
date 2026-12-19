@@ -8,7 +8,7 @@ import { DEFAULT_KEY_MAP, keysFor, loadKeyMap } from "../../src/keys/keymap.ts";
 import type { CatalogueEntry } from "../../src/keys/register.ts";
 import { displayWidth } from "../../src/layout/segments.ts";
 import { filterItems, firstActive, listRows, moveSelection, overlayLayout, pageSelection, scrollOffset, type ListItem, type OverlayView } from "../../src/overlay/list.ts";
-import { itemUnder } from "../../src/overlay/pointer.ts";
+import { itemUnder, listPointer } from "../../src/overlay/pointer.ts";
 import { problemDetail, problemItems, problemsRoute } from "../../src/overlay/problems.ts";
 import { agentItems, configFor, LEGACY_MODE_ID, LEGACY_MODEL_ID, nextChoice, paletteItems, paletteRoutes, pickerItems, pickerOptions } from "../../src/overlay/palette.ts";
 
@@ -665,5 +665,41 @@ describe("muted entries (day-two-feedback task 13.12)", () => {
     const page = pageSelection(rows, 0, 5, 1, (i) => items[i]!.muted === true);
     expect(page).not.toBe(4);
     expect(page).toBe(3);
+  });
+});
+
+describe("wheel scrolling (session-name-and-jump-keys decision 21)", () => {
+  const many = Array.from({ length: 30 }, (_, i) => item(`entry ${String(i).padStart(2, "0")}`, null));
+  const base: OverlayView = { title: "T", filter: null, placeholder: "", items: many, grouped: false, selected: 0, offset: 0, width: 40, rows: 14, closeLabel: null, hints: [], marks: false };
+
+  test("a free view stays at its offset with the selection out of it, and is kept within the rows", () => {
+    const free = overlayLayout({ ...base, offset: 12, free: true });
+    expect(free.offset).toBe(12);
+    expect(free.itemAt.some((i) => i === 0)).toBe(false);
+    expect(overlayLayout({ ...base, offset: 500, free: true }).offset).toBe(30 - free.listHeight);
+    expect(overlayLayout({ ...base, offset: -4, free: true }).offset).toBe(0);
+  });
+
+  test("a view that is not free brings the selection back into view", () => {
+    expect(overlayLayout({ ...base, offset: 12 }).offset).toBe(0);
+  });
+
+  test("the pointer scrolls by the wheel step and carries fractions; sideways reports and lists without scroll do nothing", () => {
+    const moved: number[] = [];
+    const reports = { direction: "down" as "up" | "down" | "left", stopped: 0 };
+    const event = () => ({ scroll: { direction: reports.direction, delta: 1 }, stopPropagation: () => void reports.stopped++ }) as never;
+    const pointer = listPointer({ box: () => undefined, itemAt: () => [], select: () => {}, choose: () => {}, scroll: (rows) => void moved.push(rows), wheelRows: () => 0.5 });
+    pointer.onMouseScroll(event());
+    pointer.onMouseScroll(event());
+    reports.direction = "up";
+    pointer.onMouseScroll(event());
+    pointer.onMouseScroll(event());
+    reports.direction = "left";
+    pointer.onMouseScroll(event());
+    expect(moved).toEqual([1, -1]);
+    const none = listPointer({ box: () => undefined, itemAt: () => [], select: () => {}, choose: () => {} });
+    const before = reports.stopped;
+    none.onMouseScroll(event());
+    expect(reports.stopped).toBe(before);
   });
 });

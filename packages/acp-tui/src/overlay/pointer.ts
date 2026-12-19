@@ -11,6 +11,7 @@
 // does nothing, and a click on it neither closes the list nor moves its selection.
 import type { MouseEvent } from "@opentui/core";
 import { isPrimaryPress } from "../renderer/mouse.ts";
+import { WheelAccumulator } from "../renderer/wheel.ts";
 
 /** The part of a renderable the pointer needs: where its first line is on the screen. */
 export interface ListBox {
@@ -27,6 +28,11 @@ export interface ListPointerTarget {
   select(index: number): void;
   /** A primary click on item `index`: what Enter does on it. */
   choose(index: number): void;
+  /** The wheel moved the view by `rows` (negative up), by the wheel step (`wheel_lines`, the
+   *  terminal's row): the view only, never the selection. Absent: the list does not scroll by wheel. */
+  scroll?(rows: number): void;
+  /** Rows per wheel event; read at each event, so a reloaded setting applies. */
+  wheelRows?(): number;
 }
 
 /** The item under a mouse event, or null. */
@@ -40,8 +46,21 @@ export function itemUnder(target: ListPointerTarget, event: { readonly y: number
 export function listPointer(target: ListPointerTarget): {
   readonly onMouseDown: (event: MouseEvent) => void;
   readonly onMouseMove: (event: MouseEvent) => void;
+  readonly onMouseScroll: (event: MouseEvent) => void;
 } {
+  let accumulator: WheelAccumulator | null = null;
+  let step = 0;
   return {
+    onMouseScroll: (event) => {
+      if (!target.scroll) return;
+      const direction = event.scroll?.direction;
+      if (direction !== "up" && direction !== "down") return;
+      event.stopPropagation();
+      const rows = target.wheelRows?.() ?? 3;
+      if (accumulator === null || rows !== step) accumulator = new WheelAccumulator((step = rows));
+      const moved = accumulator.add(direction === "up" ? -1 : 1);
+      if (moved !== 0) target.scroll(moved);
+    },
     onMouseDown: (event) => {
       if (!isPrimaryPress(event)) return;
       const index = itemUnder(target, event);

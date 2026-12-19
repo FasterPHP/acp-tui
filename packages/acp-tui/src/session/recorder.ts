@@ -65,6 +65,10 @@ export interface SessionRecorder {
    * opening; without either, the first replayed user message gives it.
    */
   opened(session: Session, known?: { readonly title?: string | null }): void;
+  /** The session was named or its name cleared (`/name`): written to the index at once when the
+   *  session is recorded; before that the name is held by `SessionRecorderOptions.name` and written
+   *  with the first record. */
+  setName(name: string | null): void;
   /** The directories added to the session changed (`/add-dir`): written with its entry at once
    *  when it is recorded, else with it once it is. */
   setAddedDirectories(directories: readonly string[]): void;
@@ -79,6 +83,8 @@ export interface SessionRecorder {
 
 export interface SessionRecorderOptions {
   readonly now?: () => number;
+  /** The session's name now (session-name.ts), written with each `recorded` record. */
+  readonly name?: () => string | null;
 }
 
 export function createSessionRecorder(index: SessionIndex, identity: SessionIdentity, options: SessionRecorderOptions = {}): SessionRecorder {
@@ -126,6 +132,7 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
       ...(daemon ? { daemon } : {}),
       directory: session.cwd ?? "",
       title: recordTitle,
+      ...(options.name?.() ? { name: options.name() } : {}),
       ...(addedDirectories && addedDirectories.length > 0 ? { addedDirectories } : {}),
       at: now(),
     });
@@ -217,6 +224,10 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
           if (key !== null) index.updateTitle(key, title);
         }
       }
+    },
+
+    setName(name) {
+      if (key !== null) index.updateName(key, name);
     },
 
     setAddedDirectories(directories) {

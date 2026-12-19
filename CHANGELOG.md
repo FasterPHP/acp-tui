@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+### Breaking changes
+
+- The default `title.format` is now `{label}{counter}` (the session's name, else the directory's name). With no name given the title is unchanged. An older acp-tui that compacts the session index may drop session names.
+
+### Session names
+
+- `/name <name>` (or `Name this session…` in the command palette) gives the session a name of up to 40 columns, kept in acp-tui's session index, shown in the session list (after the name, the start of the session's title, muted) and in the terminal title in place of the directory, with the waiting, busy and attention markers kept. This is the way to name a tab in an IDE: a tab renamed in the IDE keeps the name you typed and hides acp-tui's title and markers. `/name` alone clears the name. The name is carried by "Move this session to Paseo" and is never sent to the harness or Paseo.
+- `title.format` gains `{name}` and `{label}`; a custom format shows the name only if it uses one of them.
+
+### Slash menu
+
+- Typing a command with its argument straight after `/` now works: `/name auth refactor`, `/add-dir ../lib` or an agent command with arguments. When the filter is the name of a listed command followed by a space, the menu closes and the text stays in the prompt box, so Enter runs or sends it. Before, nothing matched and Enter did nothing.
+
+- While a filter matches both the agent's commands and acp-tui's, the menu is one ranked list with no group headings, acp-tui's entries tagged `(acp-tui)` before their description, so typing `/name` selects acp-tui's `/name` ahead of Claude Code's `/rename` and the commands that only mention a name. Matches from one source, and the unfiltered menu, keep their groups.
+- The mouse wheel now scrolls every long overlay list (the slash menu, the command palette, the pickers, the session list, the `@` picker), by `wheel_lines`; the selection stays where it was until a key moves it.
+
+### Keys
+
+- The conversation's jumps have default keys again, working from the prompt box, a card and the conversation: `alt+up` and `alt+down` for the previous and next prompt, `alt+shift+up` and `alt+shift+down` for the previous and next tool call. They do nothing while the palette, a picker or the find bar has focus.
+- PhpStorm's reworked terminal on a Mac sends Option with the arrows as `super`, so the jumps are bound to `super+up`, `super+down`, `shift+super+up` and `shift+super+down` as well. `ESC ESC [ A` in one read is Alt+Up (PhpStorm's classic terminal on a Mac sends Option+Up that way); that terminal sends nothing for Option+Down and drops Shift from Option+Shift+Up and Down, so the palette is the route for those.
+
 ## 0.12.0
 
 You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew. Tool cards now use syntax and diff colours.

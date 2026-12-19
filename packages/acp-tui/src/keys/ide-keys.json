@@ -21,7 +21,12 @@
         { "key": "ctrl+shift+right", "bytes": "CSI 1 ; 6 C", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+x", "bytes": "0x18", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+z", "bytes": "0x1a", "note": "day-two-feedback task 10.4" },
-        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" }
+        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" },
+        { "key": "super+up", "bytes": "CSI 1 ; 9 A", "note": "Option+Up on a Mac, PhpStorm 2026.2 reworked terminal with Option-as-Meta never changed; OpenTUI names modifier bit 8 `super`; no PhpStorm action fired (session-name-and-jump-keys task 6.5, 18 December 2026)" },
+        { "key": "super+down", "bytes": "CSI 1 ; 9 B", "note": "Option+Down on the Mac, as above" },
+        { "key": "shift+super+up", "bytes": "CSI 1 ; 10 A", "note": "Option+Shift+Up on the Mac, as above" },
+        { "key": "shift+super+down", "bytes": "CSI 1 ; 10 B", "note": "Option+Shift+Down on the Mac, as above" },
+        { "key": "escape up", "bytes": "CSI 27 u then CSI A as two reads (Esc then Up typed fast), so there is no ESC ESC [ A clash", "note": "PhpStorm reworked on the Mac (session-name-and-jump-keys task 6.5)" }
       ],
       "kept": [
         {
@@ -104,9 +109,26 @@
         { "key": "ctrl+shift+right", "bytes": "CSI 1 ; 6 C", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+x", "bytes": "0x18", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+z", "bytes": "0x1a", "note": "day-two-feedback task 10.4" },
-        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" }
+        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" },
+        { "key": "meta+up", "bytes": "ESC ESC [ A", "note": "Option+Up on a Mac, PhpStorm 2026.2 classic terminal; OpenTUI reads it as meta+up; no PhpStorm action fired. Option+Shift+Up arrives as the same bytes with Shift dropped, so alt+shift+up lands as previousPrompt (session-name-and-jump-keys task 6.5, 18 December 2026)" },
+        { "key": "escape up", "bytes": "ESC, then CSI A 60 to 100 ms later, as two reads", "note": "Esc then Up typed by hand on the Mac (session-name-and-jump-keys task 6.5)" }
       ],
       "kept": [
+        {
+          "key": "meta+down",
+          "how": "Kept by the IDE on a Mac: Option+Down sends nothing at all (twice), though no PhpStorm action was seen to fire",
+          "alternatives": [{ "palette": "global.nextPrompt" }]
+        },
+        {
+          "key": "meta+shift+up",
+          "how": "Arrives as Option+Up (`ESC ESC [ A`, Shift dropped), so it jumps to the previous prompt, never the previous tool call",
+          "alternatives": [{ "palette": "global.previousTool" }]
+        },
+        {
+          "key": "meta+shift+down",
+          "how": "Arrives as `ESC ESC [ B` (Shift dropped), which is Alt+Down, if it arrives at all; the tool jumps cannot be reached by key",
+          "alternatives": [{ "palette": "global.nextTool" }]
+        },
         {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens PhpStorm's terminal find bar",
@@ -193,7 +215,12 @@
         { "key": "ctrl+shift+right", "bytes": "CSI 1 ; 6 C", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+x", "bytes": "0x18", "note": "day-two-feedback task 10.4" },
         { "key": "ctrl+z", "bytes": "0x1a", "note": "day-two-feedback task 10.4" },
-        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" }
+        { "key": "ctrl+y", "bytes": "0x19", "note": "day-two-feedback task 10.4" },
+        { "key": "meta+up", "bytes": "CSI 1 ; 3 A", "note": "Alt+Up, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "meta+down", "bytes": "CSI 1 ; 3 B", "note": "Alt+Down, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "meta+shift+up", "bytes": "CSI 1 ; 4 A", "note": "Alt+Shift+Up, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "meta+shift+down", "bytes": "CSI 1 ; 4 B", "note": "Alt+Shift+Down, Zed 1.30.2; no Zed action fired (session-name-and-jump-keys task 6.2)" },
+        { "key": "escape up", "bytes": "ESC ESC [ A in one read (Esc then Up typed fast), which OpenTUI parses as meta+up, the same as Alt+Up", "note": "Zed 1.30.2 sends Alt+Up as the xterm form, not as ESC then plain CSI A (session-name-and-jump-keys task 6.2)" }
       ],
       "kept": [
         {

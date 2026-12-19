@@ -54,6 +54,7 @@ import type { DebugLogger } from "../log.ts";
 import type { CurrentAgent, SessionListEntry } from "../overlay/sessions.ts";
 import type { ConnectedController, LaunchedHarness } from "./controller.ts";
 import type { SessionRecorder } from "./recorder.ts";
+import type { SessionNames } from "./session-name.ts";
 import { oneLine, type SessionIndex, type SessionRecord } from "./session-index.ts";
 import type { HarnessProfileId } from "../agent/harness-profiles.ts";
 import { agentLabel, connectLaunch, markDaemonReached, prepareLaunch, RESUME_HINT, SessionOpenFailure, ignoresDirectoriesNotice, startOn, type NoticeToken, type PreparedLaunch, type SessionTarget } from "./start.ts";
@@ -153,6 +154,9 @@ export interface SessionSwitcherOptions {
   readonly launch: LaunchDescription;
   readonly logger?: DebugLogger;
   readonly index: SessionIndex;
+  /** The name of the session in use (session-name.ts): set to the index's name for a session
+   *  opened, cleared for a new one, and carried by a move to Paseo. */
+  readonly names?: SessionNames;
   readonly store: Pick<SessionStore, "attach" | "replace">;
   /** Shows a notice, in `token` (default the warning colour; `muted` for a successful outcome). */
   notify?(text: string, token?: NoticeToken): void;
@@ -292,7 +296,9 @@ function message(error: unknown): string {
 }
 
 export function createSessionSwitcher(options: SessionSwitcherOptions): SessionSwitcher {
-  const { launch, logger, index, store } = options;
+  const { launch, logger, index, store, names } = options;
+  /** The name the index holds for a session, or null (read when the session is attached). */
+  const nameOf = (agent: string, sessionId: string): string | null => index.listAll().find((r) => r.agent === agent && r.sessionId === sessionId)?.name ?? null;
   const cancelled = (): boolean => options.cancelled?.() ?? false;
   const readCatalogue = options.catalogue ?? (() => loadAgentCatalogue());
   /**
@@ -350,6 +356,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     ...(logger ? { logger } : {}),
     ...(options.elicitation ? { elicitation: options.elicitation } : {}),
     ...(options.pace ? { pace: options.pace } : {}),
+    ...(options.names ? { names: options.names } : {}),
     ...(options.indexing ? { indexing: options.indexing } : {}),
     ...(options.onHarnessInitialized ? { onHarnessInitialized: options.onHarnessInitialized } : {}),
     ...(options.onHarnessActivity ? { onHarnessActivity: options.onHarnessActivity } : {}),
@@ -493,6 +500,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           attach: (controller, how) => {
             if (state) state = { ...state, opened: how === "open" };
             store.attach(controller);
+            names?.set(how === "open" && found.target ? nameOf(found.launch.agentName, found.target.sessionId) : null);
             // Before the history replay: the draft kept for the session being reopened.
             if (how === "open" && found.target) options.drafts?.enter(found.launch.agentName, found.target.sessionId);
           },
@@ -548,6 +556,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           attach: (c) => {
             options.drafts?.leave(left);
             store.replace(c);
+            names?.set(null);
           },
         });
       } catch (error) {
@@ -699,6 +708,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       let controller: ConnectedController | null = null;
       let attached = false;
       let snapshot: LeftDrafts | null = null;
+      const nameBefore = names?.get() ?? null;
       // An error thrown while the store attaches the new session (a component of the conversation
       // that throws) is acp-tui's own fault, not a failure to open the session: see the catch.
       let storeError: { readonly error: unknown } | null = null;
@@ -737,6 +747,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
               storeError = { error };
               throw error;
             }
+            names?.set(how === "open" && sessionTarget ? nameOf(target.agentName, sessionTarget.sessionId) : null);
             // Before the history replay: the draft kept for the session being reopened.
             if (how === "open" && sessionTarget) options.drafts?.enter(target.agentName, sessionTarget.sessionId);
           },
@@ -763,6 +774,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
         if (attached) {
           store.replace(previous.recorder ? previous.controller : null);
           options.drafts?.rollback(snapshot);
+          names?.set(nameBefore);
         }
         if (error instanceof DirectFallbackChosen && entry.kind === "new") {
           directChosen.add(base.agentName);
@@ -1017,8 +1029,15 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     // 4. The returned session, opened by `session/load` on the bridge that imported it.
     const record = index.listAll().find((r) => r.agent === found.name && r.sessionId === sessionId);
     const title = record?.title ?? session.title ?? null;
+    // The name is acp-tui's own: it goes to the returned session's index entry and stays in the
+    // title, and is sent to nobody (spec tui-paseo "Session name carried over by a move").
+    const movedName = names?.get() ?? record?.name ?? null;
     const entry: SessionListEntry = { kind: "session", sessionId: imported, agent: found.name, command: null, directory: sessionDirectory, title, updatedAt: null, current: true, transport: "paseo" };
     const failure = await open(entry, [], undefined, false, { controller: bridge });
+    if (failure === null && movedName !== null) {
+      names?.set(movedName);
+      index.updateName({ agent: found.name, sessionId: imported }, movedName);
+    }
     // The direct record points at the Paseo session from now on, whatever the load did: the import
     // happened, so opening the direct session again would fork it.
     index.record({
@@ -1036,7 +1055,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       // reopened (it would fork), and the Paseo session is recorded for `--resume`, as the load
       // would have; the failure is the conversation's last line, with how to open it. The bridge
       // was ended by the failed open; the draft stays with the direct session.
-      index.record({ agent: found.name, sessionId: imported, directory: sessionDirectory, title, transport: "paseo" });
+      index.record({ agent: found.name, sessionId: imported, directory: sessionDirectory, title, transport: "paseo", ...(movedName !== null ? { name: movedName } : {}) });
       (state ?? using).controller.error(movedButNotOpened(imported, failure));
       notify(MOVED_NOT_OPENED_NOTICE);
       return "moved";

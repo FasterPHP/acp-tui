@@ -586,7 +586,7 @@ export const SECTIONS = {
         })
         .default(DEFAULT_TITLE_FORMAT)
         .describe(
-          `The terminal title, a template over ${titlePlaceholderList()}: the session directory's name, a counter that is empty for the first acp-tui instance showing that name and " 2", " 3" and so on for the next ones, the agent's name and the agent's session title (empty until it sends one). {attention} is the busy marker (see busy_marker) or the attention marker (see attention.title_marker), empty while neither is shown; without {attention} in the format the marker leads the title. Literal text directly before an empty placeholder is dropped with it. The default is ${JSON.stringify(DEFAULT_TITLE_FORMAT)}; "acp-tui | {title}" gives the agent's title.`,
+          `The terminal title, a template over ${titlePlaceholderList()}: the session directory's name, the session's name (set with /name; empty while it has none), the label (the session's name, else the directory's name), a counter that is empty for the first acp-tui instance showing that label and " 2", " 3" and so on for the next ones, the agent's name and the agent's session title (empty until it sends one). {attention} is the busy marker (see busy_marker) or the attention marker (see attention.title_marker), empty while neither is shown; without {attention} in the format the marker leads the title. Literal text directly before an empty placeholder is dropped with it. The default is ${JSON.stringify(DEFAULT_TITLE_FORMAT)}; "acp-tui | {title}" gives the agent's title. A format with neither {name} nor {label} never shows the session's name.`,
         ),
       busy_marker: z
         .boolean()

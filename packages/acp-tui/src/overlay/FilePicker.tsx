@@ -18,10 +18,11 @@
 // text. With no match, Enter closes it and goes on to the prompt box (send).
 // It is drawn through a portal on the root, since the prompt box's region
 // clips what lies outside it.
-import { batch, createMemo, createSignal, onCleanup, For, Show, type JSX } from "solid-js";
+import { batch, createMemo, createSignal, onCleanup, For, Index, Show, type JSX } from "solid-js";
 import { Portal, useTerminalDimensions } from "@opentui/solid";
 import { TextAttributes, type BoxRenderable } from "@opentui/core";
 import { useApp } from "../app/context.ts";
+import { DEFAULT_WHEEL } from "../renderer/wheel.ts";
 import { useKeys } from "../keys/context.ts";
 import { actionLabel } from "../keys/keymap.ts";
 import type { ContextHandlers } from "../keys/register.ts";
@@ -72,6 +73,8 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
   let abort: AbortController | null = null;
   let rankTimer: ReturnType<typeof setTimeout> | null = null;
   let offset = 0;
+  // The wheel scrolled the matches: the window stays where it left it until a key moves the selection.
+  const [free, setFree] = createSignal(false);
 
   const bump = () => {
     if (rankTimer) return;
@@ -105,6 +108,7 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
     if (anchor() >= 0) logger?.log({ event: "file_picker", action: "close", chosen });
     stop();
     batch(() => {
+      setFree(false);
       setAnchor(-1);
       setQuery("");
       setSelected(0);
@@ -125,6 +129,7 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
     const controller = new AbortController();
     abort = controller;
     batch(() => {
+      setFree(false);
       setAnchor(at);
       setQuery("");
       setSelected(0);
@@ -169,7 +174,10 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
 
   const isOpen = () => anchor() >= 0;
   const move = (by: number | "first" | "last") => {
-    setSelected((s) => moveSelection(matches().length, s, by));
+    batch(() => {
+      setFree(false);
+      setSelected((s) => moveSelection(matches().length, s, by));
+    });
     return true;
   };
   let pageRows = FILE_PICKER_ROWS - 2;
@@ -200,11 +208,24 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
   };
 
   function View(props: { top: number }): JSX.Element {
-    const { theme } = useApp();
+    const { theme, wheel } = useApp();
     const { keyMap } = useKeys();
     const dims = useTerminalDimensions();
     let panel: BoxRenderable | undefined;
+    // The wheel: the window moves by `rows`, the selection stays.
+    const [wheelTick, setWheelTick] = createSignal(0);
+    let pageSize = FILE_PICKER_ROWS - 2;
+    const scrollView = (by: number) => {
+      const next = Math.max(0, Math.min(offset + by, matches().length - pageSize));
+      if (next === offset) return;
+      offset = next;
+      batch(() => {
+        setFree(true);
+        setWheelTick((t) => t + 1);
+      });
+    };
     const layout = createMemo(() => {
+      wheelTick();
       const all = matches();
       const maxRows = Math.max(3, Math.min(FILE_PICKER_ROWS, props.top));
       // Only the rows in view are laid out: the window moves as little as it must to keep the
@@ -212,8 +233,10 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
       const rows = Math.max(1, maxRows - 2 - (capped() ? 1 : 0));
       const sel = Math.min(selected(), Math.max(0, all.length - 1));
       offset = Math.max(0, Math.min(offset, Math.max(0, all.length - rows)));
-      if (sel < offset) offset = sel;
-      if (sel >= offset + rows) offset = sel - rows + 1;
+      if (!free()) {
+        if (sel < offset) offset = sel;
+        if (sel >= offset + rows) offset = sel - rows + 1;
+      }
       const items: ListItem[] = all.slice(offset, offset + rows).map((i) => ({ id: snap.paths[i]!, group: null, title: displayPath(snap.paths[i]!) }));
       const enter = actionLabel(keyMap, "overlay", "choose");
       const esc = actionLabel(keyMap, "overlay", "close");
@@ -239,6 +262,7 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
         ...(capped() ? { footer: { text: `only the first ${FILE_CAP} files are listed`, token: "muted" as const } } : {}),
       });
       pageRows = view.listHeight;
+      pageSize = rows;
       return view;
     });
     const style = (s: OverlaySegment) => {
@@ -268,6 +292,8 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
             backgroundColor={theme.color("surface.overlay")}
             {...listPointer({
               box: () => panel,
+              scroll: scrollView,
+              wheelRows: () => wheel?.rows ?? DEFAULT_WHEEL.rows,
               itemAt: () => layout().itemAt,
               // Only the rows in view are laid out: item `i` of the layout is match `offset + i`.
               // The prompt box keeps the keyboard; a click chooses as Enter would (task 13.6).
@@ -278,13 +304,13 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
               },
             })}
           >
-            <For each={layout().lines}>
+            <Index each={layout().lines}>
               {(row) => (
                 <text wrapMode="none" height={1} {...theme.text("text")}>
-                  <For each={row}>{(s) => <span style={style(s)}>{s.text}</span>}</For>
+                  <For each={row()}>{(s) => <span style={style(s)}>{s.text}</span>}</For>
                 </text>
               )}
-            </For>
+            </Index>
           </box>
         </Portal>
       </Show>
@@ -294,6 +320,7 @@ export function createFilePicker(choose: (path: string, anchor: number) => void,
   return { open, close, isOpen, anchor, setQuery: (q) => {
       if (q === query()) return;
       batch(() => {
+        setFree(false);
         setQuery(q);
         setSelected(0);
       });

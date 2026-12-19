@@ -69,6 +69,7 @@ export const PALETTE_COMMANDS: { readonly [C in KeyContext]?: readonly string[] 
     "configProblems",
     "addDirectory",
     "moveToPaseo",
+    "nameSession",
     "detach",
     ...CONVERSATION_ACTIONS,
   ],
@@ -332,18 +333,32 @@ const tierOf = (item: ListItem, words: readonly string[]): 0 | 1 | 2 => {
 /** The line above a group's description-only tier (`ListItem.subheadingAbove`). */
 export const DESCRIPTION_SUBHEADING = "-- matching descriptions --";
 
+/** The muted tag after a command's name in a filtered slash menu that lists commands of both
+ *  sources (`ListItem.tag`): it marks acp-tui's own, the agent's carrying none. */
+export const ACP_TUI_TAG = "(acp-tui)";
+
+/** Whether an entry of the slash menu is one of acp-tui's own (the agent's carry no group). */
+const isAcpTui = (item: ListItem): boolean => item.group === ACP_TUI_GROUP;
+
 /**
  * The slash menu's matches in rank order (spec tui-palette "Name matches first in the slash menu"
  * and "Description matches set apart"): given the items that match the filter, in the menu's order,
  * each group's entries in three tiers, each keeping its alphabetical order: every word of the
  * filter starts the name or a word of it, then the name holds every word elsewhere, then the entries
  * matched only through their description or other text, the first of which carries the muted
- * subheading. The groups stay in their places, so no heading repeats. An empty filter leaves the
- * order as it is and adds no subheading.
+ * subheading. An empty filter leaves the order as it is and adds no subheading.
+ *
+ * While the matches come from both sources (the agent's and acp-tui's), the groups give way to one
+ * list (spec tui-palette "Both sources in one filtered list"): the same three tiers over all of
+ * them, each in alphabetical order of name with a name that is exactly the one word typed first in
+ * the first tier, acp-tui's entries tagged (`ACP_TUI_TAG`) and without their group, so no heading
+ * shows and the order does not depend on which source an entry is from. Matches from one source
+ * keep their group and carry no tag.
  */
 export function rankSlashMatches(matches: readonly ListItem[], query: string): ListItem[] {
   const words = wordsOf(query);
   if (words.length === 0) return [...matches];
+  if (matches.some(isAcpTui) && matches.some((item) => !isAcpTui(item))) return rankMixed(matches, words);
   const out: ListItem[] = [];
   for (let start = 0; start < matches.length; ) {
     let end = start;
@@ -354,6 +369,22 @@ export function rankSlashMatches(matches: readonly ListItem[], query: string): L
       out.push(...(tier === 2 && members.length > 0 ? [{ ...members[0]!, subheadingAbove: DESCRIPTION_SUBHEADING }, ...members.slice(1)] : members));
     }
     start = end;
+  }
+  return out;
+}
+
+/** The filtered list of both sources as one: see `rankSlashMatches`. */
+function rankMixed(matches: readonly ListItem[], words: readonly string[]): ListItem[] {
+  const exact = words.length === 1 ? `/${words[0]}` : null;
+  const merged = matches.map((item) => ({ ...item, group: null, ...(isAcpTui(item) ? { tag: ACP_TUI_TAG } : {}) }) as ListItem);
+  const out: ListItem[] = [];
+  for (const tier of [0, 1, 2] as const) {
+    const members = merged.filter((item) => tierOf(item, words) === tier);
+    members.sort((a, b) => {
+      const first = Number(b.title.toLowerCase() === exact) - Number(a.title.toLowerCase() === exact);
+      return tier === 0 && first !== 0 ? first : byName(a, b);
+    });
+    out.push(...(tier === 2 && members.length > 0 ? [{ ...members[0]!, subheadingAbove: DESCRIPTION_SUBHEADING }, ...members.slice(1)] : members));
   }
   return out;
 }
@@ -378,16 +409,29 @@ const SLASH_ID_PREFIX = "slash:";
 /** What completing a slash menu entry puts in the prompt box: `/<name> ` and, for an agent
  *  command, its input hint as the placeholder; null for an entry that is not a slash command.
  *  acp-tui's own entries use their slash name, never the catalogue title. */
-export function completionOf(item: PaletteItem): { readonly text: string; readonly hint: string | null } | null {
+export function completionOf(item: PaletteItem, sessionName: string | null = null): { readonly text: string; readonly hint: string | null } | null {
+  // `/name` completes with the current name, so Enter on it never clears a name by accident.
+  if (item.id === `${SLASH_ID_PREFIX}name`) return { text: `/name ${sessionName ?? ""}`, hint: null };
   if (item.action.kind === "agent") return { text: `/${item.action.name} `, hint: item.action.inputHint };
   if (item.id.startsWith(SLASH_ID_PREFIX)) return { text: `/${item.id.slice(SLASH_ID_PREFIX.length)} `, hint: null };
   return null;
 }
 
-/** Whether Enter completes the entry into the prompt box (an agent command, and `/add-dir`, which
- *  takes a path) instead of running it. */
+/** Whether Enter completes the entry into the prompt box (an agent command, `/add-dir`, which
+ *  takes a path, and `/name`, which takes a name) instead of running it. */
 export function enterCompletes(item: PaletteItem): boolean {
-  return item.action.kind === "agent" || item.id === `${SLASH_ID_PREFIX}add-dir`;
+  return item.action.kind === "agent" || item.id === `${SLASH_ID_PREFIX}add-dir` || item.id === `${SLASH_ID_PREFIX}name`;
+}
+
+/** The text of a sent prompt that is `/name` followed by a name: what to name the session. The name
+ *  is whatever follows the command (cleaned by the caller); null for anything else, including `/name`
+ *  alone, which is the bare command (it clears the name). Matches while the menu lists the command,
+ *  whatever the agent advertises (spec tui-palette "Typed acp-tui commands"). */
+export function typedName(text: string, catalogue: readonly CatalogueEntry[], state: SlashState): string | null {
+  const match = /^\s*\/name[ \t]+(\S[\s\S]*?)\s*$/.exec(text);
+  if (!match) return null;
+  if (!availableSlash(catalogue, state).some(({ command }) => command.name === "name")) return null;
+  return match[1]!;
 }
 
 /** One of acp-tui's slash commands: `/<name>` runs the catalogue command `command`. */
@@ -412,6 +456,7 @@ export const SLASH_COMMANDS: readonly SlashCommand[] = [
   { name: "export", command: "global.export", context: "global" },
   { name: "add-dir", command: "global.addDirectory", context: "global" },
   { name: "move-to-paseo", command: "global.moveToPaseo", context: "global" },
+  { name: "name", command: "global.nameSession", context: "global" },
   { name: "help", command: "global.keyHelp", context: "global" },
   { name: "exit", command: "global.detach", context: "global" },
 ];
@@ -470,6 +515,18 @@ export function slashItems(catalogue: readonly CatalogueEntry[], state: SlashSta
     route: entry.keys.length === 0 ? (state.routes?.[entry.name] ?? null) : null,
     action: { kind: "command", name: command.command, context: command.context },
   })).sort(byName);
+}
+
+/** Whether the slash menu's filter is the name of one listed entry, the agent's or acp-tui's, then
+ *  white space (and perhaps more): the user is typing the command with its arguments, so the menu
+ *  steps aside for the prompt box (spec tui-palette "Typed command with an argument"). The name
+ *  compares exactly, as a sent prompt does (`/NAME x` is text), and an agent command hidden by a
+ *  listed slash command of the same name counts as that command. */
+export function filterTypesCommand(filter: string, catalogue: readonly CatalogueEntry[], state: SlashState): boolean {
+  const match = /^(\S+)\s/.exec(filter);
+  if (!match) return false;
+  const name = match[1]!;
+  return state.agentCommands.includes(name) || availableSlash(catalogue, state).some(({ command }) => command.name === name);
 }
 
 /** The slash command a sent prompt is exactly, ignoring white space around it, while it can run
