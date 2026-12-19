@@ -36,14 +36,18 @@ describe("Hints in the palette", () => {
     await openPalette(s);
     s.sendKeys({ text: "/" });
     await s.waitFor((p) => boxRows(p, "Commands").some((r) => r.includes("Open the session list")), 3000);
-    s.sendKeys({ text: "sessions" });
-    await s.waitFor((p) => /^│ › \/sessions/.test(boxRows(p, "Commands")[1] ?? ""), 3000);
-    const y = s.screenText().findIndex((r) => /Open the session list +\/sessions/.test(r));
+    s.write("\x15");
+    s.sendKeys({ text: "session list" });
+    await s.waitFor((p) => /^│ › session list/.test(boxRows(p, "Commands")[1] ?? ""), 3000);
+    // The session list has Alt+S, a key: drawn as a key, not italic.
+    const y = s.screenText().findIndex((r) => /Open the session list +alt\+s/.test(r));
     expect(y).toBeGreaterThan(0);
-    expect(italicAt(s, y, "/sessions").every(Boolean)).toBe(true);
+    expect(italicAt(s, y, "alt+s").some(Boolean)).toBe(false);
     s.write("\x15");
     s.sendKeys({ text: "export" });
     await s.waitFor((p) => p.screenText().some((r) => /Export the conversation.* \/export/.test(r)), 3000);
+    const exportRow = s.screenText().findIndex((r) => /Export the conversation.* \/export/.test(r));
+    expect(italicAt(s, exportRow, "/export").every(Boolean)).toBe(true);
     s.write("\x15");
     for (const [title, hint] of [["Choose the model", "/model"], ["Choose the mode", "/mode"], ["Choose the thinking level", "/effort"]] as const) {
       s.sendKeys({ text: title });
@@ -75,8 +79,11 @@ describe("Hints in the palette", () => {
     await s.waitFor(READY, 10000);
     s.sendKeys("F1");
     await s.waitFor(/Keys \d+/, 3000);
+    s.sendKeys({ text: "export" });
+    await s.waitFor((p) => p.screenText().some((r) => /Export the conversation.* \/export/.test(r)), 3000);
+    s.write("\x15");
     s.sendKeys({ text: "session" });
-    await s.waitFor((p) => p.screenText().some((r) => /Open the session list +\/sessions/.test(r)), 3000);
+    await s.waitFor((p) => p.screenText().some((r) => /Open the session list +alt\+s/.test(r)), 3000);
   }, 60000);
 });
 

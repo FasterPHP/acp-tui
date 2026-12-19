@@ -115,6 +115,10 @@ describe("loadKeyMap", () => {
       "ctrl+f": "find",
       f3: "findNext",
       "shift+f3": "findPrevious",
+      // palette-keys-and-hints: Alt+F, Alt+G and Alt+Shift+G beside Ctrl+F, F3 and Shift+F3 (a Mac keeps the function keys).
+      "meta+f": "find",
+      "meta+g": "findNext",
+      "meta+shift+g": "findPrevious",
       // mvp-chrome-and-keys (task 3.7, design D16): the mode and effort cycles and key help (src/overlay/Overlay.tsx).
       "shift+tab": "cycleMode",
       "ctrl+t": "cycleThoughtLevel",
@@ -132,6 +136,10 @@ describe("loadKeyMap", () => {
       "super+down": "nextPrompt",
       "shift+super+up": "previousTool",
       "shift+super+down": "nextTool",
+      // palette-keys-and-hints: copy the last answer, as Markdown, and the session list.
+      "meta+c": "copyItem",
+      "meta+m": "copyItemMarkdown",
+      "meta+s": "sessions",
     });
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "newline")).toEqual(["shift+return", "meta+return", "ctrl+return", "linefeed", "ctrl+j"]);
     expect(keysFor(DEFAULT_KEY_MAP, "prompt", "submit")).toEqual(["return"]);
@@ -241,20 +249,20 @@ const D16_CATALOGUE: readonly { context: (typeof KEY_CONTEXTS)[number]; action: 
   { context: "global", action: "cycleMode", keys: ["shift+tab"] },
   { context: "global", action: "cycleThoughtLevel", keys: ["ctrl+t"] },
   { context: "global", action: "keyHelp", keys: ["f1"] },
-  { context: "global", action: "sessions", keys: [] },
+  { context: "global", action: "sessions", keys: ["meta+s"] },
   { context: "global", action: "configProblems", keys: [] },
   { context: "global", action: "addDirectory", keys: [] },
-  { context: "global", action: "find", keys: ["ctrl+f"] },
-  { context: "global", action: "findNext", keys: ["f3"] },
-  { context: "global", action: "findPrevious", keys: ["shift+f3"] },
+  { context: "global", action: "find", keys: ["ctrl+f", "meta+f"] },
+  { context: "global", action: "findNext", keys: ["f3", "meta+g"] },
+  { context: "global", action: "findPrevious", keys: ["shift+f3", "meta+shift+g"] },
   { context: "prompt", action: "paste", keys: ["ctrl+v", "ctrl+shift+v", "meta+v", "super+v"] },
   { context: "selection", action: "copy", keys: ["ctrl+c", "super+c"] },
   { context: "selection", action: "copyRich", keys: ["ctrl+shift+c"] },
   { context: "selection", action: "clear", keys: ["escape"] },
   // paseo-skill-and-feedback (round 2): the conversation's actions are global, reached from the
-  // palette; only the density cycle keeps a key.
-  { context: "global", action: "copyItem", keys: [] },
-  { context: "global", action: "copyItemMarkdown", keys: [] },
+  // palette; only the density cycle keeps a key (palette-keys-and-hints then gave the two copies and the session list Alt+C, Alt+M and Alt+S).
+  { context: "global", action: "copyItem", keys: ["meta+c"] },
+  { context: "global", action: "copyItemMarkdown", keys: ["meta+m"] },
   { context: "global", action: "export", keys: [] },
   { context: "global", action: "cycleDensity", keys: ["ctrl+g"] },
   { context: "global", action: "previousPrompt", keys: ["meta+up", "super+up"] },

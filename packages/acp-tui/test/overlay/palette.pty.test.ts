@@ -679,8 +679,9 @@ describe("the lists after Marcus's look (task 12.7)", () => {
       expect(all).toContainEqual(expect.stringMatching(entry));
     }
     expect(all.filter((r) => r.startsWith("Density:"))).toEqual([]);
-    // A keyless entry shows its hint, the typed command (palette-keys-and-hints).
-    expect(all).toContainEqual(expect.stringMatching(/^Open the session list +\/sessions$/));
+    // The session list has Alt+S (palette-keys-and-hints); a keyless entry shows its hint, the typed command.
+    expect(all).toContainEqual(expect.stringMatching(/^Open the session list +alt\+s$/));
+    expect(all).toContainEqual(expect.stringMatching(/^Export the conversation as Markdown to a file +\/export$/));
   }, 30000);
 
   test("Routes follow the key map: with the mode on Alt+M and Shift+Tab unbound, and the mouse off, the mode cycle shows Alt+M and the pickers no route", async () => {
@@ -748,7 +749,7 @@ describe("the lists after Marcus's second look (task 12.8)", () => {
     const shown = listRows(run.s, "Commands").filter((r) => r !== "");
     // Headers are kept above their matching entries, and are never matched themselves.
     expect(shown[0]).toBe("Session");
-    expect(shown).toContainEqual(expect.stringMatching(/^Open the session list +\/sessions$/));
+    expect(shown).toContainEqual(expect.stringMatching(/^Open the session list +alt\+s$/));
     shown.forEach((row, i) => {
       if (PALETTE_HEADERS.includes(row)) {
         // A header is followed by an entry of its own group that matches.
@@ -777,7 +778,7 @@ describe("the lists after Marcus's second look (task 12.8)", () => {
     await run.s.waitFor(/Commands \d+/, 3000);
     expect(boxRows(run.s, "Commands")[0]).toMatch(/ esc ─╮$/);
     const commands = await allRows(run.s, "Commands");
-    expect(commands).toContainEqual(expect.stringMatching(/^Find in the conversation +ctrl\+f$/));
+    expect(commands).toContainEqual(expect.stringMatching(/^Find in the conversation +ctrl\+f alt\+f$/));
     expect(commands).toContainEqual(expect.stringMatching(/^Interrupt the turn +esc esc$/));
     expect(commands).toContainEqual(expect.stringMatching(/^Next mode +shift\+tab$/));
     for (const row of commands) expect(row).not.toMatch(TITLE_CASE_KEY);

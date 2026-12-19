@@ -104,7 +104,7 @@ function overlayText(rows: readonly string[]): string {
 describe("kept-key warnings readable inside acp-tui (IDE check 12.5)", () => {
   const KEPT = { keys: { global: { "ctrl+p": "palette", "ctrl+f": "find" } } };
   const terminals = [
-    ["PhpStorm", JEDITERM_ENV, "keys.global.ctrl+f: PhpStorm keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are f3 and the palette"],
+    ["PhpStorm", JEDITERM_ENV, "keys.global.ctrl+f: PhpStorm keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are alt+f and the palette"],
     ["Zed", { TERM_PROGRAM: "zed", TERMINAL_EMULATOR: undefined, TERM_PROGRAM_VERSION: undefined }, "keys.global.ctrl+p: Zed keeps ctrl+p, so it may never reach acp-tui there; the route to palette there is ?"],
   ] as const;
   for (const [name, env, warning] of terminals) {

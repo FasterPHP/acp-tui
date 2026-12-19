@@ -346,6 +346,28 @@ describe("find leaves no trace of the query (mvp-conversation task 6.7)", () => 
 });
 
 describe("find keys (mvp-conversation tasks 6.1, 6.2)", () => {
+  test("Alt+F opens the bar from the prompt box, Alt+G steps to the next hit and Alt+Shift+G (ESC G, kitty CSI 103:71;4u) to the previous one, where a Mac keeps the function keys", async () => {
+    const query = "git diff --stat";
+    const n = hitCount(query);
+    const { session: s } = await start200(undefined, localEnv());
+    s.write("\x1bf");
+    await s.waitFor((p) => findBar(p) !== null, 5000);
+    s.sendKeys({ text: query });
+    await s.waitFor((p) => new RegExp(`\\b${n} hits\\b`).test(findBar(p) ?? ""), 5000);
+    const at = (k: number) => s.waitFor((p) => new RegExp(`\\b${((k - 1 + n) % n) + 1} of ${n}\\b`).test(findBar(p) ?? ""), 5000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => / of /.test(findBar(p) ?? ""), 5000);
+    const first = Number(/\b(\d+) of /.exec(findBar(s)!)![1]);
+    s.write("\x1bg");
+    await at(first + 1);
+    s.write("\x1b[103;3u");
+    await at(first + 2);
+    s.write("\x1bG");
+    await at(first + 1);
+    s.write("\x1b[103:71;4u");
+    await at(first);
+  }, 60000);
+
   test("a bare CSI R is F3: it opens the bar, and no console event is logged", async () => {
     run = startCli({ scenario: "basic", cols: 100, rows: 30 });
     const s = run.session;

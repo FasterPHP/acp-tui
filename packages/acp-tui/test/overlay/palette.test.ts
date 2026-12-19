@@ -183,7 +183,7 @@ describe("Key help (task 6.8)", () => {
     const question = helpItems(loadKeyMap({ prompt: { "?": null, "ctrl+k": "palette" } }), 59).filter((i) => i.group === ALTERNATIVES_GROUP);
     expect(question.map((i) => i.title)).toContain("Kept by Zed: ctrl+k in an empty prompt box");
     // Rebound: the alternative's label follows the key map; an unbound kept key needs no route.
-    const rebound = helpItems(loadKeyMap({ global: { f3: null, f5: "findNext", "ctrl+t": null } }), 59).filter((i) => i.group === ALTERNATIVES_GROUP);
+    const rebound = helpItems(loadKeyMap({ global: { f3: null, "alt+g": null, f5: "findNext", "ctrl+t": null } }), 59).filter((i) => i.group === ALTERNATIVES_GROUP);
     expect(rebound.map((i) => i.title)).toContain("Kept by PhpStorm: f5, the palette");
     expect(rebound.some((i) => (i.keys ?? []).includes("ctrl+t"))).toBe(false);
   });
@@ -245,7 +245,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     const row = (title: string) => rows(items, 100).find((l) => l.includes(title))!;
     expect(row("Cycle the density")).toMatch(/Cycle the density +ctrl\+g │$/);
     expect(row("Cut the selection")).toMatch(/Cut the selection +ctrl\+x super\+x │$/);
-    expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f │$/);
+    expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f alt\+f │$/);
     expect(row("Paste from the clipboard")).toMatch(/Paste from the clipboard +ctrl\+v ctrl\+shift\+v alt\+v super\+v │$/);
     // The heading is not matched by the filter, as the group is not.
     expect(filterItems(items, "conversation").map((i) => i.title)).not.toContain("Cycle the density");
@@ -288,7 +288,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
   test("the slash menu has one group for several contexts: it shows only the keys that work from any focus", () => {
     const slash = slashItems(fullCatalogue(), { configOptions: [select("mode"), select("model"), select("thought_level")], agentCommands: [], routes: {} });
     const of = (name: string) => slash.find((i) => i.id === `slash:${name}`)!;
-    expect(of("find").keys).toEqual(["ctrl+f"]);
+    expect(of("find").keys).toEqual(["ctrl+f", "alt+f"]);
     expect(of("export").keys).toEqual([]);
     expect(of("export").route ?? null).toBeNull();
     expect(slash.every((i) => i.groupNote === undefined)).toBe(true);

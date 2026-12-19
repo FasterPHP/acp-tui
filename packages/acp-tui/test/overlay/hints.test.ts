@@ -49,7 +49,9 @@ describe("Every entry shows a key or a hint", () => {
   test("Typed-command hints: the mouse policy wheel, an agent with mode, model and effort", () => {
     const items = palette();
     const hint = (title: string) => titled(items, title).hint;
-    expect(hint("Open the session list")).toBe("/sessions");
+    // The session list has Alt+S, so no hint while the key is bound; freed, the typed command shows.
+    expect(hint("Open the session list") ?? null).toBeNull();
+    expect(titled(palette({ map: loadKeyMap({ global: { "alt+s": null } }) }), "Open the session list").hint).toBe("/sessions");
     expect(hint("Export the conversation as Markdown to a file")).toBe("/export");
     expect(hint("Add a directory…")).toBe("/add-dir <path>");
     expect(hint("Move this session to Paseo")).toBe("/move-to-paseo");
@@ -62,7 +64,7 @@ describe("Every entry shows a key or a hint", () => {
   test("Pickers: the click on the pill with full mouse, the typed command otherwise", () => {
     const full = palette({ mouse: "full" });
     for (const title of ["Choose the model", "Choose the mode", "Choose the thinking level"]) expect(titled(full, title).hint).toBe("click the pill");
-    expect(titled(full, "Open the session list").hint).toBe("/sessions");
+    expect(titled(full, "Open the session list").keys).toEqual(["alt+s"]);
     expect(titled(palette({ mouse: "off" }), "Choose the model").hint).toBe("/model");
   });
 
@@ -108,7 +110,7 @@ describe("Hints drawn apart from keys", () => {
   const segments = (items: ListItem[], filter: string): OverlaySegment[] => view(items, filter).lines.flat();
 
   test("the hint is in the route token and the keys are in muted", () => {
-    const items = palette();
+    const items = palette({ map: loadKeyMap({ global: { "alt+s": null } }) });
     const hint = segments(items, "sessions").find((s) => s.text.includes("/sessions") && s.token === "route");
     expect(hint).toBeDefined();
     const detach = segments(items, "detach").find((s) => s.text.includes("ctrl+d"));
@@ -127,7 +129,7 @@ describe("Hints drawn apart from keys", () => {
   test("every hint fits whole in a 63-column pane (59 inner columns), whatever the entry's value", () => {
     const hints = new Set<string>();
     for (const mouse of ["full", "wheel"]) {
-      const items = palette({ mouse, module: "config 12" });
+      const items = palette({ mouse, module: "config 12", map: loadKeyMap({ global: { "alt+s": null } }) });
       for (const item of items) if (item.hint) hints.add(item.hint);
       const text = view(items, "").lines.map((l) => l.map((s) => s.text).join(""));
       for (const item of items) if (item.hint) expect(text.some((row) => row.includes(item.hint!)), `${mouse}: ${item.hint}`).toBe(true);
@@ -139,10 +141,13 @@ describe("Hints drawn apart from keys", () => {
 
 describe("The slash menu shows hints", () => {
   const catalogue = catalogueFor();
-  test("No repeated command: /sessions has nothing in its key column", () => {
+  test("No repeated command: /sessions shows its key and no hint", () => {
     const items = slashItems(catalogue, slashState({ hints: clickHints({ mouse: "wheel" }) }));
     const sessions = items.find((i) => i.title === "/sessions")!;
-    expect([sessions.keys, sessions.route ?? null, sessions.hint ?? null]).toEqual([[], null, null]);
+    expect([sessions.keys, sessions.route ?? null, sessions.hint ?? null]).toEqual([["alt+s"], null, null]);
+    // Freed, it shows nothing: the typed command is the entry.
+    const freed = slashItems(catalogueFor(loadKeyMap({ global: { "alt+s": null } })), slashState({ hints: clickHints({ mouse: "wheel" }) })).find((i) => i.title === "/sessions")!;
+    expect([freed.keys, freed.route ?? null, freed.hint ?? null]).toEqual([[], null, null]);
   });
 
   test("Pill hint in the slash menu: /model shows click the pill with full mouse, nothing without", () => {
@@ -155,9 +160,10 @@ describe("The slash menu shows hints", () => {
 });
 
 describe("Key help lists keyless actions with their hints", () => {
-  test("the Anywhere group lists the session list with /sessions, and the export is listed under Conversation", () => {
-    const hints = paletteHints(catalogueFor(), slashState(), { mouse: "wheel" });
-    const items = helpItems(DEFAULT_KEY_MAP, 59, undefined, hints);
+  test("a freed session list is listed with /sessions, and the export is listed under Conversation", () => {
+    const map = loadKeyMap({ global: { "alt+s": null, "alt+c": null } });
+    const hints = paletteHints(catalogueFor(map), slashState(), { mouse: "wheel" });
+    const items = helpItems(map, 59, undefined, hints);
     const sessions = items.find((i) => i.id === "help:global.sessions")!;
     expect([sessions.group, sessions.title, sessions.hint]).toEqual(["Anywhere", "Open the session list", "/sessions"]);
     const exported = items.find((i) => i.id === "help:global.export")!;
@@ -170,7 +176,7 @@ describe("Key help lists keyless actions with their hints", () => {
   });
 
   test("without hints the list is as before", () => {
-    const items = helpItems(DEFAULT_KEY_MAP, 59);
+    const items = helpItems(loadKeyMap({ global: { "alt+s": null } }), 59);
     expect(items.some((i) => i.id === "help:global.sessions")).toBe(false);
   });
 });
