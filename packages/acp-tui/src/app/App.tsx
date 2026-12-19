@@ -3,14 +3,16 @@
 // conversation, the activity bar, the docked permission card, the prompt box
 // and the status row, with the session view from the store.
 import { createEffect, createMemo, on, onCleanup, Show, untrack, type JSX } from "solid-js";
-import { useRenderer } from "@opentui/solid";
+import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import { createDefaultOpenTuiKeymap } from "@opentui/keymap/opentui";
+import { ChromeContext } from "../layout/chrome-context.ts";
+import { configModuleText } from "../layout/layout.ts";
 import { Screen, type BlockComponent } from "../layout/Screen.tsx";
 import type { BlockName, ResolvedLayout } from "../layout/layout.ts";
 import { ActivityBar } from "../layout/ActivityBar.tsx";
 import { KeysContext, type KeysContextValue } from "../keys/context.ts";
 import { createKeyController } from "../keys/controller.ts";
-import { DEFAULT_KEY_MAP, type KeyMap } from "../keys/keymap.ts";
+import { commandName, DEFAULT_KEY_MAP, type KeyMap } from "../keys/keymap.ts";
 import { hintsForKeyMap } from "../keys/hints.ts";
 import { createLiveKeyMap, liveControl } from "../keys/live.ts";
 import { KEYS_PROBLEM_CHANNEL, keysFromConfig } from "../keys/from-config.ts";
@@ -158,11 +160,22 @@ export function App(props: AppProps): JSX.Element {
     ownQueue?.dispose();
     controller.dispose();
   });
+  const screenView = () => ({ ...props.context.store.view(), hints: hints(), configProblems: configProblems(), queue: queueView() });
+  const dims = useTerminalDimensions();
+  // The palette's hint for the configuration's problems names the module as the status row draws it.
+  const chrome = { configModule: () => configModuleText(props.layout, screenView(), dims().width) };
+  // A click on the status row's `config` module runs `configProblems` (spec tui-layout "The config
+  // module opens the problems"); focus stays where it was, as with a click on a pill.
+  const onModule = (module: string) => {
+    if (module === "config") keymap.runCommand(commandName("global", "configProblems"));
+  };
   return (
     <AppContext.Provider value={context}>
       <KeysContext.Provider value={keys}>
-        <Screen layout={props.layout} view={{ ...props.context.store.view(), hints: hints(), configProblems: configProblems(), queue: queueView() }} theme={props.context.theme} blocks={blocks()} />
-        {props.overlay?.()}
+        <ChromeContext.Provider value={chrome}>
+          <Screen layout={props.layout} view={screenView()} theme={props.context.theme} blocks={blocks()} onModule={onModule} />
+          {props.overlay?.()}
+        </ChromeContext.Provider>
       </KeysContext.Provider>
     </AppContext.Provider>
   );

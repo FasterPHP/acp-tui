@@ -23,6 +23,11 @@
 - The conversation's jumps have default keys again, working from the prompt box, a card and the conversation: `alt+up` and `alt+down` for the previous and next prompt, `alt+shift+up` and `alt+shift+down` for the previous and next tool call. They do nothing while the palette, a picker or the find bar has focus.
 - PhpStorm's reworked terminal on a Mac sends Option with the arrows as `super`, so the jumps are bound to `super+up`, `super+down`, `shift+super+up` and `shift+super+down` as well. `ESC ESC [ A` in one read is Alt+Up (PhpStorm's classic terminal on a Mac sends Option+Up that way); that terminal sends nothing for Option+Down and drops Shift from Option+Shift+Up and Down, so the palette is the route for those.
 
+### Palette and keys
+
+- Every entry in the command palette now shows a key or a hint. An entry with no key shows the slash command that does the same (`/sessions`, `/export`, `/add-dir <path>`, `/move-to-paseo`, `/name <name>`, and `/model`, `/mode` and `/effort` where the mouse does not report clicks), or a click (`click the pill`, and `click config 2` for `Configuration problems`). Hints are drawn in a new `route` theme token, muted italic by default, and always start with `/` or `click`, so they never read as keys. Key help lists the same hints for keyless actions. The slash menu shows keys and click hints only.
+- A click on the `config` count in the status row opens the configuration's problems (with the mouse set to `full`).
+
 ## 0.12.0
 
 You can now type while a turn runs: Enter steers the running turn where the harness supports it (Claude Code, Codex), and otherwise queues the prompt for the next turn; Tab always queues. The terminal title shows `○` while a turn runs, and the turn-end line shows how much the context grew. Tool cards now use syntax and diff colours.

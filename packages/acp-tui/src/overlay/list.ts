@@ -47,6 +47,11 @@ export interface ListItem {
    *  otherwise (`esc esc` for interrupting the turn, `click the pill` for the model; spec
    *  tui-palette "Command palette overlay"). The filter matches it. */
   readonly route?: string | null;
+  /** A hint shown in the key column, in the `route` token, while no key and no key route is
+   *  bound: a typed acp-tui command or a click (`/sessions`, `click the pill`; spec tui-palette
+   *  "Every entry shows a key or a hint"). Starts with `/` or `click`, so it never reads as a key.
+   *  The filter matches it. */
+  readonly hint?: string | null;
   /** A muted line above this item that is not an item itself (the slash menu's `matched in the
    *  description`, above a group's first entry matched only through its description): drawn in the
    *  list's rows and counted by its window and paging, passed over by the selection and the
@@ -94,7 +99,7 @@ export function filterItems(items: readonly ListItem[], query: string): ListItem
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [...items];
   return items.filter((item) => {
-    const hay = [item.title, item.titleTail ?? "", item.description ?? "", item.value ?? "", ...(item.keys ?? []), item.route ?? "", item.search ?? ""]
+    const hay = [item.title, item.titleTail ?? "", item.description ?? "", item.value ?? "", ...(item.keys ?? []), item.route ?? "", item.hint ?? "", item.search ?? ""]
       .join(" ")
       .toLowerCase();
     return terms.every((term) => hay.includes(term));
@@ -413,7 +418,7 @@ function detailRow(item: ListItem, columns: DetailColumns, selected: boolean): O
 /** The width of the title column of a list drawn with `valueColumn`: the widest title of the items
  *  that have a value, at most 60% of the row; null when none has one. */
 export function valueColumnWidth(items: readonly ListItem[], inner: number, marks: boolean): number | null {
-  const withValue = items.filter((i) => i.value && !i.keys?.length && !i.route && !i.muted);
+  const withValue = items.filter((i) => i.value && !i.keys?.length && !i.route && !i.hint && !i.muted);
   if (withValue.length === 0) return null;
   const widest = Math.max(...withValue.map((i) => displayWidth(i.title)));
   return Math.max(1, Math.min(widest, Math.floor(inner * 0.6) - (marks ? 2 : 0)));
@@ -421,7 +426,7 @@ export function valueColumnWidth(items: readonly ListItem[], inner: number, mark
 
 function itemRow(item: ListItem, inner: number, selected: boolean, marks: boolean, columns: DetailColumns | null, valueAt: number | null = null): OverlaySegment[] {
   if (item.details && columns) return detailRow(item, columns, selected);
-  if (valueAt !== null && !item.muted && !item.keys?.length && !item.route) {
+  if (valueAt !== null && !item.muted && !item.keys?.length && !item.route && !item.hint) {
     const sel = selected ? { selected: true } : {};
     const out: OverlaySegment[] = [];
     if (marks) out.push({ text: item.current ? `${CURRENT_MARK} ` : "  ", token: "accent", ...sel });
@@ -446,11 +451,15 @@ function itemRow(item: ListItem, inner: number, selected: boolean, marks: boolea
   const right: OverlaySegment[] = [];
   if (item.value) right.push({ text: item.value, token: valueToken, ...sel });
   const keys = item.keys && item.keys.length > 0 ? item.keys.join(" ") : (item.route ?? "");
+  // A hint is drawn in its own token, apart from keys (spec tui-palette "Hints drawn apart from keys").
+  const hint = !keys && item.hint ? item.hint : "";
   if (keys) right.push({ text: `${item.value ? "  " : ""}${keys}`, token: "muted", ...sel });
+  else if (hint) right.push({ text: `${item.value ? "  " : ""}${hint}`, token: item.muted ? "muted" : "route", ...sel });
   let rightWidth = right.reduce((n, s) => n + displayWidth(s.text), 0);
   if (rightWidth > half) {
+    const last = right[right.length - 1]!;
     const text = truncateEnd(right.map((s) => s.text).join(""), half);
-    right.splice(0, right.length, { text, token: valueToken, ...sel });
+    right.splice(0, right.length, { text, token: right.length === 1 && hint ? last.token : valueToken, ...sel });
     rightWidth = displayWidth(text);
   }
   const titleRoom = Math.max(1, inner - mark - rightWidth - (rightWidth > 0 ? 2 : 0));

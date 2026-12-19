@@ -12,6 +12,7 @@ export const TOKENS = {
   muted: { role: "fg", use: "secondary text: turn-end markers, cwd, metadata" },
   accent: { role: "fg", use: "prompt marker, focus and the other accents" },
   hint: { role: "fg", use: "key hints bar" },
+  route: { role: "fg", use: "a hint in the key column of the palette's lists and key help: a typed command or a click (muted italic by default)" },
   warning: { role: "fg", use: "warnings, exit-armed hint" },
   danger: { role: "fg", use: "errors, disconnected state" },
   user: { role: "fg", use: "the user card's bar (defaults to accent's colour)" },

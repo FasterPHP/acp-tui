@@ -86,8 +86,9 @@ function labels(map: KeyMap, context: KeyContext, action: string): string[] {
   return [...new Set(keysFor(map, context, action as never).map(keyLabel))];
 }
 
-/** Key help's entries for `map`, the selection paragraph wrapped to `inner` columns. */
-export function helpItems(map: KeyMap, inner: number, hint: NewlineHintState = newlineHintState()): ListItem[] {
+/** Key help's entries for `map`, the selection paragraph wrapped to `inner` columns, and, by
+ *  catalogue name, the hints of the actions that have no key (`paletteHints`). */
+export function helpItems(map: KeyMap, inner: number, hint: NewlineHintState = newlineHintState(), hints: Readonly<Record<string, string>> = {}): ListItem[] {
   const windowsTerminal = hint.terminal === "windows-terminal";
   const items: ListItem[] = [];
   for (const { context, label, only, except } of HELP_GROUPS) {
@@ -96,7 +97,12 @@ export function helpItems(map: KeyMap, inner: number, hint: NewlineHintState = n
       if ((only && !only.includes(action)) || except?.includes(action)) continue;
       const keys =
         context === "prompt" && action === "newline" ? newlineKeyLabels(map, hint) : context === "find" && action === "previous" ? findPreviousKeyLabels(map, hint) : labels(map, context, action);
-      if (keys.length === 0) continue;
+      if (keys.length === 0) {
+        // No key: the action's hint, drawn as in the palette, else nothing (spec tui-palette "Key help").
+        const route = hints[`${context}.${action}`];
+        if (route) items.push({ id: `help:${context}.${action}`, group: label, title: titles[action] ?? action, hint: route, groupNote: KEY_SCOPES[context] });
+        continue;
+      }
       items.push({ id: `help:${context}.${action}`, group: label, title: titles[action] ?? action, keys, groupNote: KEY_SCOPES[context] });
     }
   }

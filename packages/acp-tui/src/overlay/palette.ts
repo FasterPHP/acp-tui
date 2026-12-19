@@ -167,6 +167,8 @@ export interface PaletteState {
   readonly directories?: number;
   /** Routes for entries no key is bound to, by catalogue name (`paletteRoutes`). */
   readonly routes?: Readonly<Record<string, string>>;
+  /** Hints for entries no key and no route is bound to, by catalogue name (`paletteHints`). */
+  readonly hints?: Readonly<Record<string, string>>;
   /** What decides which entries can run now (`unavailable`); absent: every entry can. */
   readonly facts?: PaletteFacts;
 }
@@ -213,25 +215,56 @@ export function unavailable(name: string, facts: PaletteFacts): boolean {
   }
 }
 
-/** The pickers' route: a click on their pill (spec tui-layout "Config option pills"). */
+/** The pickers' hint: a click on their pill (spec tui-layout "Config option pills"). */
 export const PILL_CLICK_ROUTE = "click the pill";
 
 /**
  * How to reach the palette's keyless entries other than through the palette, shown in their key
- * column in place of keys: `Interrupt the turn` by the Esc key twice (once under the `single`
- * interrupt setting), and the three pickers by a click on their pill while the mouse reports
- * clicks. A route is something that performs exactly that entry: the cycle keys step to the next
- * value and do not open a picker, so they are shown on their own entries only, and the single
- * densities are gone (day-two-feedback task 13.7; spec tui-palette "Command palette overlay"). The
- * label comes from the key map in use, so a rebinding stays truthful, and a route whose key is
- * unbound is left out. The session list and the configuration's problems have none.
+ * column in place of keys, drawn as keys: `Interrupt the turn` by the Esc key twice (once under the
+ * `single` interrupt setting). A route is something that performs exactly that entry: the cycle
+ * keys step to the next value and do not open a picker, so they are shown on their own entries
+ * only, and the single densities are gone (day-two-feedback task 13.7; spec tui-palette "Command
+ * palette overlay"). The label comes from the key map in use, so a rebinding stays truthful, and a
+ * route whose key is unbound is left out. The routes that are not keys are `paletteHints`.
  */
 export function paletteRoutes(keyMap: KeyMap, options: { readonly interrupt: InterruptSetting; readonly mouse: string }): Record<string, string> {
   const routes: Record<string, string> = {};
   const esc = actionLabel(keyMap, "global", "escape");
   if (esc) routes["global.interrupt"] = options.interrupt === "single" ? esc : `${esc} ${esc}`;
-  if (options.mouse === "full") for (const action of Object.keys(PICKER_CATEGORIES)) routes[`global.${action}`] = PILL_CLICK_ROUTE;
   return routes;
+}
+
+/** The arguments a typed command takes, shown after its name in a hint (`/add-dir <path>`). */
+const HINT_ARGUMENTS: Readonly<Record<string, string>> = { "add-dir": " <path>", name: " <name>" };
+
+/**
+ * The click hints, by catalogue name: a click on a config option's pill for the three pickers, and
+ * a click on the status row's `config` module (as drawn, `configModule`) for the configuration's
+ * problems, each only while the mouse reports clicks (`full`; spec tui-palette "Every entry shows
+ * a key or a hint").
+ */
+export function clickHints(options: { readonly mouse: string; readonly configModule?: string | null }): Record<string, string> {
+  const hints: Record<string, string> = {};
+  if (options.mouse !== "full") return hints;
+  for (const action of Object.keys(PICKER_CATEGORIES)) hints[`global.${action}`] = PILL_CLICK_ROUTE;
+  if (options.configModule) hints["global.configProblems"] = `click ${options.configModule}`;
+  return hints;
+}
+
+/**
+ * The palette's hints (design D2 and decisions 1, 6 and 8 of `palette-keys-and-hints`): the typed
+ * form of each acp-tui slash command the menu lists (`/sessions`, `/add-dir <path>`), so a hint
+ * never names a command that would be sent as text, replaced by the click hint where there is one.
+ * An entry shows its hint only while no key and no key route is bound to it.
+ */
+export function paletteHints(
+  catalogue: readonly CatalogueEntry[],
+  state: SlashState,
+  options: { readonly mouse: string; readonly configModule?: string | null },
+): Record<string, string> {
+  const hints: Record<string, string> = {};
+  for (const { command, entry } of availableSlash(catalogue, state)) hints[entry.name] = `/${command.name}${HINT_ARGUMENTS[command.name] ?? ""}`;
+  return Object.assign(hints, clickHints(options));
 }
 
 /** The config option a picker command chooses: by category, else by id. */
@@ -470,6 +503,9 @@ export interface SlashState {
   readonly agentCommands: readonly string[];
   /** Routes for entries no key is bound to, as in `PaletteState`. */
   readonly routes?: Readonly<Record<string, string>>;
+  /** The click hints (`clickHints`) for entries no key is bound to; the menu never repeats a
+   *  typed command, which is the entry itself. */
+  readonly hints?: Readonly<Record<string, string>>;
 }
 
 /** The slash commands the menu lists: their action is registered (`catalogue`) and a picker has an
@@ -513,6 +549,7 @@ export function slashItems(catalogue: readonly CatalogueEntry[], state: SlashSta
     // heading cannot say where a conversation key works (task 13.11).
     keys: KEY_SCOPES[entry.context] === null ? entry.keys : [],
     route: entry.keys.length === 0 ? (state.routes?.[entry.name] ?? null) : null,
+    hint: entry.keys.length === 0 ? (state.hints?.[entry.name] ?? null) : null,
     action: { kind: "command", name: command.command, context: command.context },
   })).sort(byName);
 }
@@ -564,6 +601,8 @@ export function paletteItems(catalogue: readonly CatalogueEntry[], state: Palett
   const pickedIds = new Set<string>();
   // A route only for an entry without keys (a key bound to `interrupt` replaces `esc esc`).
   const routeOf = (entry: CatalogueEntry): string | null => (entry.keys.length === 0 ? (state.routes?.[entry.name] ?? null) : null);
+  // A hint only for an entry with neither keys nor a key route.
+  const hintOf = (entry: CatalogueEntry): string | null => (entry.keys.length === 0 && routeOf(entry) === null ? (state.hints?.[entry.name] ?? null) : null);
   for (const { context, label, only, except } of PALETTE_GROUPS) {
     for (const action of PALETTE_COMMANDS[context] ?? []) {
       if ((only && !only.includes(action)) || except?.includes(action)) continue;
@@ -581,6 +620,7 @@ export function paletteItems(catalogue: readonly CatalogueEntry[], state: Palett
           keys: entry.keys,
           groupNote: KEY_SCOPES[context],
           route: routeOf(entry),
+          hint: hintOf(entry),
           action: { kind: "command", name: entry.name, context },
         });
         continue;
@@ -603,6 +643,7 @@ export function paletteItems(catalogue: readonly CatalogueEntry[], state: Palett
         keys: entry.keys,
         groupNote: KEY_SCOPES[context],
         route: routeOf(entry),
+        hint: hintOf(entry),
         ...(state.facts && unavailable(entry.name, state.facts) ? { muted: true } : {}),
         action: { kind: "command", name: entry.name, context },
       });

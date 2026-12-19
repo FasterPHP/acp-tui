@@ -81,6 +81,7 @@ import { spanStyle as toSpan } from "../theme/index.ts";
 import { testHooks } from "../renderer/test-hooks.ts";
 import type { DebugLogger } from "../log.ts";
 import type { ConfigChoiceAsk, ConfigChoiceQuestion } from "../session/provider-choice.ts";
+import { useChrome } from "../layout/chrome-context.ts";
 import { helpItems } from "./help.ts";
 import { problemDetail, problemItems } from "./problems.ts";
 import { filterItems, firstActive, moveSelection, overlayLayout, pageSelection, PICKER_FILTER_ABOVE, type ListItem, type OverlaySegment } from "./list.ts";
@@ -95,6 +96,8 @@ import {
   nextChoice,
   noOptionNotice,
   paletteItems,
+  paletteHints,
+  clickHints,
   paletteRoutes,
   PICKER_CATEGORIES,
   pickerItems,
@@ -222,6 +225,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const { store, actions, theme, config, wheel } = useApp();
   const { keymap, keyMap, controller } = useKeys();
   const dims = useTerminalDimensions();
+  const chrome = useChrome();
 
   const [mode, setMode] = createSignal<Mode | null>(null);
   const [filter, setFilter] = createSignal("");
@@ -274,6 +278,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
         permissionOptions: permissionOptions(),
         directories: store.session.additionalDirectories?.length ?? 0,
         routes: paletteRoutes(keyMap, { interrupt: controller.interrupt, mouse: store.ui.mouse }),
+        hints: paletteHints(catalogue(), slashState(), hintOptions()),
         // Whether a turn runs is read live, the rest as the palette opened (task 13.12).
         facts: { ...opened(), idle: store.session.state === "idle" } satisfies PaletteFacts,
       }),
@@ -287,10 +292,13 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
 
   // What decides acp-tui's slash commands: the registered commands, the agent's options and the
   // names the agent advertises (its entry wins).
+  const hintOptions = () => ({ mouse: store.ui.mouse, configModule: chrome?.configModule() ?? null });
   const slashState = (): SlashState => ({
     configOptions: options(),
     agentCommands: agentCommandNames(store.session.commands),
     routes: paletteRoutes(keyMap, { interrupt: controller.interrupt, mouse: store.ui.mouse }),
+    // The menu's entries are the typed commands, so it shows the click hints only.
+    hints: clickHints(hintOptions()),
   });
 
   // The slash menu (`/`): the agent's commands first, under no header (the title says what they
@@ -395,7 +403,7 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
 
   const helpSource: ListSource = {
     title: () => "Keys",
-    items: () => helpItems(keyMap, dims().width - 4),
+    items: () => helpItems(keyMap, dims().width - 4, undefined, paletteHints(catalogue(), slashState(), hintOptions())),
     filter: () => true,
     placeholder: "type to filter keys",
     grouped: true,

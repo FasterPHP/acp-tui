@@ -10,7 +10,7 @@ import { displayWidth } from "../../src/layout/segments.ts";
 import { filterItems, firstActive, listRows, moveSelection, overlayLayout, pageSelection, scrollOffset, type ListItem, type OverlayView } from "../../src/overlay/list.ts";
 import { itemUnder, listPointer } from "../../src/overlay/pointer.ts";
 import { problemDetail, problemItems, problemsRoute } from "../../src/overlay/problems.ts";
-import { agentItems, configFor, LEGACY_MODE_ID, LEGACY_MODEL_ID, nextChoice, paletteItems, paletteRoutes, pickerItems, pickerOptions } from "../../src/overlay/palette.ts";
+import { agentItems, clickHints, configFor, LEGACY_MODE_ID, LEGACY_MODEL_ID, nextChoice, paletteItems, paletteRoutes, pickerItems, pickerOptions } from "../../src/overlay/palette.ts";
 
 const item = (id: string, group: string | null, extra: Partial<ListItem> = {}): ListItem => ({ id, group, title: id, ...extra });
 const text = (row: { text: string }[]) => row.map((s) => s.text).join("");
@@ -363,39 +363,42 @@ describe("palette and picker entries", () => {
     // `Choose the mode` is left out: the agent reports no mode option.
   });
 
-  test("routes for the keyless entries (task 12.7): from the key map in use, so a rebinding stays truthful; none for the session list", () => {
+  test("routes for the keyless entries (task 12.7): from the key map in use, so a rebinding stays truthful; the pickers' click is a hint, not a route", () => {
     const routes = paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "full" });
-    // Only what performs exactly that entry (day-two-feedback task 13.7): the cycle keys step to the
-    // next value and stay on their own entries, and the three pickers open by a click on their pill.
-    expect(routes).toEqual({
-      "global.interrupt": "esc esc",
+    // Only the key route is left in `routes` (palette-keys-and-hints): the click on a pill is a
+    // hint (`clickHints`), drawn apart from keys.
+    expect(routes).toEqual({ "global.interrupt": "esc esc" });
+    expect(clickHints({ mouse: "full" })).toEqual({
       "global.pickMode": "click the pill",
       "global.pickThoughtLevel": "click the pill",
       "global.pickModel": "click the pill",
     });
-    expect(routes["global.sessions"]).toBeUndefined();
-    expect(routes["global.configProblems"]).toBeUndefined();
-    // One Esc under `single`; no click route while the mouse reports no clicks.
+    expect(clickHints({ mouse: "wheel" })).toEqual({});
+    expect(clickHints({ mouse: "off", configModule: "config 2" })).toEqual({});
+    expect(clickHints({ mouse: "full", configModule: "config 2" })["global.configProblems"]).toBe("click config 2");
+    // One Esc under `single`.
     expect(paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "single", mouse: "off" })).toMatchObject({ "global.interrupt": "esc" });
-    expect(paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "wheel" })["global.pickModel"]).toBeUndefined();
     // Rebound: the interrupt's route follows the escape key; the cycle keys never become a route.
     const rebound = loadKeyMap({ global: { "ctrl+t": null, "meta+e": "cycleThoughtLevel", "shift+tab": null, escape: null, "ctrl+g": "escape" } });
     const moved = paletteRoutes(rebound, { interrupt: "double", mouse: "full" });
     expect(moved["global.interrupt"]).toBe("ctrl+g ctrl+g");
-    expect(moved["global.pickThoughtLevel"]).toBe("click the pill");
-    // In the palette: the route in the key column of an entry with no keys, never over its keys.
+    // In the palette: the route in the key column of an entry with no keys, never over its keys; the
+    // hint only where there is neither.
     const mode: SessionConfigOption = { id: "mode", type: "select", name: "Mode", category: "mode", currentValue: "a", options: [{ value: "a", name: "Auto" }] };
     const entries = [
       ...catalogue,
       { name: "global.interrupt", context: "global", action: "interrupt", title: "Interrupt the turn", keys: [] },
       { name: "global.sessions", context: "global", action: "sessions", title: "Open the session list", keys: [] },
     ] as CatalogueEntry[];
-    const items = paletteItems(entries, { configOptions: [model, mode], mouse: "full", permissionOptions: [], routes });
+    const items = paletteItems(entries, { configOptions: [model, mode], mouse: "full", permissionOptions: [], routes, hints: { ...clickHints({ mouse: "full" }), "global.interrupt": "/never" } });
     const route = (title: string) => items.find((i) => i.title === title)?.route ?? null;
+    const hint = (title: string) => items.find((i) => i.title === title)?.hint ?? null;
     expect(route("Interrupt the turn")).toBe("esc esc");
-    expect(route("Choose the mode")).toBe("click the pill");
-    expect(route("Choose the model")).toBe("click the pill");
-    expect(route("Open the session list")).toBeNull();
+    expect(hint("Interrupt the turn")).toBeNull();
+    expect(route("Choose the mode")).toBeNull();
+    expect(hint("Choose the mode")).toBe("click the pill");
+    expect(hint("Choose the model")).toBe("click the pill");
+    expect(hint("Open the session list")).toBeNull();
     expect(route("Turn mouse reporting off or on")).toBeNull();
   });
 

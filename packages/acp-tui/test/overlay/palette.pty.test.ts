@@ -71,7 +71,10 @@ const sent = (run: ChromeRun, text: string): boolean => {
 /** Every row a list shows from its first to its last page (PgDn until it stops moving). */
 async function allRows(s: PtySession, title: string | RegExp): Promise<string[]> {
   const seen: string[] = [];
-  for (let i = 0; i < 40; i++) {
+  // A page that does not scroll may still have moved the selection to its last row, so the end is
+  // two presses in a row that change nothing.
+  let still = 0;
+  for (let i = 0; i < 40 && still < 2; i++) {
     const page = listRows(s, title);
     for (const row of page) if (!seen.includes(row)) seen.push(row);
     const before = page.join("\n");
@@ -80,7 +83,7 @@ async function allRows(s: PtySession, title: string | RegExp): Promise<string[]>
       () => true,
       () => false,
     );
-    if (!moved) break;
+    still = moved ? 0 : still + 1;
   }
   return seen;
 }
@@ -676,7 +679,8 @@ describe("the lists after Marcus's look (task 12.7)", () => {
       expect(all).toContainEqual(expect.stringMatching(entry));
     }
     expect(all.filter((r) => r.startsWith("Density:"))).toEqual([]);
-    expect(all).toContain("Open the session list");
+    // A keyless entry shows its hint, the typed command (palette-keys-and-hints).
+    expect(all).toContainEqual(expect.stringMatching(/^Open the session list +\/sessions$/));
   }, 30000);
 
   test("Routes follow the key map: with the mode on Alt+M and Shift+Tab unbound, and the mouse off, the mode cycle shows Alt+M and the pickers no route", async () => {
@@ -694,8 +698,9 @@ describe("the lists after Marcus's look (task 12.7)", () => {
     await run.s.flush();
     const rows = listRows(run.s, "Commands");
     expect(rows).toContainEqual(expect.stringMatching(/^Next mode +alt\+m$/));
-    expect(rows).toContainEqual(expect.stringMatching(/^Choose the mode +Ask$/));
-    expect(rows).toContainEqual(expect.stringMatching(/^Choose the model +Fake Aurora$/));
+    // Without clicks the pickers show their typed commands as hints.
+    expect(rows).toContainEqual(expect.stringMatching(/^Choose the mode +Ask +\/mode$/));
+    expect(rows).toContainEqual(expect.stringMatching(/^Choose the model +Fake Aurora +\/model$/));
   }, 20000);
 
   test("Sections apart: with an empty filter the first group header is the list's first row and every later header has exactly one blank row above it", async () => {
@@ -738,12 +743,12 @@ describe("the lists after Marcus's second look (task 12.8)", () => {
     run.s.sendKeys({ text: "session" });
     await run.s.waitFor(() => /^› session/.test(inner(boxRows(run.s, "Commands")[1] ?? "")), 3000);
     // The filtered list in full: under ConPTY a frame can arrive in parts.
-    await run.s.waitFor(() => listRows(run.s, "Commands").some((r) => r === "Open the session list"), 3000);
+    await run.s.waitFor(() => listRows(run.s, "Commands").some((r) => r.startsWith("Open the session list")), 3000);
     await run.s.flush();
     const shown = listRows(run.s, "Commands").filter((r) => r !== "");
     // Headers are kept above their matching entries, and are never matched themselves.
     expect(shown[0]).toBe("Session");
-    expect(shown).toContainEqual(expect.stringMatching(/^Open the session list$/));
+    expect(shown).toContainEqual(expect.stringMatching(/^Open the session list +\/sessions$/));
     shown.forEach((row, i) => {
       if (PALETTE_HEADERS.includes(row)) {
         // A header is followed by an entry of its own group that matches.
