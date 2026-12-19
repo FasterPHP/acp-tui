@@ -90,8 +90,8 @@ describe("Alternatives for keys an IDE keeps (task 3.8)", () => {
     expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+return", "shift+f3"]);
     // palette-keys-and-hints (key probe, 19 December 2026): F1 is kept by macOS on Marcus's Mac for both
     // PhpStorm engines; classic PhpStorm keeps Alt+Shift+C and F4, Zed keeps F4, F5 and Ctrl+N, and
-    // IntelliJ keeps Alt+Shift+C and Ctrl+N. None of the last four is a default key.
-    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+n", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+shift+c", "shift+f3"]);
+    // IntelliJ keeps Alt+Shift+C and Ctrl+N, and swallows Alt+Shift+G (task 8.3). None of the last four is a default key.
+    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+n", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+shift+c", "meta+shift+g", "shift+f3"]);
   });
 
   test("Recorded table checked: every kept key bound by default has its listed alternatives bound or in the palette", () => {

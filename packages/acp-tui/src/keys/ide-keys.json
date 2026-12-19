@@ -376,6 +376,9 @@
         {"key": "meta+c", "bytes": "ESC c in 1.24, CSI 99 ; 3 u in 1.25", "note": "one pane and two (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
         {"key": "meta+m", "bytes": "ESC m in 1.24, CSI 109 ; 3 u in 1.25"},
         {"key": "meta+s", "bytes": "ESC s in 1.24, CSI 115 ; 3 u in 1.25"},
+        {"key": "meta+f", "bytes": "ESC f in 1.24, CSI 102 ; 3 u in 1.25", "note": "Alt+F, one pane palette-keys-and-hints task 8.3, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, IDE checks: Windows)"},
+        {"key": "meta+g", "bytes": "ESC g in 1.24, CSI 103 ; 3 u in 1.25"},
+        {"key": "meta+shift+g", "bytes": "ESC G in 1.24 (parsed as `G` with meta and shift), CSI 103 : 71 ; 4 u in 1.25"},
         { "key": "shift+tab", "bytes": "CSI Z" },
         { "key": "ctrl+t", "bytes": "0x14" },
         { "key": "o", "bytes": "o" },
@@ -462,6 +465,8 @@
         {"key": "meta+c", "bytes": "ESC c", "note": "no main-menu mnemonic opened (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
         {"key": "meta+m", "bytes": "ESC m"},
         {"key": "meta+s", "bytes": "ESC s"},
+        {"key": "meta+f", "bytes": "ESC f", "note": "no File menu opened (palette-keys-and-hints task 8.3, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, IDE checks: Windows))"},
+        {"key": "meta+g", "bytes": "ESC g"},
         { "key": "meta+return", "bytes": "ESC CR", "note": "Shift+Enter and Alt+Enter alike, in every mode (windows-newline-keys section 3): acp-tui's newline" },
         { "key": "linefeed", "bytes": "0x0a", "note": "Ctrl+J; Ctrl+Enter is a plain CR here, which sends" },
         { "key": "ctrl+d", "bytes": "0x04" },
@@ -480,6 +485,11 @@
         { "key": "shift+f3", "bytes": "CSI 1 ; 2 R" }
       ],
       "kept": [
+        {
+          "key": "meta+shift+g",
+          "how": "Alt+Shift+G sends nothing on stdin in IntelliJ and no visible action followed, so the terminal swallows it (palette-keys-and-hints task 8.3, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, IDE checks: Windows))",
+          "alternatives": [{ "key": "meta+return", "context": "find", "action": "previous" }, { "palette": "global.findPrevious" }]
+        },
         {
           "key": "meta+shift+c",
           "how": "Alt+Shift+C opens IntelliJ's Local History tool window and sends nothing on stdin (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); not a default key",
