@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
+
+You can now name a session with `/name`, which shows in the terminal title with its busy and attention markers (renaming an IDE tab hides them) and in the session list. The conversation's jumps have keys again (`alt+up` and `alt+down`, with Shift for tool calls), and every command palette entry shows a key or a hint, with new keys to copy the last answer (`alt+c`, `alt+m` as Markdown), open the session list (`alt+s`) and find (`alt+/`). Find now scrolls to and highlights hits inside tool output.
 
 ### Breaking changes
 
