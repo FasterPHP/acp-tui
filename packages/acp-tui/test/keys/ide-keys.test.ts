@@ -87,11 +87,13 @@ describe("Alternatives for keys an IDE keeps (task 3.8)", () => {
     // paste, its own commands and Ctrl+C with a selection; IntelliJ's terminal on Windows keeps what
     // PhpStorm's reworked terminal does, minus the Mac's Cmd keys and with Ctrl+Shift+C and
     // Ctrl+Shift+Z arriving unshifted.
-    expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+return", "shift+f3"]);
+    expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+down", "meta+return", "meta+shift+down", "meta+shift+up", "meta+up", "shift+f3"]);
     // palette-keys-and-hints (key probe, 19 December 2026): F1 is kept by macOS on Marcus's Mac for both
     // PhpStorm engines; classic PhpStorm keeps Alt+Shift+C and F4, Zed keeps F4, F5 and Ctrl+N, and
     // IntelliJ keeps Alt+Shift+C and Ctrl+N, and swallows Alt+Shift+G (task 8.3). None of the last four is a default key.
-    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+n", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+shift+c", "meta+shift+g", "shift+f3"]);
+    // Alt+Up, Alt+Down and Alt+Shift+Up and Down on Windows (session-name-and-jump-keys task 6.4): Windows Terminal
+    // keeps all four when the tab has two panes; IntelliJ drops Shift from the Alt+Shift pair.
+    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+n", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+shift+c", "meta+shift+down", "meta+shift+g", "meta+shift+up", "shift+f3"]);
   });
 
   test("Recorded table checked: every kept key bound by default has its listed alternatives bound or in the palette", () => {

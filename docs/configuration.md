@@ -993,6 +993,9 @@ PhpStorm, Zed and Windows Terminal keep some keys for themselves, so they never 
 | Windows Terminal | `shift+f3` | Arrives in a form OpenTUI takes for a cursor report | Shift+Enter (1.25) or Ctrl+Enter (1.24) in the find bar; the palette's previous hit |
 | Windows Terminal | `ctrl+c` | Windows Terminal's Copy while it holds a selection of its own (Shift+drag); it reaches acp-tui otherwise | the palette's copy |
 | Windows Terminal | `ctrl+shift+p`, `ctrl+shift+t`, `ctrl+shift+w`, `ctrl+tab`, `ctrl+,` | Windows Terminal's command palette, new tab, close pane, next tab and settings (bound to nothing in acp-tui) | none needed |
+| Windows Terminal (two or more panes in the tab) | `alt+up`, `alt+down` | Windows Terminal's `moveFocus` takes them and nothing reaches acp-tui; with one pane they arrive and jump | the palette's `Previous prompt` and `Next prompt` |
+| Windows Terminal (two or more panes in the tab) | `alt+shift+up`, `alt+shift+down` | Windows Terminal's `resizePane` takes them and resizes the pane; with one pane they arrive and jump | the palette's `Previous tool call` and `Next tool call` |
+| IntelliJ IDEA on Windows | `alt+shift+up`, `alt+shift+down` | Arrive as Alt+Up and Alt+Down (Shift dropped), so they jump to the previous and next prompt, never to a tool call | the palette's `Previous tool call` and `Next tool call` |
 
 Shift+Enter is the newline key everywhere tested (PhpStorm and IntelliJ send `ESC CR`, Zed `\n`, and a terminal that answers the kitty keyboard query sends `CSI 13;2u`, as Windows Terminal 1.25 does), with Ctrl+J as a fallback where the terminal passes it. Ctrl+Enter is a newline key too (Windows Terminal sends a line feed for it in 1.24 and `CSI 13;5u` in 1.25; IntelliJ and PhpStorm send a plain Enter, which sends). Windows Terminal 1.24 and older cannot tell Shift+Enter from Enter, so there the splash and key help name `ctrl+enter` instead.
 
