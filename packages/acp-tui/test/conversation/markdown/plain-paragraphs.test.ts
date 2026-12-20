@@ -14,6 +14,9 @@ const { generateLongSessionItems } = (await import(join(import.meta.dir, "../../
 
 const lexed = (text: string) => projectMessage(text, DEFAULT_GLYPHS, false, false);
 const fast = (text: string) => projectMessage(text, DEFAULT_GLYPHS, false, true);
+// A tool's text: a single newline is a line break (card.ts), so the projection keeps the lines.
+const lexedHard = (text: string) => projectMessage(text, DEFAULT_GLYPHS, false, false, true);
+const fastHard = (text: string) => projectMessage(text, DEFAULT_GLYPHS, false, true, true);
 
 const ACCEPTED: readonly string[] = [
   "",
@@ -66,7 +69,13 @@ describe("plainParagraphs: plain text projected without lexing", () => {
     for (const text of ACCEPTED) {
       expect(plainParagraphs(text), JSON.stringify(text)).not.toBeNull();
       expect(fast(text)).toEqual(lexed(text));
+      expect(fastHard(text)).toEqual(lexedHard(text));
     }
+  });
+
+  test("with hard breaks (a tool's text) the lines are kept, joined by line breaks", () => {
+    expect(fastHard("output line 1\noutput line 2\n\nnext").text).toBe("output line 1\noutput line 2\n\nnext");
+    expect(fast("output line 1\noutput line 2").text).toBe("output line 1 output line 2");
   });
 
   test("texts with Markdown in them are left to marked", () => {
@@ -83,6 +92,7 @@ describe("plainParagraphs: plain text projected without lexing", () => {
       if (!plainParagraphs(text)) continue;
       accepted += 1;
       expect(fast(text)).toEqual(lexed(text));
+      expect(fastHard(text)).toEqual(lexedHard(text));
     }
     // Command output and search results are plain; PHP files (with `$`) are not.
     expect(accepted).toBeGreaterThan(total / 3);
@@ -103,6 +113,7 @@ describe("plainParagraphs: plain text projected without lexing", () => {
       if (!plainParagraphs(text)) continue;
       accepted += 1;
       expect(fast(text), JSON.stringify(text)).toEqual(lexed(text));
+      expect(fastHard(text), JSON.stringify(text)).toEqual(lexedHard(text));
     }
     expect(accepted).toBeGreaterThan(100);
   });

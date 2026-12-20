@@ -15,9 +15,10 @@ import { projectMessage, type MessageProjection, type ProjectedKind } from "../c
 /** What a projected block holds. */
 export type MarkdownBlockKind = ProjectedKind;
 
-/** The projection of an agent message's Markdown `source`. */
-export function markdownProjection(source: string, cache = true): MessageProjection {
-  return projectMessage(source, LIVE_GLYPHS, cache);
+/** The projection of an agent message's Markdown `source`; with `hardBreaks`, of a tool's text,
+ *  whose single newlines are line breaks (conversation/card.ts). */
+export function markdownProjection(source: string, cache = true, hardBreaks = false): MessageProjection {
+  return projectMessage(source, LIVE_GLYPHS, cache, true, hardBreaks);
 }
 
 /** The projection's text alone. */

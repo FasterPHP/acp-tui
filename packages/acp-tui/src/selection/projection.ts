@@ -265,7 +265,8 @@ export function projectItem(item: Item): Projection {
               b.markdown({ text: view.code, blocks: [{ index: 0, kind: "code", start: 0, end: view.code.length, lang: "" }] }, index);
               break;
             }
-            const projection = markdownProjection(content.text, item.status !== "live");
+            // Drawn with each line on a row of its own (card.ts `textPart`): projected the same way.
+            const projection = markdownProjection(content.text, item.status !== "live", true);
             if (projection.text === "") b.block("output", [""], index);
             else b.markdown(projection, index);
             break;
