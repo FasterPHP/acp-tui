@@ -202,9 +202,9 @@ describe("command palette (task 13.2; mvp-chrome-and-keys tasks 6.1 and 6.2, wit
     for (const header of headers.filter((h) => h !== permissionHeading)) expect(all).toContain(header);
     for (const entry of [
       /^Turn mouse reporting off or on +full {2}f2$/,
-      // Keyless entries show their route; the session list has none (task 12.7).
+      // Keyless entries show their route, or their hint (palette-keys-and-hints); the session list has Alt+S.
       /^Interrupt the turn +esc esc$/,
-      /^Open the session list$/,
+      /^Open the session list +alt\+s$/,
       /^Next mode +shift\+tab$/,
       /^Next thinking level +ctrl\+t$/,
       /^Key help +f1$/,

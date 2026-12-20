@@ -105,6 +105,7 @@ export const PROSE: readonly TokenName[] = [
 export const MUTED: readonly TokenName[] = [
   "muted",
   "hint",
+  "route",
   "thought",
   "markdown.quote",
   "markdown.strike",

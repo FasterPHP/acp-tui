@@ -708,6 +708,10 @@
                   "description": "key hints bar",
                   "$ref": "#/$defs/textTokenValue"
                 },
+                "route": {
+                  "description": "a hint in the key column of the palette's lists and key help: a typed command or a click (muted italic by default)",
+                  "$ref": "#/$defs/textTokenValue"
+                },
                 "warning": {
                   "description": "warnings, exit-armed hint",
                   "$ref": "#/$defs/textTokenValue"

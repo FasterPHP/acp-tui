@@ -406,6 +406,16 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "ctrl+f": "find",
     f3: "findNext",
     "shift+f3": "findPrevious",
+    // palette-keys-and-hints (design decision 14): on a Mac every function key but F5 and F6 is
+    // macOS's, with any modifier, and Ctrl+F is PhpStorm's, so none of the three above reaches
+    // acp-tui there. Alt+/, Alt+G and Alt+Shift+G reach PhpStorm reworked (kitty), Zed and foot;
+    // classic PhpStorm sends Alt+/ and Alt+G (`ESC /`, `ESC g`) and types a character for
+    // Alt+Shift+G, so `findPrevious` has no key there (Shift+Enter in the find bar, or the palette).
+    // Not Alt+F: PhpStorm on a Mac sends Option+Right as `ESC f`, the prompt box's word-forward
+    // (Alt+Left is `ESC b`), so a global Alt+F stole the word movement (design decision 14).
+    "meta+/": "find",
+    "meta+g": "findNext",
+    "meta+shift+g": "findPrevious",
     "shift+tab": "cycleMode",
     "ctrl+t": "cycleThoughtLevel",
     f1: "keyHelp",
@@ -425,6 +435,14 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "super+down": "nextPrompt",
     "shift+super+up": "previousTool",
     "shift+super+down": "nextTool",
+    // palette-keys-and-hints (design decisions 3 and 4; probe: docs/mvp-notes/palette-keys-and-hints.md):
+    // Alt+C and Alt+M copy the last answer as plain text and as Markdown, Alt+S opens the session list.
+    // All three reach every terminal probed (foot, Zed, Windows Terminal 1.24 and 1.25, IntelliJ on
+    // Windows, PhpStorm reworked and classic on a Mac with Option as Meta off). Alt+Shift+C is not a
+    // default: classic PhpStorm and IntelliJ keep it (Local History).
+    "meta+c": "copyItem",
+    "meta+m": "copyItemMarkdown",
+    "meta+s": "sessions",
   },
   prompt: {
     return: "submit",

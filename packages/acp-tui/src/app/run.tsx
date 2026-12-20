@@ -65,6 +65,7 @@ import {
   type Lifecycle,
   type Repainter,
 } from "../renderer/index.ts";
+import { installAltSlash } from "../renderer/alt-slash.ts";
 import { installBareCsiR } from "../renderer/bare-csi-r.ts";
 import { installCtrlBreakKey } from "../renderer/ctrl-break-key.ts";
 import { installDoubleEsc } from "../renderer/double-esc.ts";
@@ -563,6 +564,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
           const jediterm = installJediTermFilter(renderer);
           // A bare `CSI R` is F3 (one PhpStorm tab sent it so; mvp-conversation D8).
           installBareCsiR(renderer);
+          // `ESC /` (Alt+/ without the kitty flags) is the find key (palette-keys-and-hints decision 14).
+          installAltSlash(renderer);
           terminalSignals.install(renderer);
           // Two ESC bytes in one read are two Esc presses, not Alt+Esc (mvp-chrome-and-keys D11).
           installDoubleEsc(renderer);

@@ -55,7 +55,10 @@
 //   (`direction`, `index`, `hits`, `searchMs`), `shown` (`index`, `ms` from
 //   the key to the frame whose post-process drew the hit in the viewport,
 //   `frames`, `scrolls`, `mapped`: false when the hit's row could not be
-//   found and the item's reveal is all there is) and `close` (`how`), and
+//   found and the item's reveal is all there is, with `shape`: the item's
+//   kind, a tool call's kind, the projection block's kind, its content index
+//   and how that content is drawn, so a log names the output shape whose
+//   rows do not map) and `close` (`how`), and
 //   `warm` (`items`, `ms`) when the projections computed ahead of a search
 //   (src/find/warm.ts) have caught up with the items.
 // - The first search's cost (tui-find "Search cost"): every item's
@@ -87,7 +90,8 @@ import type { Focus } from "../layout/view.ts";
 import { spanStyle } from "../theme/index.ts";
 import { colourQuad, conversationBoxFinder, hasBackground, isItemNode, itemIdOf, RowMaps, visitViewportCells } from "../selection/cells.ts";
 import { conversationMarkdown } from "../selection/export.ts";
-import { ProjectionCache } from "../selection/projection.ts";
+import { blockAt, ProjectionCache } from "../selection/projection.ts";
+import { toolTextView } from "../conversation/tool-text.ts";
 import { barHints, barRow, pasteQuery } from "./bar.ts";
 import { writeExport } from "./export-file.ts";
 import { FindIndex, firstHitFrom, stepHit, type FindHit, type FindResult } from "./index.ts";
@@ -214,6 +218,22 @@ function FindLayer(props: { state: FindState }): JSX.Element {
   const itemOf = (id: string): Item | undefined => snapshot().items.get(id);
   const handle = (): ConversationFindHandle | null => controller.conversation()?.find ?? null;
   const log = (fields: Record<string, unknown>) => logger?.log({ event: "find", ...fields });
+  /** What an unmapped hit lies in, for the log (no text): the item's kind, a tool call's kind,
+   *  the projection block's kind and content index, and how that content is drawn. */
+  const shapeOf = (hit: FindHit): Record<string, unknown> => {
+    const item = itemOf(hit.itemId);
+    if (!item) return {};
+    const block = blockAt(projections.get(item), hit.start);
+    const out: Record<string, unknown> = { item: item.kind, block: block?.kind ?? null };
+    if (item.kind === "tool_call") {
+      out["toolKind"] = item.toolKind;
+      if (block?.content !== undefined) {
+        out["content"] = block.content;
+        out["view"] = toolTextView(item, block.content).kind;
+      }
+    }
+    return { shape: out };
+  };
 
   let saved: ReadingPosition | null = null;
   let returnFocus: Focus = "prompt";
@@ -544,13 +564,13 @@ function FindLayer(props: { state: FindState }): JSX.Element {
       } else if (node.y < vp.y + vp.height && node.y + node.height > vp.y && ++p.unmapped > 10) {
         // The item is on screen but no drawn row shows the hit (a gap in the row maps).
         pending = null;
-        log({ action: "shown", index: p.index, ms: round(performance.now() - p.t0), frames: p.frames, scrolls: p.scrolls, mapped: false });
+        log({ action: "shown", index: p.index, ms: round(performance.now() - p.t0), frames: p.frames, scrolls: p.scrolls, mapped: false, ...shapeOf(p.hit) });
         return;
       }
     }
     if (p.frames >= SHOW_FRAMES) {
       pending = null;
-      log({ action: "shown", index: p.index, ms: round(performance.now() - p.t0), frames: p.frames, scrolls: p.scrolls, mapped: false, gaveUp: true });
+      log({ action: "shown", index: p.index, ms: round(performance.now() - p.t0), frames: p.frames, scrolls: p.scrolls, mapped: false, gaveUp: true, ...shapeOf(p.hit) });
       return;
     }
     // Keep frames coming until the item is mounted and drawn (a render requested during this

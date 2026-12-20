@@ -20,12 +20,15 @@
 // says, and the screen adds them to the rows the blocks report. When the rows
 // run short, they give way in `SPACING_ORDER` before the card's content (its
 // claim, `BlockProps.onClaim`) is cut or the conversation goes below its keep.
+import type { MouseEvent, TextRenderable } from "@opentui/core";
 import { Dynamic, useTerminalDimensions } from "@opentui/solid";
+import { isPrimaryPress } from "../renderer/mouse.ts";
 import { createEffect, createMemo, createSignal, For, Show, type JSX } from "solid-js";
 import { createStore } from "solid-js/store";
 import type { ResolvedTheme } from "../theme/index.ts";
 import {
   layoutBar,
+  moduleAt,
   restingBudget,
   spacing,
   type BlockName,
@@ -85,6 +88,8 @@ export interface ScreenProps {
   theme: ResolvedTheme;
   /** One component per block name. */
   blocks: Record<BlockName, BlockComponent>;
+  /** A primary click on a bar module that takes one (`config`), while the mouse reports clicks. */
+  onModule?: (module: string) => void;
 }
 
 /** The prompt box's frame: its top and bottom borders. */
@@ -98,13 +103,29 @@ export const PROMPT_PADDING_ROWS = 1;
 export const ACTIVITY_LINE_ROWS = 1;
 
 /** One bar row on the `status.bg` surface; takes no row while no module shows anything. */
-export function Bar(props: { bar: ResolvedBar; view: SessionView; theme: ResolvedTheme; width: number; onHeight?: (rows: number) => void }) {
+export function Bar(props: {
+  bar: ResolvedBar;
+  view: SessionView;
+  theme: ResolvedTheme;
+  width: number;
+  onHeight?: (rows: number) => void;
+  /** A primary click on a module that takes one (`config`); only while the mouse reports clicks. */
+  onModule?: (module: string) => void;
+}) {
   const row = createMemo(() => layoutBar(props.bar, props.view, props.width));
   createEffect(() => props.onHeight?.(row().segments.length > 0 ? 1 : 0));
+  let line: TextRenderable | undefined;
+  const click = (event: MouseEvent) => {
+    if (!props.onModule || props.view.mouse !== "full" || !isPrimaryPress(event)) return;
+    const module = moduleAt(row().segments, event.x - (line?.x ?? 0));
+    if (module === null) return;
+    event.stopPropagation();
+    props.onModule(module);
+  };
   return (
     <Show when={row().segments.length > 0}>
       <box height={1} flexShrink={0} backgroundColor={props.theme.color("status.bg")}>
-        <text wrapMode="none" {...props.theme.text("status.fg")}>
+        <text ref={(r: TextRenderable) => (line = r)} onMouseDown={click} wrapMode="none" {...props.theme.text("status.fg")}>
           <For each={row().segments}>{(s) => <span style={props.theme.text(s.token)}>{s.text}</span>}</For>
         </text>
       </box>
@@ -237,7 +258,7 @@ export function Screen(props: ScreenProps) {
           // keeps them mounted (the conversation keeps its reading position); bars are remounted.
           if (region.kind === "spacer") return blank(region.rows);
           if (region.kind === "bar") {
-            return <Bar bar={region} view={props.view} theme={props.theme} width={dims().width} onHeight={report} />;
+            return <Bar bar={region} view={props.view} theme={props.theme} width={dims().width} onHeight={report} {...(props.onModule ? { onModule: props.onModule } : {})} />;
           }
           const block = (
             <Dynamic

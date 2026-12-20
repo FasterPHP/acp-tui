@@ -125,6 +125,14 @@ export interface Row {
   readonly labelInset?: number;
   /** A row of decoration only (a rule, a table border), left out of the projection. */
   readonly decorative?: boolean;
+  /**
+   * A row of a table inside a quote or a list item (blocks.ts `renderBlocks`): the table's own
+   * projection (table.ts `tableProjection`), which its spans' `at` places are offsets into. The
+   * projection reads it whole at the table's first projected row (`first`) and nothing else from
+   * the table's rows (a quote bar or list indent beside them is decoration), so it does not depend
+   * on the width the table was drawn at (a grid or records).
+   */
+  readonly table?: { readonly projection: string; readonly first: boolean };
 }
 
 /** The glyphs Markdown is drawn with (`conversation/glyphs.ts` holds the sets). */
@@ -182,6 +190,13 @@ export function projectRows(rows: readonly Row[]): string {
   let first = true;
   for (const row of rows) {
     if (row.decorative) continue;
+    if (row.table) {
+      if (!row.table.first) continue;
+      if (!first) out += "\n";
+      out += row.table.projection;
+      first = false;
+      continue;
+    }
     if (!first) out += row.joined ?? "\n";
     for (const s of row.spans) out += s.projection ?? s.text;
     first = false;

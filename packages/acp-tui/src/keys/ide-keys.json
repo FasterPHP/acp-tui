@@ -1,5 +1,5 @@
 {
-  "source": "docs/phase-1a-spike-report.md, S1 task 10.5 key tables (PhpStorm reworked and classic in session A1, Zed 1.18.1 in session B1, 2 to 4 October 2026), with design D11's alternatives table (mvp-chrome-and-keys). Keys are in the key map's normalised spelling. Checked by the key probe of mvp-chrome-and-keys task 8.1 (11 October 2026, at 7524af0, the probe now being tools/keys.tsx; docs/mvp-notes/chrome-and-keys.md, \"IDE checks\"): every kept key below as recorded, and the probed keys listed under each terminal's \"reaches\" arrive unchanged. day-two-feedback task 10.4 (16 October 2026, at 19ba8e2) probed the prompt box's selection, cut, undo and redo keys: Ctrl+Shift+Z is added as kept in all three terminals, the rest reach the app. windows-support task 9.4 (20 October 2026) adds Windows Terminal 1.24.12741 and 1.25.2733.0 and IntelliJ IDEA 2026.2.3 on Windows (JediTerm, PowerShell 5.1), probed in the Windows 11 VM by keyprobe.ts and nlprobe.ts (docs/mvp-notes/windows-vm-findings.md sections 2 and 6, docs/mvp-notes/windows-newline-keys.md section 3).",
+  "source": "docs/phase-1a-spike-report.md, S1 task 10.5 key tables (PhpStorm reworked and classic in session A1, Zed 1.18.1 in session B1, 2 to 4 October 2026), with design D11's alternatives table (mvp-chrome-and-keys). Keys are in the key map's normalised spelling. Checked by the key probe of mvp-chrome-and-keys task 8.1 (11 October 2026, at 7524af0, the probe now being tools/keys.tsx; docs/mvp-notes/chrome-and-keys.md, \"IDE checks\"): every kept key below as recorded, and the probed keys listed under each terminal's \"reaches\" arrive unchanged. day-two-feedback task 10.4 (16 October 2026, at 19ba8e2) probed the prompt box's selection, cut, undo and redo keys: Ctrl+Shift+Z is added as kept in all three terminals, the rest reach the app. windows-support task 9.4 (20 October 2026) adds Windows Terminal 1.24.12741 and 1.25.2733.0 and IntelliJ IDEA 2026.2.3 on Windows (JediTerm, PowerShell 5.1), probed in the Windows 11 VM by keyprobe.ts and nlprobe.ts (docs/mvp-notes/windows-vm-findings.md sections 2 and 6, docs/mvp-notes/windows-newline-keys.md section 3). session-name-and-jump-keys task 6.4 (19 December 2026) adds the Alt+arrow jump keys to both Windows terminals (Windows Terminal 1.24.12741 and 1.25.3521.0 with one pane and with two; IntelliJ IDEA 2026.2.3).",
   "probe": "Per terminal, \"shiftEnter\" is the key map's name for what Shift+Enter sends (the prompt box's newline, the find bar's previous hit), and \"reaches\" lists the keys task 8.1 sent that reached the app, with the bytes on stdin. Not read by ide-keys.test.ts.",
   "alternatives": "Each alternative is one of: {key, context, action}: bound by default to that action; {palette: \"<context>.<action>\"}: a palette entry (a catalogue action outside tui-palette's keystroke-only list); {outside: \"...\"}: a route outside the key map (the IDE's own paste, a pill), recorded but not checkable. A kept key bound by default needs at least one checkable alternative, and every checkable one must hold.",
   "terminals": {
@@ -7,6 +7,14 @@
       "label": "PhpStorm 2026.2.3, reworked terminal",
       "shiftEnter": "meta+return",
       "reaches": [
+        {"key": "meta+/", "bytes": "CSI 47 ; 3 u", "note": "Option+/ on the Mac, Option as Meta off, UK layout (20 December 2026)"},
+        {"key": "meta+g", "bytes": "CSI 103 ; 3 u"},
+        {"key": "meta+shift+g", "bytes": "CSI 103 : 71 ; 4 u"},
+        {"key": "meta+c", "bytes": "CSI 99 ; 3 u", "note": "Option+C on a Mac with Option as Meta off; no character typed, no IDE action (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
+        {"key": "meta+m", "bytes": "CSI 109 ; 3 u", "note": "Option+M, as above"},
+        {"key": "meta+s", "bytes": "CSI 115 ; 3 u", "note": "Option+S, as above"},
+        {"key": "f5", "bytes": "CSI 15 ~", "note": "Mac probe"},
+        {"key": "ctrl+n", "bytes": "CSI 110 ; 5 u", "note": "Mac probe"},
         { "key": "shift+tab", "bytes": "CSI Z" },
         { "key": "ctrl+t", "bytes": "0x14" },
         { "key": "o", "bytes": "o" },
@@ -30,9 +38,24 @@
       ],
       "kept": [
         {
+          "key": "f2",
+          "how": "Function keys other than F5 and F6 belong to macOS on a Mac, so F2 never reaches the terminal (Marcus's Mac, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))",
+          "alternatives": [{"palette": "global.toggleMouse"}]
+        },
+        {
+          "key": "f3",
+          "how": "Function keys other than F5 and F6 belong to macOS on a Mac, so F3 never reaches the terminal (Marcus's Mac, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))",
+          "alternatives": [{"key": "meta+g", "context": "global", "action": "findNext"}, {"palette": "global.findNext"}]
+        },
+        {
+          "key": "f1",
+          "how": "On a Mac without Fn, F1 lowers the display's brightness (macOS), so it never reaches the terminal (Marcus's Mac, 19 December 2026); key help is one palette entry away, and Fn+F1 is to be checked",
+          "alternatives": [{"palette": "global.keyHelp"}]
+        },
+        {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens PhpStorm's terminal find bar",
-          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "palette": "global.find" }]
+          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+/", "context": "global", "action": "find" }, { "palette": "global.find" }]
         },
         {
           "key": "ctrl+v",
@@ -87,7 +110,7 @@
         {
           "key": "shift+f3",
           "how": "On stdin as the xterm form CSI 1 ; 2 R, which OpenTUI 0.5.12 takes as a cursor position reply",
-          "alternatives": [{ "key": "meta+return", "context": "find", "action": "previous" }, { "palette": "global.findPrevious" }]
+          "alternatives": [{ "key": "meta+return", "context": "find", "action": "previous" }, { "key": "meta+shift+g", "context": "global", "action": "findPrevious" }, { "palette": "global.findPrevious" }]
         }
       ]
     },
@@ -95,6 +118,13 @@
       "label": "PhpStorm 2026.2.3, classic terminal (JediTerm)",
       "shiftEnter": "meta+return",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC /", "note": "Option+/ on the Mac, Option as Meta off (20 December 2026); OpenTUI 0.6.6 names `ESC /` as a key with no name, so src/renderer/alt-slash.ts turns it into meta+/"},
+        {"key": "meta+g", "bytes": "ESC g"},
+        {"key": "meta+c", "bytes": "ESC c", "note": "Option+C on a Mac with Option as Meta off; no character typed, no IDE action (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
+        {"key": "meta+m", "bytes": "ESC m", "note": "Option+M, as above"},
+        {"key": "meta+s", "bytes": "ESC s", "note": "Option+S, as above"},
+        {"key": "f5", "bytes": "CSI 15 ~", "note": "Mac probe"},
+        {"key": "ctrl+n", "bytes": "0x0e", "note": "Mac probe"},
         { "key": "shift+tab", "bytes": "CSI Z" },
         { "key": "ctrl+t", "bytes": "0x14" },
         { "key": "o", "bytes": "o" },
@@ -115,6 +145,36 @@
       ],
       "kept": [
         {
+          "key": "f2",
+          "how": "Function keys other than F5 and F6 belong to macOS on a Mac, so F2 never reaches the terminal (Marcus's Mac, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))",
+          "alternatives": [{"palette": "global.toggleMouse"}]
+        },
+        {
+          "key": "f3",
+          "how": "Function keys other than F5 and F6 belong to macOS on a Mac, so F3 never reaches the terminal (Marcus's Mac, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))",
+          "alternatives": [{"key": "meta+g", "context": "global", "action": "findNext"}, {"palette": "global.findNext"}]
+        },
+        {
+          "key": "meta+shift+g",
+          "how": "Option+Shift+G types a character (\u00cc) in the classic terminal, so it never arrives as a key (Marcus's Mac, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))",
+          "alternatives": [{"key": "shift+return", "context": "find", "action": "previous"}, {"key": "meta+return", "context": "find", "action": "previous"}, {"palette": "global.findPrevious"}]
+        },
+        {
+          "key": "f1",
+          "how": "On a Mac without Fn, F1 lowers the display's brightness (macOS), so it never reaches the terminal (Marcus's Mac, 19 December 2026); key help is one palette entry away, and Fn+F1 is to be checked",
+          "alternatives": [{"palette": "global.keyHelp"}]
+        },
+        {
+          "key": "meta+shift+c",
+          "how": "Alt+Shift+C opens Local History and sends nothing on stdin (classic terminal on a Mac, palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); not a default key",
+          "alternatives": [{"palette": "global.copyItemMarkdown"}]
+        },
+        {
+          "key": "f4",
+          "how": "F4 is kept by macOS (the app selector) and sends nothing on stdin (classic terminal on a Mac, palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); acp-tui binds no F4",
+          "alternatives": [{"outside": "acp-tui binds no F4"}]
+        },
+        {
           "key": "meta+down",
           "how": "Kept by the IDE on a Mac: Option+Down sends nothing at all (twice), though no PhpStorm action was seen to fire",
           "alternatives": [{ "palette": "global.nextPrompt" }]
@@ -132,7 +192,7 @@
         {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens PhpStorm's terminal find bar",
-          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "palette": "global.find" }]
+          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+/", "context": "global", "action": "find" }, { "palette": "global.find" }]
         },
         {
           "key": "ctrl+v",
@@ -201,6 +261,10 @@
       "label": "Zed 1.18.1",
       "shiftEnter": "linefeed",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC /", "note": "Zed 1.30.2 on Linux, 20 December 2026; named by src/renderer/alt-slash.ts as above"},
+        {"key": "meta+c", "bytes": "ESC c", "note": "palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)"},
+        {"key": "meta+m", "bytes": "ESC m", "note": "palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)"},
+        {"key": "meta+s", "bytes": "ESC s", "note": "palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)"},
         { "key": "shift+tab", "bytes": "CSI Z" },
         { "key": "ctrl+v", "bytes": "0x16", "note": "acp-tui's host reader then read text/plain from the Wayland clipboard" },
         { "key": "o", "bytes": "o" },
@@ -223,6 +287,21 @@
         { "key": "escape up", "bytes": "ESC ESC [ A in one read (Esc then Up typed fast), which OpenTUI parses as meta+up, the same as Alt+Up", "note": "Zed 1.30.2 sends Alt+Up as the xterm form, not as ESC then plain CSI A (session-name-and-jump-keys task 6.2)" }
       ],
       "kept": [
+        {
+          "key": "f4",
+          "how": "Zed opens its debug spawn modal (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); acp-tui binds no F4",
+          "alternatives": [{"outside": "acp-tui binds no F4"}]
+        },
+        {
+          "key": "f5",
+          "how": "Zed opens its debug spawn modal (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); acp-tui binds no F5",
+          "alternatives": [{"outside": "acp-tui binds no F5"}]
+        },
+        {
+          "key": "ctrl+n",
+          "how": "Zed opens a new untitled buffer (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); acp-tui binds no Ctrl+N",
+          "alternatives": [{"outside": "acp-tui binds no Ctrl+N"}]
+        },
         {
           "key": "ctrl+p",
           "how": "Kept by the IDE: opens Zed's file finder",
@@ -291,10 +370,16 @@
       ]
     },
     "windows-terminal": {
-      "label": "Windows Terminal 1.24.12741 and 1.25.2733.0 (PowerShell 5.1, ConPTY)",
+      "label": "Windows Terminal 1.24.12741, 1.25.2733.0 and 1.25.3521.0 (PowerShell 5.1, ConPTY)",
       "shiftEnter": "shift+return",
       "shiftEnterNote": "Only from 1.25, which answers the kitty keyboard query (CSI 13;2u). In 1.24 Shift+Enter is a bare CR (Enter), so Ctrl+Enter (LF in 1.24: linefeed; CSI 13;5u in 1.25: ctrl+return) is the newline key there and the splash names it (src/keys/newline-hint.ts)",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC / in 1.24 (named by src/renderer/alt-slash.ts), CSI 47 ; 3 u in 1.25", "note": "Alt+/, 20 December 2026"},
+        {"key": "meta+c", "bytes": "ESC c in 1.24, CSI 99 ; 3 u in 1.25", "note": "one pane and two (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
+        {"key": "meta+m", "bytes": "ESC m in 1.24, CSI 109 ; 3 u in 1.25"},
+        {"key": "meta+s", "bytes": "ESC s in 1.24, CSI 115 ; 3 u in 1.25"},
+        {"key": "meta+g", "bytes": "ESC g in 1.24, CSI 103 ; 3 u in 1.25"},
+        {"key": "meta+shift+g", "bytes": "ESC G in 1.24 (parsed as `G` with meta and shift), CSI 103 : 71 ; 4 u in 1.25"},
         { "key": "shift+tab", "bytes": "CSI Z" },
         { "key": "ctrl+t", "bytes": "0x14" },
         { "key": "o", "bytes": "o" },
@@ -313,7 +398,12 @@
         { "key": "ctrl+p", "bytes": "0x10" },
         { "key": "ctrl+l", "bytes": "0x0c" },
         { "key": "f1", "bytes": "ESC O P" },
-        { "key": "f3", "bytes": "ESC O R" }
+        { "key": "f3", "bytes": "ESC O R" },
+        { "key": "meta+up", "bytes": "CSI 1 ; 3 A", "note": "Alt+Up with one pane (1.24.12741 and 1.25.3521.0, session-name-and-jump-keys task 6.4, 19 December 2026); with two or more panes Windows Terminal keeps it (below)" },
+        { "key": "meta+down", "bytes": "CSI 1 ; 3 B", "note": "Alt+Down with one pane, as above" },
+        { "key": "meta+shift+up", "bytes": "CSI 1 ; 4 A", "note": "Alt+Shift+Up with one pane, as above" },
+        { "key": "meta+shift+down", "bytes": "CSI 1 ; 4 B", "note": "Alt+Shift+Down with one pane, as above" },
+        { "key": "escape up", "bytes": "ESC, then CSI A as two reads (Esc then Up sent in one burst), so there is no ESC ESC [ A clash", "note": "Windows Terminal 1.24.12741 and 1.25.3521.0 (session-name-and-jump-keys task 6.4)" }
       ],
       "kept": [
         {
@@ -371,6 +461,26 @@
           "key": "ctrl+,",
           "how": "Kept by the terminal: opens its settings (bound to nothing in acp-tui)",
           "alternatives": [{ "outside": "Windows Terminal's own command; acp-tui binds nothing here" }]
+        },
+        {
+          "key": "meta+up",
+          "how": "Kept by the terminal when the tab has two or more panes: its default `moveFocus` action takes Alt+Up and nothing reaches the app (with one pane it arrives as CSI 1;3A and jumps; Windows Terminal 1.24.12741 and 1.25.3521.0, session-name-and-jump-keys task 6.4)",
+          "alternatives": [{ "palette": "global.previousPrompt" }]
+        },
+        {
+          "key": "meta+down",
+          "how": "Kept by the terminal when the tab has two or more panes: its default `moveFocus` action takes Alt+Down (with one pane it arrives and jumps)",
+          "alternatives": [{ "palette": "global.nextPrompt" }]
+        },
+        {
+          "key": "meta+shift+up",
+          "how": "Kept by the terminal when the tab has two or more panes: its default `resizePane` action takes Alt+Shift+Up and resizes the pane (with one pane it arrives as CSI 1;4A and jumps)",
+          "alternatives": [{ "palette": "global.previousTool" }]
+        },
+        {
+          "key": "meta+shift+down",
+          "how": "Kept by the terminal when the tab has two or more panes: its default `resizePane` action takes Alt+Shift+Down and resizes the pane (with one pane it arrives and jumps)",
+          "alternatives": [{ "palette": "global.nextTool" }]
         }
       ]
     },
@@ -378,6 +488,11 @@
       "label": "IntelliJ IDEA 2026.2.3 on Windows, terminal (JediTerm, PowerShell 5.1, ConPTY)",
       "shiftEnter": "meta+return",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC /", "note": "20 December 2026; named by src/renderer/alt-slash.ts as above"},
+        {"key": "meta+c", "bytes": "ESC c", "note": "no main-menu mnemonic opened (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
+        {"key": "meta+m", "bytes": "ESC m"},
+        {"key": "meta+s", "bytes": "ESC s"},
+        {"key": "meta+g", "bytes": "ESC g"},
         { "key": "meta+return", "bytes": "ESC CR", "note": "Shift+Enter and Alt+Enter alike, in every mode (windows-newline-keys section 3): acp-tui's newline" },
         { "key": "linefeed", "bytes": "0x0a", "note": "Ctrl+J; Ctrl+Enter is a plain CR here, which sends" },
         { "key": "ctrl+d", "bytes": "0x04" },
@@ -393,13 +508,31 @@
         { "key": "f1", "bytes": "ESC O P" },
         { "key": "f2", "bytes": "ESC O Q" },
         { "key": "f3", "bytes": "CSI R", "note": "a bare CSI R, no parameters" },
-        { "key": "shift+f3", "bytes": "CSI 1 ; 2 R" }
+        { "key": "shift+f3", "bytes": "CSI 1 ; 2 R" },
+        { "key": "meta+up", "bytes": "ESC ESC [ A", "note": "Alt+Up in IntelliJ IDEA 2026.2.3's terminal on Windows; OpenTUI reads it as meta+up; no IDE action fired (session-name-and-jump-keys task 6.4, 19 December 2026)" },
+        { "key": "meta+down", "bytes": "ESC ESC [ B", "note": "Alt+Down, as above" },
+        { "key": "escape up", "bytes": "ESC, then CSI A as two reads (Esc then Up sent in one burst)", "note": "IntelliJ on Windows (session-name-and-jump-keys task 6.4)" }
       ],
       "kept": [
         {
+          "key": "meta+shift+g",
+          "how": "Alt+Shift+G sends nothing on stdin in IntelliJ and no visible action followed, so the terminal swallows it (palette-keys-and-hints task 8.3, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, IDE checks: Windows))",
+          "alternatives": [{ "key": "meta+return", "context": "find", "action": "previous" }, { "palette": "global.findPrevious" }]
+        },
+        {
+          "key": "meta+shift+c",
+          "how": "Alt+Shift+C opens IntelliJ's Local History tool window and sends nothing on stdin (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); not a default key",
+          "alternatives": [{"palette": "global.copyItemMarkdown"}]
+        },
+        {
+          "key": "ctrl+n",
+          "how": "IntelliJ opens Search Everywhere and sends nothing on stdin (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)); acp-tui binds no Ctrl+N",
+          "alternatives": [{"outside": "acp-tui binds no Ctrl+N"}]
+        },
+        {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens the terminal's find (later keys went into its field)",
-          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "palette": "global.find" }]
+          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+/", "context": "global", "action": "find" }, { "palette": "global.find" }]
         },
         {
           "key": "ctrl+v",
@@ -425,6 +558,16 @@
           "key": "shift+f3",
           "how": "On stdin as the xterm form CSI 1 ; 2 R, which OpenTUI takes as a cursor position reply",
           "alternatives": [{ "key": "meta+return", "context": "find", "action": "previous" }, { "palette": "global.findPrevious" }]
+        },
+        {
+          "key": "meta+shift+up",
+          "how": "Arrives as Alt+Up (`ESC ESC [ A`, Shift dropped), so it jumps to the previous prompt, never the previous tool call",
+          "alternatives": [{ "palette": "global.previousTool" }]
+        },
+        {
+          "key": "meta+shift+down",
+          "how": "Arrives as Alt+Down (`ESC ESC [ B`, Shift dropped), so it jumps to the next prompt, never the next tool call",
+          "alternatives": [{ "palette": "global.nextTool" }]
         }
       ]
     }

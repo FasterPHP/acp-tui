@@ -249,6 +249,19 @@ export function positionedBlock(token: Token): boolean {
 /** Blocks drawn apart from their neighbours by a blank row, even without a blank source line. */
 const SET_APART = new Set(["code", "table", "hr", "heading"]);
 
+/** A table's rows inside a container, each carrying the table's projection (types.ts `Row.table`),
+ *  since its cells' places are offsets into that and not into the container's projection. */
+function nestedTable(table: Tokens.Table, rows: readonly Row[], ctx: MarkdownContext): Row[] {
+  const projection = tableProjection(table, ctx);
+  let first = true;
+  return rows.map((row) => {
+    if (row.decorative) return row;
+    const own = { ...row, table: { projection, first } };
+    first = false;
+    return own;
+  });
+}
+
 /**
  * The blocks of a container (a list item, a quote) with the blank rows between them: one where
  * the source has a blank line, or next to a code block, table, rule or heading. Blocks that draw
@@ -263,7 +276,7 @@ export function renderBlocks(tokens: readonly Token[], ctx: MarkdownContext): Ro
       blankLine = true;
       continue;
     }
-    const own = renderBlock(token, ctx);
+    const own = token.type === "table" ? nestedTable(token as Tokens.Table, renderBlock(token, ctx), ctx) : renderBlock(token, ctx);
     if (own.length === 0) {
       if (/\n[ \t]*\n\s*$/.test(token.raw)) blankLine = true;
       continue;

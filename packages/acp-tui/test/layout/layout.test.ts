@@ -8,12 +8,15 @@ import {
   COMPACT_LAYOUT,
   DEFAULT_LAYOUT,
   barText,
+  configModuleText,
   layoutBar,
+  moduleAt,
   resolveBar,
   resolveLayout,
   validateLayout,
   type BarRegion,
   type ResolvedBar,
+  type ResolvedLayout,
 } from "../../src/layout/layout.ts";
 import { FULL_VIEW, view } from "./fixtures.ts";
 import { screenRows } from "./screen-rows.tsx";
@@ -457,5 +460,26 @@ describe("bar composition", () => {
     expect(row.segments.find((s) => s.text === "Claude Code")?.token).toBe("accent");
     expect(row.segments.find((s) => s.text === "idle")?.token).toBe("muted");
     expect(row.segments.filter((s) => s.text.trim() === "").every((s) => s.token === "status.fg")).toBe(true);
+  });
+});
+
+// palette-keys-and-hints (spec tui-layout "The config module opens the problems"; tui-palette
+// "Problems hint with clicks"): the status row's `config` module is the only one that takes a click,
+// and the palette's hint names it as drawn.
+describe("The config module's click span", () => {
+  const status = (): ResolvedLayout => resolveLayout(DEFAULT_LAYOUT);
+  const bar = (): ResolvedBar => status().regions.find((r): r is ResolvedBar => r.kind === "bar" && [...r.left, ...r.center, ...r.right].some((m) => m.id === "config"))!;
+
+  test("the cells of `config 2` are the module's, every other cell of the row is not", () => {
+    const row = layoutBar(bar(), view({ configProblems: 2 }), 80).segments;
+    const text = row.map((s) => s.text).join("");
+    const start = text.indexOf("config 2");
+    expect(start).toBeGreaterThan(0);
+    for (let x = 0; x < 80; x++) expect(moduleAt(row, x), `column ${x}`).toBe(x >= start && x < start + "config 2".length ? "config" : null);
+  });
+
+  test("the hint's text is the module as drawn, and nothing while there are no problems", () => {
+    expect(configModuleText(status(), view({ configProblems: 2 }), 80)).toBe("config 2");
+    expect(configModuleText(status(), view({ configProblems: 0 }), 80)).toBeNull();
   });
 });

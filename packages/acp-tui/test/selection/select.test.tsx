@@ -265,8 +265,8 @@ describe("selection (phase-1a task 14.2)", () => {
     const app = await mount();
     const items = paletteItems(app.catalogue(), { configOptions: [], mouse: "full", permissionOptions: [] });
     const find = (id: string) => items.find((i) => i.id === id);
-    expect(find("global.copyItem")).toMatchObject({ group: "Conversation", title: "Copy the last answer", keys: [] });
-    expect(find("global.copyItemMarkdown")).toMatchObject({ group: "Conversation", title: "Copy the last answer as Markdown", keys: [] });
+    expect(find("global.copyItem")).toMatchObject({ group: "Conversation", title: "Copy the last answer", keys: ["alt+c"] });
+    expect(find("global.copyItemMarkdown")).toMatchObject({ group: "Conversation", title: "Copy the last answer as Markdown", keys: ["alt+m"] });
     expect(find("selection.copy")).toMatchObject({ group: "Selection", title: "Copy the selection", keys: ["ctrl+c", "super+c"] });
     // Rich copy (mvp-conversation task 5.7): copy, copyRich, copyItem and copyItemMarkdown are
     // all palette commands.

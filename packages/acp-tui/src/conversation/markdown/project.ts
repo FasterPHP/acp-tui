@@ -109,9 +109,11 @@ const PLAIN_LINE_MAX = 10_000;
  * a soft break drawn as a space, and the renderers draw the text as it is; the projection is the
  * paragraphs' lines joined by spaces, one blank line between paragraphs, and each paragraph's
  * token index counts the `space` tokens marked puts between them. Null for anything else (then
- * marked decides). A test holds it equal to the lexed projection.
+ * marked decides). With `hardBreaks` (a tool's text, drawn with each line on a row of its own,
+ * card.ts), the lines are joined by line breaks instead, as marked's `breaks` lexes them. A test
+ * holds it equal to the lexed projection.
  */
-export function plainParagraphs(text: string): MessageProjection | null {
+export function plainParagraphs(text: string, hardBreaks = false): MessageProjection | null {
   if (NOT_PLAIN.test(text)) return null;
   const lines = text.split("\n");
   const blocks: ProjectedBlock[] = [];
@@ -122,7 +124,7 @@ export function plainParagraphs(text: string): MessageProjection | null {
     if (paragraph.length === 0) return;
     if (blocks.length > 0) out += "\n\n";
     const start = out.length;
-    out += paragraph.join(" ");
+    out += paragraph.join(hardBreaks ? "\n" : " ");
     blocks.push({ index, kind: "text", start, end: out.length });
     index += 2;
     paragraph = [];
@@ -142,13 +144,14 @@ export function plainParagraphs(text: string): MessageProjection | null {
 /** A message's projection: its blocks' projections, a blank line for each blank row between
  *  them. Rules and blocks that draw nothing are left out. With `fast`, a text that is exactly one
  *  fence (`singleFence`), or plain text with no Markdown in it (`plainParagraphs`), is projected
- *  without lexing. */
-export function projectMessage(source: string, glyphs: ConversationGlyphs, cache = true, fast = true): MessageProjection {
+ *  without lexing. `hardBreaks`: a single newline is a line break, as a tool's text is drawn
+ *  (card.ts `markdownPart`), so the projection keeps its lines and the drawn rows map onto it. */
+export function projectMessage(source: string, glyphs: ConversationGlyphs, cache = true, fast = true, hardBreaks = false): MessageProjection {
   const fence = fast ? singleFence(source) : null;
   if (fence) return { text: fence.code, blocks: [{ index: 0, kind: "code", start: 0, end: fence.code.length, lang: fence.lang }] };
-  const plain = fast ? plainParagraphs(source) : null;
+  const plain = fast ? plainParagraphs(source, hardBreaks) : null;
   if (plain) return plain;
-  const layout = new MessageLayout(source, PROJECTION_WIDTH, glyphs, DEFAULT_FLAGS, cache);
+  const layout = new MessageLayout(source, PROJECTION_WIDTH, glyphs, DEFAULT_FLAGS, cache, "text", hardBreaks);
   let text = "";
   let any = false;
   const blocks: ProjectedBlock[] = [];
@@ -182,6 +185,44 @@ export interface RowCells {
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
+/** A nested table's row (types.ts `Row.table`): its cell spans at their places in the table's
+ *  projection, which starts at `base`; everything else on the row (borders, a quote bar, a list
+ *  indent) is decoration. */
+function tableRowCells(row: Row, base: number, length: number): RowCells {
+  const from: number[] = [];
+  const to: number[] = [];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const span of row.spans) {
+    const placed = span.at !== undefined && span.projection !== "";
+    if (placed && span.projection !== undefined) {
+      const a = base + span.at!;
+      for (let c = 0; c < displayWidth(span.text); c++) {
+        from.push(a);
+        to.push(a + span.projection.length);
+      }
+      lo = Math.min(lo, a);
+      hi = Math.max(hi, a + span.projection.length);
+      continue;
+    }
+    let k = 0;
+    for (const { segment } of graphemes.segment(span.text)) {
+      const a = placed ? base + span.at! + k : -1;
+      for (let c = 0; c < displayWidth(segment); c++) {
+        from.push(a);
+        to.push(placed ? a + segment.length : -1);
+      }
+      if (placed) {
+        lo = Math.min(lo, a);
+        hi = Math.max(hi, a + segment.length);
+      }
+      k += segment.length;
+    }
+  }
+  const empty = lo === Infinity;
+  return { from, to, start: empty ? base : lo, end: empty ? base + length : hi, blank: false };
+}
+
 /**
  * The cells of `rows` (one block, drawn at some width) mapped onto `text`, the block's
  * projection, which starts at `base` in the message's: one entry per row, null for a decorative
@@ -193,9 +234,21 @@ export function mapBlockRows(rows: readonly Row[], text: string, base: number, p
   const out: (RowCells | null)[] = [];
   let read = "";
   let first = true;
+  // Where the current nested table's projection starts in `read` (types.ts `Row.table`).
+  let tableAt = 0;
   for (const row of rows) {
     if (row.decorative) {
       out.push(null);
+      continue;
+    }
+    if (row.table && !positioned) {
+      if (row.table.first) {
+        if (!first) read += "\n";
+        tableAt = read.length;
+        read += row.table.projection;
+      }
+      first = false;
+      out.push(tableRowCells(row, base + tableAt, row.table.projection.length));
       continue;
     }
     if (!first) read += row.joined ?? "\n";

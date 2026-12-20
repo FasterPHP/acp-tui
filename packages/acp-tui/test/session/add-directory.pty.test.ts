@@ -238,9 +238,12 @@ describe("Adding a directory during a session", () => {
     s.sendKeys("Ctrl+P");
     await s.waitFor((p) => screen(p).includes("Add a directory…"), 10000);
     s.sendKeys({ text: "Add a dir" });
-    await s.waitFor((p) => screen(p).includes("Add a directory…") && !screen(p).includes("Choose the model"), 5000);
+    // The filter is applied (its echo is on screen) before Enter chooses the first match.
+    await s.waitFor((p) => screen(p).includes("› Add a dir") && screen(p).includes("Add a directory…") && !screen(p).includes("Choose the model"), 5000);
     s.sendKeys("Enter");
-    await s.waitFor((p) => promptText(p).join("").includes("/add-dir"), 10000);
+    // The palette's hint for this entry is `/add-dir <path>`, drawn where the prompt box was, so the
+    // palette must be gone before the prompt box's text means anything.
+    await s.waitFor((p) => !/^╭─ Commands/m.test(screen(p)) && promptText(p).join("").includes("/add-dir"), 10000);
     s.sendKeys({ text: lib });
     s.sendKeys("Enter");
     await s.waitFor((p) => statusRow(p).includes("+1 dir"), 20000);

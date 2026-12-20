@@ -3,7 +3,7 @@
 // dropping. The screen is one full-height column: bars and blocks take their
 // natural height and the `conversation` block takes every row they leave.
 import { isForegroundToken, isModuleId, MODULES, type ModuleId, type ModuleSettings, type ResolvedModuleSettings } from "./modules.ts";
-import { fitSegments, segmentsWidth, type Segment } from "./segments.ts";
+import { displayWidth, fitSegments, segmentsWidth, type Segment } from "./segments.ts";
 import { templateFields } from "./template.ts";
 import { PILL_CATEGORIES, type PillCategory, type SessionView } from "./view.ts";
 
@@ -545,7 +545,9 @@ export function fitBar(bar: ResolvedBar, view: SessionView, width: number, paddi
   for (const side of SIDES) {
     for (const module of bar[side]) {
       const def = MODULES[module.id];
-      const segments = def.render(view, module);
+      const rendered = def.render(view, module);
+      // The `config` module takes a click, so its cells say whose they are.
+      const segments = rendered && module.id === "config" ? rendered.map((s) => ({ ...s, module: "config" })) : rendered;
       order++;
       if (!segments || segments.length === 0) continue;
       items.push({ module, side, order, segments, width: segmentsWidth(segments), pinned: def.neverDrop?.(view) ?? false });
@@ -659,6 +661,28 @@ export function placeGroups(
 export function layoutBar(bar: ResolvedBar, view: SessionView, width: number, spacerToken: Segment["token"] = "status.fg"): BarLayout {
   const fitted = fitBar(bar, view, width);
   return { segments: placeGroups(fitted, width, BAR_PADDING, spacerToken), shown: fitted.shown, dropped: fitted.dropped };
+}
+
+/** The module (one that takes a click: `config`) drawn at `column` of a bar row, or null. */
+export function moduleAt(row: readonly Segment[], column: number): string | null {
+  let x = 0;
+  for (const s of row) {
+    const w = displayWidth(s.text);
+    if (column >= x && column < x + w) return s.module ?? null;
+    x += w;
+  }
+  return null;
+}
+
+/** The text of the `config` module as drawn in the layout's bars at `width` columns (`config 2`),
+ *  or null while no bar draws it: the palette's hint for the configuration's problems names it. */
+export function configModuleText(layout: ResolvedLayout, view: SessionView, width: number): string | null {
+  for (const region of layout.regions) {
+    if (region.kind !== "bar") continue;
+    const text = layoutBar(region, view, width).segments.filter((s) => s.module === "config").map((s) => s.text).join("").trim();
+    if (text) return text;
+  }
+  return null;
 }
 
 /** The bar row as plain text (tests and debugging). */

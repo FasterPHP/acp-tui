@@ -16,6 +16,7 @@ const SPEC_CATALOGUE = [
   "muted",
   "accent",
   "hint",
+  "route",
   "warning",
   "danger",
   "user",

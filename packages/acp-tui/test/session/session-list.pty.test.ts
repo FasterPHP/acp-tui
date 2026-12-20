@@ -274,7 +274,7 @@ describe("Reaching the session list (task 7.2)", () => {
     expect(mainText(s)).not.toContain("resume:");
   }, 30000);
 
-  test("the `sessions` command is in the palette (no key) and opens the list; Esc returns to the session in use", async () => {
+  test("the `sessions` command is in the palette (Alt+S) and opens the list; Esc returns to the session in use", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
     w.configure({ fake: ["--scenario", "copy-fixtures", "--load", "--list", "--sessions", twoSessions(w, repo)] });
@@ -284,9 +284,9 @@ describe("Reaching the session list (task 7.2)", () => {
     await s.waitFor(/Commands \d+/, 3000);
     s.sendKeys({ text: "session list" });
     await s.waitFor("Open the session list", 3000);
-    // No key is bound to it: the entry shows its title alone.
+    // Alt+S is bound to it (palette-keys-and-hints): the entry shows the key, not a hint.
     const entry = s.screenText().find((r) => r.includes("Open the session list"))!;
-    expect(unframe(entry)).toBe("Open the session list");
+    expect(unframe(entry)).toMatch(/^Open the session list +alt\+s$/);
     s.sendKeys("Enter");
     await s.waitFor(() => listBody(s).some((r) => r.startsWith("Fix the router")), 5000);
     s.sendKeys("Esc");

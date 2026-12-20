@@ -51,6 +51,7 @@ export const DEFAULT_THEME: Theme = {
     muted: mutedStyle(),
     accent: BLUE,
     hint: mutedStyle(),
+    route: mutedStyle({ italic: true }),
     warning: { color: YELLOW, light: BRIGHT_RED },
     danger: RED,
     user: BLUE,

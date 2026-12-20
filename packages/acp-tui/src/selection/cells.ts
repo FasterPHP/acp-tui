@@ -170,11 +170,20 @@ export class RowMaps {
 
   rowsFor(item: Item, node: Renderable): ItemRows {
     const expanded = collapsible(item) && node.height > 1;
-    const key = `${node.width}x${node.height}|${expanded}|${this.flat()}`;
+    // The children's places go into the key: a node can take its new size a frame before its
+    // children move (an item mounted or expanded by find, a history load), and maps made then
+    // find no rows; kept under the final size, they would hide every hit and selection in the
+    // item until it changed again.
+    let places = "";
+    for (const child of node.getChildren() as Renderable[]) places += `${child.y - node.y}:${child.height},`;
+    const key = `${node.width}x${node.height}|${expanded}|${this.flat()}|${places}`;
     const cached = this.cache.get(item.id);
     if (cached && cached.item === item && cached.key === key) return cached.rows;
-    const rows = itemRows(item, this.projections.get(item), node, { glyphs: this.glyphs, expanded });
-    this.cache.set(item.id, { item, key, rows });
+    const projection = this.projections.get(item);
+    const rows = itemRows(item, projection, node, { glyphs: this.glyphs, expanded });
+    // An item with text whose rows mapped onto nothing is not drawn yet: map it again next time.
+    if (rows.spans.length > 0 || projection.text === "") this.cache.set(item.id, { item, key, rows });
+    else this.cache.delete(item.id);
     return rows;
   }
 }

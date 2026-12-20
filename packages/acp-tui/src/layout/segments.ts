@@ -14,6 +14,9 @@ export interface Segment {
   /** A surface token drawn behind the text, except under the flat theme (the config option
    *  pills' values on `surface.card`). */
   fill?: TokenName;
+  /** The bar module that drew the segment, set only for a module that takes a click (`config`,
+   *  spec tui-layout "The config module opens the problems"). */
+  module?: string;
 }
 
 export const ELLIPSIS = "…";

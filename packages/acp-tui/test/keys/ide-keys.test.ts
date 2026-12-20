@@ -78,17 +78,22 @@ describe("Alternatives for keys an IDE keeps (task 3.8)", () => {
     // second default, by all three (day-two-feedback task 10.4).
     // The Mac's Cmd+Z, Cmd+Shift+Z and Cmd+X, kept by PhpStorm on macOS (day-two-feedback task 13.4),
     // and Cmd+C, Cmd+V, Cmd+A and Cmd+X, kept by PhpStorm and Zed on macOS (Marcus, 28 November 2026).
-    expect(keys("phpstorm-reworked")).toEqual(["ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
-    expect(keys("phpstorm-classic")).toEqual(["ctrl+c", "ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+down", "meta+shift+down", "meta+shift+up", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
+    expect(keys("phpstorm-reworked")).toEqual(["ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "f1", "f2", "f3", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
+    expect(keys("phpstorm-classic")).toEqual(["ctrl+c", "ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "f1", "f2", "f3", "f4", "meta+down", "meta+shift+c", "meta+shift+down", "meta+shift+g", "meta+shift+up", "shift+f3", "shift+super+z", "super+a", "super+c", "super+v", "super+x", "super+z"]);
     // Option+Down, Option+Shift+Up and Option+Shift+Down in the classic terminal on a Mac
     // (session-name-and-jump-keys task 6.5).
-    expect(keys("zed")).toEqual(["ctrl+j", "ctrl+p", "ctrl+return", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+t", "f1", "shift+f3", "super+a", "super+c", "super+v", "super+x"]);
+    expect(keys("zed")).toEqual(["ctrl+j", "ctrl+n", "ctrl+p", "ctrl+return", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+t", "f1", "f4", "f5", "shift+f3", "super+a", "super+c", "super+v", "super+x"]);
     // windows-support task 9.4 (Windows VM, 20 October 2026): Windows Terminal keeps Alt+Enter, its
     // paste, its own commands and Ctrl+C with a selection; IntelliJ's terminal on Windows keeps what
     // PhpStorm's reworked terminal does, minus the Mac's Cmd keys and with Ctrl+Shift+C and
     // Ctrl+Shift+Z arriving unshifted.
-    expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+return", "shift+f3"]);
-    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "shift+f3"]);
+    expect(keys("windows-terminal")).toEqual(["ctrl+,", "ctrl+c", "ctrl+shift+p", "ctrl+shift+t", "ctrl+shift+v", "ctrl+shift+w", "ctrl+shift+z", "ctrl+tab", "ctrl+v", "meta+down", "meta+return", "meta+shift+down", "meta+shift+up", "meta+up", "shift+f3"]);
+    // palette-keys-and-hints (key probe, 19 December 2026): F1 is kept by macOS on Marcus's Mac for both
+    // PhpStorm engines; classic PhpStorm keeps Alt+Shift+C and F4, Zed keeps F4, F5 and Ctrl+N, and
+    // IntelliJ keeps Alt+Shift+C and Ctrl+N, and swallows Alt+Shift+G (task 8.3). None of the last four is a default key.
+    // Alt+Up, Alt+Down and Alt+Shift+Up and Down on Windows (session-name-and-jump-keys task 6.4): Windows Terminal
+    // keeps all four when the tab has two panes; IntelliJ drops Shift from the Alt+Shift pair.
+    expect(keys("intellij-windows")).toEqual(["ctrl+f", "ctrl+n", "ctrl+shift+c", "ctrl+shift+v", "ctrl+shift+z", "ctrl+v", "meta+shift+c", "meta+shift+down", "meta+shift+g", "meta+shift+up", "shift+f3"]);
   });
 
   test("Recorded table checked: every kept key bound by default has its listed alternatives bound or in the palette", () => {

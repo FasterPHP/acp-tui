@@ -946,10 +946,13 @@ function SelectionLayer(props: {
       return true;
     },
   });
-  // `Copy the last answer` and its Markdown form: global, with no default key (the palette).
+  // `Copy the last answer` and its Markdown form: global, from the prompt box, a card and a
+  // conversation selection alike, and not while an overlay or the find bar has focus, as the jumps
+  // (a key typed there is theirs; the palette entry gives focus back before it runs).
+  const answerKeysAct = (): boolean => store.ui.focus !== "overlay" && store.ui.focus !== "find";
   const removeAnswerKeys = registerContext(keymap, keyMap, "global", {
-    copyItem: () => copyLastAnswer(false, "copyItem"),
-    copyItemMarkdown: () => copyLastAnswer(true, "copyItemMarkdown"),
+    copyItem: () => answerKeysAct() && copyLastAnswer(false, "copyItem"),
+    copyItemMarkdown: () => answerKeysAct() && copyLastAnswer(true, "copyItemMarkdown"),
   });
   // Find's Tab selects its hit (tui-find "Closing find").
   controller.setSelector(({ itemId, from, to }) => {

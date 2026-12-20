@@ -177,6 +177,14 @@ function gridRows(grid: Grid, widths: readonly number[], ctx: MarkdownContext): 
 function recordRows(grid: Grid, ctx: MarkdownContext): Row[] {
   const rows: Row[] = [];
   const indent = 2;
+  // A table with no body rows: its header cells, one line each, so its text is still drawn.
+  if (grid.rows.length === 1) {
+    grid.rows[0]!.forEach((header, c) => {
+      const spans = cellRows(header, grid.at[0]![c]!, Number.MAX_SAFE_INTEGER).flat();
+      rows.push(...wrapPlaced(spans.map((s) => (s.projection === "" ? s : { ...s, token: "markdown.table.header" as const })), ctx.width, indent, ctx));
+    });
+    return rows;
+  }
   grid.rows.slice(1).forEach((cells, b) => {
     const r = b + 1;
     if (b > 0) rows.push({ spans: [decoration(ctx.glyphs.ruleLight.repeat(Math.min(ctx.width, 1000)), { token: "markdown.table.border" })], decorative: true });

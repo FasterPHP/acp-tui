@@ -35,6 +35,16 @@ describe("projection per item kind", () => {
     expect(rangeText(order, lookup, { anchor: { itemId: "a", offset: 0 }, focus: { itemId: "a", offset: 1_000 } })).toBe("x © docs (https://example.com/a) α");
   });
 
+  // palette-keys-and-hints, find in tool output: a tool's text is drawn with each line on a row of
+  // its own (card.ts), so its projection keeps the lines (plain or lexed) and the card's rows map
+  // onto it; a copy keeps the output's line breaks.
+  test("tool text: unfenced output keeps its lines", () => {
+    const plain = tool("t1", { toolKind: "execute", title: "Run seq", content: [{ type: "text", text: "1\n2\n3\n" }] });
+    expect(itemText(plain)).toBe("Run seq\n\n1\n2\n3");
+    const lexed = tool("t2", { toolKind: "execute", title: "Run ls", content: [{ type: "text", text: "a_b.txt\n*.md\n" }] });
+    expect(itemText(lexed)).toBe("Run ls\n\na_b.txt\n*.md");
+  });
+
   test("agent message: Markdown drawn as plain text", () => {
     const p = projectItem(agent("a", "# Plan\nDo **this**.\n\n```sh\nmake test\n```\nThen `that`."));
     expect(p.text).toBe("Plan\n\nDo this.\n\nmake test\n\nThen that.");

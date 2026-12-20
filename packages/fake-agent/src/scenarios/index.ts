@@ -17,6 +17,7 @@ import { elicitationScenario } from "./elicitation.ts";
 import { fastToolsScenario } from "./fast-tools.ts";
 import { tailWindowScenario } from "./tail-window.ts";
 import { fenceFirstScenario } from "./fence-first.ts";
+import { findOutputScenario } from "./find-output.ts";
 import { fiveToolsScenario } from "./five-tools.ts";
 import { groupingScenario } from "./grouping.ts";
 import { hostileScenario } from "./hostile.ts";
@@ -48,6 +49,7 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   [crashScenario.name]: crashScenario,
   [promptErrorScenario.name]: promptErrorScenario,
   [bigOutputScenario.name]: bigOutputScenario,
+  [findOutputScenario.name]: findOutputScenario,
   [bidiPermissionScenario.name]: bidiPermissionScenario,
   [viewerScenario.name]: viewerScenario,
   [streamLongScenario.name]: streamLongScenario,
@@ -113,6 +115,7 @@ export {
   crashScenario,
   elicitationScenario,
   fastToolsScenario,
+  findOutputScenario,
   fenceFirstScenario,
   fiveToolsScenario,
   groupingScenario,

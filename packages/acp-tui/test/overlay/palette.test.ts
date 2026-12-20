@@ -9,7 +9,7 @@ import type { CatalogueEntry } from "../../src/keys/register.ts";
 import { SELECTION_HELP } from "../../src/selection/help.ts";
 import { ALTERNATIVES_GROUP, helpItems, HELP_GROUPS, MOUSE_GROUP } from "../../src/overlay/help.ts";
 import { filterItems, overlayLayout, type ListItem } from "../../src/overlay/list.ts";
-import { isPaletteAction, KEYSTROKE_ONLY, PALETTE_COMMANDS, paletteItems, paletteRoutes, slashItems, type PaletteFacts } from "../../src/overlay/palette.ts";
+import { clickHints, isPaletteAction, KEYSTROKE_ONLY, PALETTE_COMMANDS, paletteHints, paletteItems, paletteRoutes, slashItems, type PaletteFacts } from "../../src/overlay/palette.ts";
 
 /** The whole command catalogue: every action of every context, with its title and default keys. */
 function fullCatalogue(): CatalogueEntry[] {
@@ -183,7 +183,7 @@ describe("Key help (task 6.8)", () => {
     const question = helpItems(loadKeyMap({ prompt: { "?": null, "ctrl+k": "palette" } }), 59).filter((i) => i.group === ALTERNATIVES_GROUP);
     expect(question.map((i) => i.title)).toContain("Kept by Zed: ctrl+k in an empty prompt box");
     // Rebound: the alternative's label follows the key map; an unbound kept key needs no route.
-    const rebound = helpItems(loadKeyMap({ global: { f3: null, f5: "findNext", "ctrl+t": null } }), 59).filter((i) => i.group === ALTERNATIVES_GROUP);
+    const rebound = helpItems(loadKeyMap({ global: { f3: null, "alt+g": null, f5: "findNext", "ctrl+t": null } }), 59).filter((i) => i.group === ALTERNATIVES_GROUP);
     expect(rebound.map((i) => i.title)).toContain("Kept by PhpStorm: f5, the palette");
     expect(rebound.some((i) => (i.keys ?? []).includes("ctrl+t"))).toBe(false);
   });
@@ -216,7 +216,7 @@ describe("Key help (task 6.8)", () => {
 describe("Group headings say where keys work (day-two-feedback task 13.11)", () => {
   const select = (id: string) => ({ type: "select" as const, id, name: id, category: id, currentValue: "a", options: [{ value: "a", name: "A" }] });
   const state = { configOptions: [select("mode"), select("model"), select("thought_level")], mouse: "full", permissionOptions: ["Allow", "Reject"] };
-  const palette = () => paletteItems(fullCatalogue(), { ...state, routes: paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "full" }) });
+  const palette = () => paletteItems(fullCatalogue(), { ...state, routes: paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "full" }), hints: clickHints({ mouse: "full" }) });
   /** Every row of the list drawn at `width`, a tall pane so nothing is scrolled out. */
   const rows = (items: readonly ListItem[], width: number) =>
     overlayLayout({ title: "Commands", filter: "", placeholder: "", items, grouped: true, selected: 0, offset: 0, width, rows: 200, closeLabel: "esc", hints: [], marks: false }).lines.map((l) =>
@@ -245,7 +245,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     const row = (title: string) => rows(items, 100).find((l) => l.includes(title))!;
     expect(row("Cycle the density")).toMatch(/Cycle the density +ctrl\+g │$/);
     expect(row("Cut the selection")).toMatch(/Cut the selection +ctrl\+x super\+x │$/);
-    expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f │$/);
+    expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f alt\+\/ │$/);
     expect(row("Paste from the clipboard")).toMatch(/Paste from the clipboard +ctrl\+v ctrl\+shift\+v alt\+v super\+v │$/);
     // The heading is not matched by the filter, as the group is not.
     expect(filterItems(items, "conversation").map((i) => i.title)).not.toContain("Cycle the density");
@@ -288,7 +288,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
   test("the slash menu has one group for several contexts: it shows only the keys that work from any focus", () => {
     const slash = slashItems(fullCatalogue(), { configOptions: [select("mode"), select("model"), select("thought_level")], agentCommands: [], routes: {} });
     const of = (name: string) => slash.find((i) => i.id === `slash:${name}`)!;
-    expect(of("find").keys).toEqual(["ctrl+f"]);
+    expect(of("find").keys).toEqual(["ctrl+f", "alt+/"]);
     expect(of("export").keys).toEqual([]);
     expect(of("export").route ?? null).toBeNull();
     expect(slash.every((i) => i.groupNote === undefined)).toBe(true);
@@ -298,7 +298,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     const items = palette();
     for (const title of ["Choose the mode", "Choose the thinking level", "Choose the model"]) {
       const item = items.find((i) => i.title === title)!;
-      expect([title, item.keys, item.route]).toEqual([title, [], "click the pill"]);
+      expect([title, item.keys, item.route ?? null, item.hint]).toEqual([title, [], null, "click the pill"]);
     }
     const next = (title: string) => items.find((i) => i.title === title)!;
     expect(next("Next mode").keys).toEqual(["shift+tab"]);
@@ -306,8 +306,8 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     expect(items.map((i) => i.title).filter((t) => t.startsWith("Density"))).toEqual([]);
     expect(items.filter((i) => i.id.startsWith("global.density"))).toEqual([]);
     // Without clicks (`mouse` wheel or off) there is nothing to say for the pickers.
-    const quiet = paletteItems(fullCatalogue(), { ...state, mouse: "wheel", routes: paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "wheel" }) });
-    expect(quiet.find((i) => i.title === "Choose the mode")?.route ?? null).toBeNull();
+    const quiet = paletteItems(fullCatalogue(), { ...state, mouse: "wheel", routes: paletteRoutes(DEFAULT_KEY_MAP, { interrupt: "double", mouse: "wheel" }), hints: clickHints({ mouse: "wheel" }) });
+    expect(quiet.find((i) => i.title === "Choose the mode")?.hint ?? null).toBeNull();
   });
 });
 
