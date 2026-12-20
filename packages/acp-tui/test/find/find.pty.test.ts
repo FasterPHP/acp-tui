@@ -346,11 +346,11 @@ describe("find leaves no trace of the query (mvp-conversation task 6.7)", () => 
 });
 
 describe("find keys (mvp-conversation tasks 6.1, 6.2)", () => {
-  test("Alt+F opens the bar from the prompt box, Alt+G steps to the next hit and Alt+Shift+G (ESC G, kitty CSI 103:71;4u) to the previous one, where a Mac keeps the function keys", async () => {
+  test("Alt+/ (ESC /, kitty CSI 47;3u) opens the bar from the prompt box, Alt+G steps to the next hit and Alt+Shift+G (ESC G, kitty CSI 103:71;4u) to the previous one, where a Mac keeps the function keys", async () => {
     const query = "git diff --stat";
     const n = hitCount(query);
     const { session: s } = await start200(undefined, localEnv());
-    s.write("\x1bf");
+    s.write("\x1b/");
     await s.waitFor((p) => findBar(p) !== null, 5000);
     s.sendKeys({ text: query });
     await s.waitFor((p) => new RegExp(`\\b${n} hits\\b`).test(findBar(p) ?? ""), 5000);
@@ -366,6 +366,18 @@ describe("find keys (mvp-conversation tasks 6.1, 6.2)", () => {
     await at(first + 1);
     s.write("\x1b[103:71;4u");
     await at(first);
+  }, 60000);
+
+  test("Alt+/ in kitty form (CSI 47;3u) opens the bar, and Alt+F (ESC f) moves a word in the prompt box and does not", async () => {
+    const { session: s } = await start200(undefined, localEnv());
+    s.sendKeys({ text: "one two three" });
+    s.write("\x1b[H");
+    s.write("\x1bf");
+    s.sendKeys({ text: "X" });
+    await s.waitFor((p) => /one Xtwo three/.test(p.screenText().join("\n")), 5000);
+    expect(findBar(s)).toBeNull();
+    s.write("\x1b[47;3u");
+    await s.waitFor((p) => findBar(p) !== null, 5000);
   }, 60000);
 
   test("a bare CSI R is F3: it opens the bar, and no console event is logged", async () => {

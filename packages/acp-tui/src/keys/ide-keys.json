@@ -7,7 +7,7 @@
       "label": "PhpStorm 2026.2.3, reworked terminal",
       "shiftEnter": "meta+return",
       "reaches": [
-        {"key": "meta+f", "bytes": "CSI 102 ; 3 u", "note": "Option with a letter on the Mac, Option as Meta off (palette-keys-and-hints, 19 December 2026)"},
+        {"key": "meta+/", "bytes": "CSI 47 ; 3 u", "note": "Option+/ on the Mac, Option as Meta off, UK layout (20 December 2026)"},
         {"key": "meta+g", "bytes": "CSI 103 ; 3 u"},
         {"key": "meta+shift+g", "bytes": "CSI 103 : 71 ; 4 u"},
         {"key": "meta+c", "bytes": "CSI 99 ; 3 u", "note": "Option+C on a Mac with Option as Meta off; no character typed, no IDE action (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
@@ -55,7 +55,7 @@
         {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens PhpStorm's terminal find bar",
-          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+f", "context": "global", "action": "find" }, { "palette": "global.find" }]
+          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+/", "context": "global", "action": "find" }, { "palette": "global.find" }]
         },
         {
           "key": "ctrl+v",
@@ -118,7 +118,7 @@
       "label": "PhpStorm 2026.2.3, classic terminal (JediTerm)",
       "shiftEnter": "meta+return",
       "reaches": [
-        {"key": "meta+f", "bytes": "ESC f", "note": "Option with a letter on the Mac, Option as Meta off (palette-keys-and-hints, 19 December 2026)"},
+        {"key": "meta+/", "bytes": "ESC /", "note": "Option+/ on the Mac, Option as Meta off (20 December 2026); OpenTUI 0.6.6 names `ESC /` as a key with no name, so src/renderer/alt-slash.ts turns it into meta+/"},
         {"key": "meta+g", "bytes": "ESC g"},
         {"key": "meta+c", "bytes": "ESC c", "note": "Option+C on a Mac with Option as Meta off; no character typed, no IDE action (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
         {"key": "meta+m", "bytes": "ESC m", "note": "Option+M, as above"},
@@ -192,7 +192,7 @@
         {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens PhpStorm's terminal find bar",
-          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+f", "context": "global", "action": "find" }, { "palette": "global.find" }]
+          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+/", "context": "global", "action": "find" }, { "palette": "global.find" }]
         },
         {
           "key": "ctrl+v",
@@ -261,6 +261,7 @@
       "label": "Zed 1.18.1",
       "shiftEnter": "linefeed",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC /", "note": "Zed 1.30.2 on Linux, 20 December 2026; named by src/renderer/alt-slash.ts as above"},
         {"key": "meta+c", "bytes": "ESC c", "note": "palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)"},
         {"key": "meta+m", "bytes": "ESC m", "note": "palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)"},
         {"key": "meta+s", "bytes": "ESC s", "note": "palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes)"},
@@ -373,10 +374,10 @@
       "shiftEnter": "shift+return",
       "shiftEnterNote": "Only from 1.25, which answers the kitty keyboard query (CSI 13;2u). In 1.24 Shift+Enter is a bare CR (Enter), so Ctrl+Enter (LF in 1.24: linefeed; CSI 13;5u in 1.25: ctrl+return) is the newline key there and the splash names it (src/keys/newline-hint.ts)",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC / in 1.24 (named by src/renderer/alt-slash.ts), CSI 47 ; 3 u in 1.25", "note": "Alt+/, 20 December 2026"},
         {"key": "meta+c", "bytes": "ESC c in 1.24, CSI 99 ; 3 u in 1.25", "note": "one pane and two (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
         {"key": "meta+m", "bytes": "ESC m in 1.24, CSI 109 ; 3 u in 1.25"},
         {"key": "meta+s", "bytes": "ESC s in 1.24, CSI 115 ; 3 u in 1.25"},
-        {"key": "meta+f", "bytes": "ESC f in 1.24, CSI 102 ; 3 u in 1.25", "note": "Alt+F, one pane palette-keys-and-hints task 8.3, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, IDE checks: Windows)"},
         {"key": "meta+g", "bytes": "ESC g in 1.24, CSI 103 ; 3 u in 1.25"},
         {"key": "meta+shift+g", "bytes": "ESC G in 1.24 (parsed as `G` with meta and shift), CSI 103 : 71 ; 4 u in 1.25"},
         { "key": "shift+tab", "bytes": "CSI Z" },
@@ -462,10 +463,10 @@
       "label": "IntelliJ IDEA 2026.2.3 on Windows, terminal (JediTerm, PowerShell 5.1, ConPTY)",
       "shiftEnter": "meta+return",
       "reaches": [
+        {"key": "meta+/", "bytes": "ESC /", "note": "20 December 2026; named by src/renderer/alt-slash.ts as above"},
         {"key": "meta+c", "bytes": "ESC c", "note": "no main-menu mnemonic opened (palette-keys-and-hints key probe, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, Probes))"},
         {"key": "meta+m", "bytes": "ESC m"},
         {"key": "meta+s", "bytes": "ESC s"},
-        {"key": "meta+f", "bytes": "ESC f", "note": "no File menu opened (palette-keys-and-hints task 8.3, 19 December 2026 (docs/mvp-notes/palette-keys-and-hints.md, IDE checks: Windows))"},
         {"key": "meta+g", "bytes": "ESC g"},
         { "key": "meta+return", "bytes": "ESC CR", "note": "Shift+Enter and Alt+Enter alike, in every mode (windows-newline-keys section 3): acp-tui's newline" },
         { "key": "linefeed", "bytes": "0x0a", "note": "Ctrl+J; Ctrl+Enter is a plain CR here, which sends" },
@@ -503,7 +504,7 @@
         {
           "key": "ctrl+f",
           "how": "Kept by the IDE: opens the terminal's find (later keys went into its field)",
-          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+f", "context": "global", "action": "find" }, { "palette": "global.find" }]
+          "alternatives": [{ "key": "f3", "context": "global", "action": "findNext" }, { "key": "meta+/", "context": "global", "action": "find" }, { "palette": "global.find" }]
         },
         {
           "key": "ctrl+v",

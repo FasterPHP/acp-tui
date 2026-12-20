@@ -245,7 +245,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
     const row = (title: string) => rows(items, 100).find((l) => l.includes(title))!;
     expect(row("Cycle the density")).toMatch(/Cycle the density +ctrl\+g │$/);
     expect(row("Cut the selection")).toMatch(/Cut the selection +ctrl\+x super\+x │$/);
-    expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f alt\+f │$/);
+    expect(row("Find in the conversation")).toMatch(/Find in the conversation +ctrl\+f alt\+\/ │$/);
     expect(row("Paste from the clipboard")).toMatch(/Paste from the clipboard +ctrl\+v ctrl\+shift\+v alt\+v super\+v │$/);
     // The heading is not matched by the filter, as the group is not.
     expect(filterItems(items, "conversation").map((i) => i.title)).not.toContain("Cycle the density");
@@ -288,7 +288,7 @@ describe("Group headings say where keys work (day-two-feedback task 13.11)", () 
   test("the slash menu has one group for several contexts: it shows only the keys that work from any focus", () => {
     const slash = slashItems(fullCatalogue(), { configOptions: [select("mode"), select("model"), select("thought_level")], agentCommands: [], routes: {} });
     const of = (name: string) => slash.find((i) => i.id === `slash:${name}`)!;
-    expect(of("find").keys).toEqual(["ctrl+f", "alt+f"]);
+    expect(of("find").keys).toEqual(["ctrl+f", "alt+/"]);
     expect(of("export").keys).toEqual([]);
     expect(of("export").route ?? null).toBeNull();
     expect(slash.every((i) => i.groupNote === undefined)).toBe(true);

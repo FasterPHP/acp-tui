@@ -27,8 +27,12 @@
 
 - Every entry in the command palette now shows a key or a hint. An entry with no key shows the slash command that does the same (`/export`, `/add-dir <path>`, `/move-to-paseo`, `/name <name>`, and `/model`, `/mode` and `/effort` where the mouse does not report clicks), or a click (`click the pill`, and `click config 2` for `Configuration problems`). Hints are drawn in a new `route` theme token, muted italic by default, and always start with `/` or `click`, so they never read as keys. Key help lists the same hints for keyless actions. The slash menu shows keys and click hints only.
 - `alt+c` copies the last answer, `alt+m` copies it as Markdown and `alt+s` opens the session list, from the prompt box (with a draft), a card and a selection; the copies do nothing while the palette, a picker or the find bar has focus. They reached every terminal probed (foot, Zed, Windows Terminal, IntelliJ on Windows, PhpStorm on a Mac) with Option as Meta off. `alt+shift+c` is kept by classic PhpStorm and IntelliJ, so it is not bound. The palette shows `alt+s` for the session list in place of `/sessions`.
-- `alt+f` opens find, `alt+g` steps to the next hit and `alt+shift+g` to the previous one, beside `ctrl+f`, `f3` and `shift+f3`, because on a Mac macOS keeps every function key except F5 and F6 and PhpStorm keeps Ctrl+F. Classic PhpStorm on a Mac types a character for Option+Shift+G (use Shift+Enter in the find bar). `alt+f` replaces the prompt box's emacs forward-word key (Option+Right still moves by word).
+- `alt+/` opens find, `alt+g` steps to the next hit and `alt+shift+g` to the previous one, beside `ctrl+f`, `f3` and `shift+f3`, because on a Mac macOS keeps every function key except F5 and F6 and PhpStorm keeps Ctrl+F. Classic PhpStorm on a Mac types a character for Option+Shift+G (use Shift+Enter in the find bar). Not `alt+f`: PhpStorm on a Mac sends Option+Right as `ESC f`, the same as Alt+F, so a global `alt+f` took the prompt box's word-forward movement; `alt+f` is the prompt box's forward-word key again. `ESC /` (Alt+/ without the kitty keyboard flags: classic PhpStorm, Zed, Windows Terminal 1.24, IntelliJ on Windows) is read as `alt+/`.
 - A click on the `config` count in the status row opens the configuration's problems (with the mouse set to `full`).
+
+### Other changes
+
+- Find in tool output: a hit in a tool call's unfenced text (command output an agent sends without a code block) now scrolls the view to the hit's own row instead of the call's first row, and the hit is highlighted wherever it is drawn, also after scrolling. Selecting and copying that text now works line by line too: a copy keeps the output's line breaks instead of joining the lines with spaces.
 
 ## 0.12.0
 

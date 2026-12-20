@@ -115,8 +115,8 @@ describe("loadKeyMap", () => {
       "ctrl+f": "find",
       f3: "findNext",
       "shift+f3": "findPrevious",
-      // palette-keys-and-hints: Alt+F, Alt+G and Alt+Shift+G beside Ctrl+F, F3 and Shift+F3 (a Mac keeps the function keys).
-      "meta+f": "find",
+      // palette-keys-and-hints: Alt+/, Alt+G and Alt+Shift+G beside Ctrl+F, F3 and Shift+F3 (a Mac keeps the function keys).
+      "meta+/": "find",
       "meta+g": "findNext",
       "meta+shift+g": "findPrevious",
       // mvp-chrome-and-keys (task 3.7, design D16): the mode and effort cycles and key help (src/overlay/Overlay.tsx).
@@ -252,7 +252,7 @@ const D16_CATALOGUE: readonly { context: (typeof KEY_CONTEXTS)[number]; action: 
   { context: "global", action: "sessions", keys: ["meta+s"] },
   { context: "global", action: "configProblems", keys: [] },
   { context: "global", action: "addDirectory", keys: [] },
-  { context: "global", action: "find", keys: ["ctrl+f", "meta+f"] },
+  { context: "global", action: "find", keys: ["ctrl+f", "meta+/"] },
   { context: "global", action: "findNext", keys: ["f3", "meta+g"] },
   { context: "global", action: "findPrevious", keys: ["shift+f3", "meta+shift+g"] },
   { context: "prompt", action: "paste", keys: ["ctrl+v", "ctrl+shift+v", "meta+v", "super+v"] },

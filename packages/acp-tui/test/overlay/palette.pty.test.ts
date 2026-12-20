@@ -133,12 +133,12 @@ describe("palette (task 6.1)", () => {
     expect(cell(entry, 2).isBgDefault()).toBeTruthy();
   }, 20000);
 
-  test("Keys from the key map: with find bound to Alt+F instead of Ctrl+F, the find entry shows Alt+F and not Ctrl+F", async () => {
+  test("Keys from the key map: with find bound to F6 instead of Ctrl+F, the find entry shows F6 and not Ctrl+F", async () => {
     const run = startCli("config-options", 0, {
       cols: 80,
       rows: 30,
       entry: KEYMAP_CLI,
-      env: { ACP_TUI_TEST_KEYMAP: JSON.stringify({ global: { "meta+f": "find", "ctrl+f": null } }) },
+      env: { ACP_TUI_TEST_KEYMAP: JSON.stringify({ global: { "f6": "find", "ctrl+f": null, "meta+/": null } }) },
     });
     session = run.s;
     await run.s.waitFor(READY, 10000);
@@ -149,7 +149,7 @@ describe("palette (task 6.1)", () => {
     // The one match under its group's header (task 12.8).
     const rows = listRows(run.s, "Commands");
     expect(rows[0]).toBe("Session");
-    expect(rows[1]).toMatch(/^Find in the conversation +alt\+f$/);
+    expect(rows[1]).toMatch(/^Find in the conversation +f6$/);
     expect(rows[1]).not.toContain("ctrl+f");
   }, 20000);
 });
@@ -778,7 +778,7 @@ describe("the lists after Marcus's second look (task 12.8)", () => {
     await run.s.waitFor(/Commands \d+/, 3000);
     expect(boxRows(run.s, "Commands")[0]).toMatch(/ esc ─╮$/);
     const commands = await allRows(run.s, "Commands");
-    expect(commands).toContainEqual(expect.stringMatching(/^Find in the conversation +ctrl\+f alt\+f$/));
+    expect(commands).toContainEqual(expect.stringMatching(/^Find in the conversation +ctrl\+f alt\+\/$/));
     expect(commands).toContainEqual(expect.stringMatching(/^Interrupt the turn +esc esc$/));
     expect(commands).toContainEqual(expect.stringMatching(/^Next mode +shift\+tab$/));
     for (const row of commands) expect(row).not.toMatch(TITLE_CASE_KEY);

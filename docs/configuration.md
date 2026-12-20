@@ -906,7 +906,7 @@ The conversation takes no keyboard focus: keys always go to the prompt box (or t
 | `cycleDensity` | `Cycle the density` | `ctrl+g` |
 | `previousPrompt`, `nextPrompt` | `Previous prompt`, `Next prompt` | `alt+up`, `alt+down` (also `super+up`, `super+down`) |
 | `previousTool`, `nextTool` | `Previous tool call`, `Next tool call` | `alt+shift+up`, `alt+shift+down` (also `shift+super+up`, `shift+super+down`) |
-| `find`, `findNext`, `findPrevious` | `Find in the conversation`, `Find the next hit`, `Find the previous hit` | `ctrl+f`, `f3`, `shift+f3` and also `alt+f`, `alt+g`, `alt+shift+g`, which reach PhpStorm on a Mac, where the function keys do not (not `alt+shift+g` in the classic terminal, which types a character) |
+| `find`, `findNext`, `findPrevious` | `Find in the conversation`, `Find the next hit`, `Find the previous hit` | `ctrl+f`, `f3`, `shift+f3` and also `alt+/`, `alt+g`, `alt+shift+g`, which reach PhpStorm on a Mac, where the function keys do not (not `alt+shift+g` in the classic terminal, which types a character) |
 | `copyItem`, `copyItemMarkdown` | `Copy the last answer`, `Copy the last answer as Markdown` | `alt+c`, `alt+m` |
 | `export` | `Export the conversation as Markdown to a file` | none |
 
@@ -954,8 +954,8 @@ PhpStorm, Zed and Windows Terminal keep some keys for themselves, so they never 
 
 | Terminal | Key kept | What happens | Alternatives |
 | --- | --- | --- | --- |
-| PhpStorm (both) | `ctrl+f` | Opens PhpStorm's own terminal find bar | `alt+f`; `f3`; the palette's `Find in the conversation` |
-| PhpStorm on macOS (both) | `f1`, `f2`, `f3`, `shift+f3` | macOS keeps every function key but F5 and F6, with any modifier (`shift+f3` opened the desktop browser, `alt+f1` to `alt+f3` System Settings), so none reaches the terminal | key help: the palette's `Key help`, or `?`; mouse: the palette's `Turn mouse reporting off or on`; find: `alt+f`, `alt+g` and `alt+shift+g` |
+| PhpStorm (both) | `ctrl+f` | Opens PhpStorm's own terminal find bar | `alt+/`; `f3`; the palette's `Find in the conversation` |
+| PhpStorm on macOS (both) | `f1`, `f2`, `f3`, `shift+f3` | macOS keeps every function key but F5 and F6, with any modifier (`shift+f3` opened the desktop browser, `alt+f1` to `alt+f3` System Settings), so none reaches the terminal | key help: the palette's `Key help`, or `?`; mouse: the palette's `Turn mouse reporting off or on`; find: `alt+/`, `alt+g` and `alt+shift+g` |
 | PhpStorm classic on macOS | `alt+shift+g` (Option+Shift+G) | Types a character (`Ì`), so it never arrives as a key | Shift+Enter in the find bar; the palette's `Find the previous hit` |
 | PhpStorm (both) | `ctrl+v` | PhpStorm pastes the clipboard itself, as one bracketed paste | PhpStorm's own paste; `alt+v`; the palette's paste |
 | PhpStorm classic on macOS | `alt+down` (Option+Down) | Kept by the IDE: nothing reaches the terminal | the palette's `Next prompt` |

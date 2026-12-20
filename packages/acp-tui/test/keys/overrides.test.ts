@@ -232,7 +232,7 @@ describe("Kept keys per terminal (task 8.3)", () => {
     const { map, problems } = keysFromConfig(section, FILES, { terminal: keptKeysTerminal({ TERM_PROGRAM: "zed" }), read: () => `{ "keys": { "global": { "ctrl+p": "find" } } }` });
     expect(problems).toHaveLength(1);
     expect(problems[0]).toMatchObject({ severity: "warning", path: "keys.global.ctrl+p", line: 1, column: 25 });
-    expect(problems[0]!.message).toBe("Zed keeps ctrl+p, so it may never reach acp-tui there; the routes to find there are f3, alt+f, ctrl+f and the palette");
+    expect(problems[0]!.message).toBe("Zed keeps ctrl+p, so it may never reach acp-tui there; the routes to find there are f3, alt+/, ctrl+f and the palette");
     expect(map.global["ctrl+p"]).toBe("find");
     expect(keysFor(map, "prompt", "palette")).toEqual(["?"]);
   });
@@ -243,7 +243,7 @@ describe("Kept keys per terminal (task 8.3)", () => {
     const warnings = keptKeyWarnings(section, map, "jetbrains");
     // Ctrl+C is kept by the classic engine only, Ctrl+F by both.
     expect(warnings.map((w) => w.path.join("."))).toEqual(["keys.global.ctrl+f", "keys.selection.ctrl+c"]);
-    expect(warnings[0]!.message).toBe("PhpStorm keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are alt+f and the palette");
+    expect(warnings[0]!.message).toBe("PhpStorm keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are alt+/ and the palette");
     expect(keptKeyWarnings(section, map, null)).toEqual([]);
     expect(keptKeyWarnings(section, map, "zed")).toEqual([]);
   });
@@ -264,10 +264,10 @@ describe("Kept keys per terminal (task 8.3)", () => {
     const section: KeysSection = { global: { "ctrl+f": "find", "ctrl+p": "palette" } };
     const warnings = keptKeyCheckWarnings(section, resolveKeyOverrides(section).map);
     expect(warnings.map((w) => w.message)).toEqual([
-      "PhpStorm keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are alt+f and the palette",
+      "PhpStorm keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are alt+/ and the palette",
       "Zed keeps ctrl+p, so it may never reach acp-tui there; the route to palette there is ?",
       // IntelliJ on Windows keeps F3's route (the Mac's PhpStorm does not), so its message differs.
-      "IntelliJ's terminal on Windows keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are f3, alt+f and the palette",
+      "IntelliJ's terminal on Windows keeps ctrl+f, so it may never reach acp-tui there; the routes to find there are f3, alt+/ and the palette",
     ]);
     // An action left with no key anywhere is named once.
     const lost = keptKeyCheckWarnings({ global: { "ctrl+g": null } }, resolveKeyOverrides({ global: { "ctrl+g": null } }).map);
@@ -293,7 +293,7 @@ describe("Kept keys per terminal (task 8.3)", () => {
       {
         path: ["keys", "global", "ctrl+p"],
         severity: "warning",
-        message: "Zed keeps ctrl+p, so it may never reach acp-tui there; the routes to find there are f3, alt+f, ctrl+f and the palette",
+        message: "Zed keeps ctrl+p, so it may never reach acp-tui there; the routes to find there are f3, alt+/, ctrl+f and the palette",
       },
     ]);
   });

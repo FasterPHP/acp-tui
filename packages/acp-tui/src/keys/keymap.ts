@@ -408,11 +408,12 @@ export const DEFAULT_KEY_MAP_INPUT = {
     "shift+f3": "findPrevious",
     // palette-keys-and-hints (design decision 14): on a Mac every function key but F5 and F6 is
     // macOS's, with any modifier, and Ctrl+F is PhpStorm's, so none of the three above reaches
-    // acp-tui there. Alt+F, Alt+G and Alt+Shift+G reach PhpStorm reworked (kitty), Zed and foot;
-    // classic PhpStorm sends Alt+F and Alt+G (`ESC f`, `ESC g`) and types a character for
+    // acp-tui there. Alt+/, Alt+G and Alt+Shift+G reach PhpStorm reworked (kitty), Zed and foot;
+    // classic PhpStorm sends Alt+/ and Alt+G (`ESC /`, `ESC g`) and types a character for
     // Alt+Shift+G, so `findPrevious` has no key there (Shift+Enter in the find bar, or the palette).
-    // In the prompt box Alt+F was the textarea's emacs forward-word: Option+Right still moves by word.
-    "meta+f": "find",
+    // Not Alt+F: PhpStorm on a Mac sends Option+Right as `ESC f`, the prompt box's word-forward
+    // (Alt+Left is `ESC b`), so a global Alt+F stole the word movement (design decision 14).
+    "meta+/": "find",
     "meta+g": "findNext",
     "meta+shift+g": "findPrevious",
     "shift+tab": "cycleMode",
