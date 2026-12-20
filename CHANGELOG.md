@@ -33,6 +33,8 @@
 ### Other changes
 
 - Find in tool output: a hit in a tool call's unfenced text (command output an agent sends without a code block) now scrolls the view to the hit's own row instead of the call's first row, and the hit is highlighted wherever it is drawn, also after scrolling. Selecting and copying that text now works line by line too: a copy keeps the output's line breaks instead of joining the lines with spaces.
+- Find in a session loaded from history: a hit in a tool call that find opened from behind a focus line is now scrolled to and highlighted on its row. Before, the row maps made while the call was still moving into place were kept, so find stayed at the call's top and highlighted nothing, and selecting in the call failed the same way.
+- Tables inside a quote or a list item can be selected, copied and found: their cells map onto the table's own text, with two spaces between columns, as a table at the top level. A table with a header row only, drawn as records in a narrow pane, shows its header cells instead of nothing.
 
 ## 0.12.0
 

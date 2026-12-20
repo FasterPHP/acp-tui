@@ -39,6 +39,7 @@ export async function runScenario(scenario: string, prompt: string): Promise<Ses
   const ctx = {
     sessionId: "s",
     items: 200,
+    prompt: [{ type: "text" as const, text: prompt }],
     cancelled: new AbortController().signal,
     async send(update: SessionUpdate) {
       updates.push(update);

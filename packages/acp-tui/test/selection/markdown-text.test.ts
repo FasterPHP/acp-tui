@@ -114,3 +114,34 @@ describe("width independence and cell maps", () => {
     }
   });
 });
+
+describe("tables inside a quote or a list item", () => {
+  // A nested table's cells carry places in the table's own projection, so the container reads
+  // that projection whole (two spaces between columns, as a table at the top level), and its rows
+  // map onto it at any width, as a grid or as records.
+  const cases: [string, string][] = [
+    ["> quote\n| a | b |\n|---|---|\n| 1 | 2 |", "quote\n\na  b\n1  2"],
+    ["> | a | b |\n> |---|---|\n> | 1 | 2 |", "a  b\n1  2"],
+    ["- x\n\n  | a | b |\n  |---|---|\n  | 1 | 2 |", "● x\n\na  b\n1  2"],
+  ];
+  for (const [source, projected] of cases) {
+    test(JSON.stringify(source), () => {
+      for (const hardBreaks of [false, true]) expect(markdownProjection(source, false, hardBreaks).text).toBe(projected);
+      for (const width of [8, 20, 60]) {
+        const layout = new MessageLayout(source, width, DEFAULT_GLYPHS);
+        const projection = projectMessage(source, DEFAULT_GLYPHS, false);
+        for (const block of layout.blocks()) {
+          const own = projection.blocks.find((b) => b.index === block.index)!;
+          expect(mapBlockRows(block.rows, projection.text.slice(own.start, own.end), own.start)).not.toBeNull();
+        }
+      }
+    });
+  }
+
+  test("a table with no body rows drawn as records still shows its header cells", () => {
+    const rows = new MessageLayout("| alpha | beta |\n|---|---|", 8, DEFAULT_GLYPHS).blocks().flatMap((b) => b.rows);
+    const text = rows.map((r) => r.spans.map((s) => s.text).join("")).join("\n");
+    expect(text).toContain("alpha");
+    expect(text).toContain("beta");
+  });
+});

@@ -3,14 +3,22 @@
 // own row, not the item's first row, and highlighted wherever it is drawn. Until this change the
 // projection of a tool's unfenced text joined its lines with spaces while the card draws each on
 // a row of its own, so the card's rows mapped onto nothing: find scrolled to the call's top and
-// highlighted nothing.
+// highlighted nothing. A session loaded from history (Auggie's code mode, two text blocks per
+// call) showed the same symptom for another reason: find's row maps were made while a node had
+// its new size but its children had not moved yet, mapped nothing, and were kept.
 import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { PtySession } from "../pty/harness.ts";
 import { sendPrompt, settle, startCli, type CliRun } from "../conversation/cli.ts";
 import { findBar, findEvents, openAndType } from "./find-helpers.ts";
 
 let run: CliRun | undefined;
+let scratch: string | undefined;
 afterEach(async () => {
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+  scratch = undefined;
   run?.session.kill("SIGTERM");
   await run?.session.dispose();
   run = undefined;
@@ -130,4 +138,62 @@ describe("find in tool output (palette-keys-and-hints)", () => {
     placedWithin(s, /Thought paragraph 25 /);
     expect(findEvents(r, "shown").at(-1)?.["mapped"]).toBe(true);
   }, 60000);
+  test("a hit in a table that a quote runs into (marked nests it in the quote): the hit's row is shown highlighted", async () => {
+    // Until the nested table carried its own projection, the quote's rows mapped onto nothing:
+    // find logged `mapped: false` and stayed at the call's top (Auggie's code mode on a Markdown file).
+    const { s, r } = await start("codemode-table");
+    await openAndType(s, "codemode-needle", /\b1 hit\b/);
+    await stepTo(s, "Enter", /row 45 /, "codemode-needle");
+    placedWithin(s, /row 45 /);
+    expect(rowOf(s, /row 1 /, "row")).toBeNull();
+    expect(findEvents(r, "shown").at(-1)?.["mapped"]).toBe(true);
+  }, 60000);
+
+  for (const shape of ["codemode-numbered", "codemode-raw", "codemode-markdown", "codemode-diff"]) {
+    test(`a hit in a \`codemode\` call of kind \`other\` (${shape.slice(9)}): the hit's row is shown highlighted`, async () => {
+      const { s, r } = await start(shape);
+      await openAndType(s, "codemode-needle", /\b1 hit\b/);
+      await stepTo(s, "Enter", /codemode-needle/, "codemode-needle");
+      placedWithin(s, /codemode-needle/);
+      expect(findEvents(r, "shown").at(-1)?.["mapped"]).toBe(true);
+    }, 60000);
+  }
+  test("a session loaded from history, calls of two text blocks behind focus lines: every hit stepped to is shown highlighted on its row", async () => {
+    const FAKE_AGENT = join(import.meta.dir, "../../../fake-agent/src");
+    const { SCENARIOS } = (await import(join(FAKE_AGENT, "scenarios/index.ts"))) as { SCENARIOS: Record<string, { prompt(ctx: unknown): Promise<unknown> }> };
+    // The updates of one `codemode-turn` prompt, as the scenario sends them.
+    const turnUpdates = async (): Promise<Record<string, unknown>[]> => {
+      const out: Record<string, unknown>[] = [];
+      const ctx = {
+        sessionId: "s",
+        items: 0,
+        prompt: [{ type: "text", text: "codemode-turn" }],
+        cancelled: new AbortController().signal,
+        send: async (update: Record<string, unknown>) => void out.push(update),
+        sleep: async () => {},
+      };
+      await SCENARIOS["find-output"]!.prompt(ctx);
+      return out;
+    };
+    // Six turns of it in the session store, replayed by session/load.
+    scratch = mkdtempSync(join(tmpdir(), "acp-tui-find-load-"));
+    const turns = [];
+    for (let t = 0; t < 6; t++) {
+      const updates = (await turnUpdates()).map((u) => (typeof u["toolCallId"] === "string" ? { ...u, toolCallId: `${u["toolCallId"]}-t${t}` } : u));
+      turns.push({ user: `turn ${t}`, updates });
+    }
+    const sessions = join(scratch, "sessions.json");
+    writeFileSync(sessions, JSON.stringify({ sessions: [{ sessionId: "find-load", cwd: scratch, title: "find load", turns }] }));
+    run = startCli({ scenario: "find-output", cols: 126, rows: 50, args: ["--resume", "find-load"], agentArgs: ["--load", "--sessions", sessions] });
+    const s = run.session;
+    await s.waitFor(/All edits done/, 30000);
+    await settle(s, 300);
+    await openAndType(s, "turn-needle", /\b30 hits\b/);
+    for (let k = 0; k < 8; k++) {
+      s.sendKeys("Enter");
+      await s.waitFor(() => findEvents(run!, "shown").length > k, 8000);
+      const shown = findEvents(run!, "shown").at(-1)!;
+      expect({ step: k, mapped: shown["mapped"] }).toEqual({ step: k, mapped: true });
+    }
+  }, 120000);
 });

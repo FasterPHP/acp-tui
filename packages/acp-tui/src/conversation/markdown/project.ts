@@ -185,6 +185,44 @@ export interface RowCells {
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 
+/** A nested table's row (types.ts `Row.table`): its cell spans at their places in the table's
+ *  projection, which starts at `base`; everything else on the row (borders, a quote bar, a list
+ *  indent) is decoration. */
+function tableRowCells(row: Row, base: number, length: number): RowCells {
+  const from: number[] = [];
+  const to: number[] = [];
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const span of row.spans) {
+    const placed = span.at !== undefined && span.projection !== "";
+    if (placed && span.projection !== undefined) {
+      const a = base + span.at!;
+      for (let c = 0; c < displayWidth(span.text); c++) {
+        from.push(a);
+        to.push(a + span.projection.length);
+      }
+      lo = Math.min(lo, a);
+      hi = Math.max(hi, a + span.projection.length);
+      continue;
+    }
+    let k = 0;
+    for (const { segment } of graphemes.segment(span.text)) {
+      const a = placed ? base + span.at! + k : -1;
+      for (let c = 0; c < displayWidth(segment); c++) {
+        from.push(a);
+        to.push(placed ? a + segment.length : -1);
+      }
+      if (placed) {
+        lo = Math.min(lo, a);
+        hi = Math.max(hi, a + segment.length);
+      }
+      k += segment.length;
+    }
+  }
+  const empty = lo === Infinity;
+  return { from, to, start: empty ? base : lo, end: empty ? base + length : hi, blank: false };
+}
+
 /**
  * The cells of `rows` (one block, drawn at some width) mapped onto `text`, the block's
  * projection, which starts at `base` in the message's: one entry per row, null for a decorative
@@ -196,9 +234,21 @@ export function mapBlockRows(rows: readonly Row[], text: string, base: number, p
   const out: (RowCells | null)[] = [];
   let read = "";
   let first = true;
+  // Where the current nested table's projection starts in `read` (types.ts `Row.table`).
+  let tableAt = 0;
   for (const row of rows) {
     if (row.decorative) {
       out.push(null);
+      continue;
+    }
+    if (row.table && !positioned) {
+      if (row.table.first) {
+        if (!first) read += "\n";
+        tableAt = read.length;
+        read += row.table.projection;
+      }
+      first = false;
+      out.push(tableRowCells(row, base + tableAt, row.table.projection.length));
       continue;
     }
     if (!first) read += row.joined ?? "\n";
