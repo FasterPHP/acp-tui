@@ -70,6 +70,15 @@ function world(setup: Setup = {}): { w: ListWorld; repo: string } {
   return { w, repo };
 }
 
+/** Two prompts kept from an earlier run, and `text` in the prompt box, for `p-1`. */
+function kept(w: ListWorld, text = ""): void {
+  createDraftStore({ dir: join(w.stateHome, "acp-tui", "drafts") }).save({ harness: "fake", sessionId: "p-1" }, { text, cursor: text.length, mentions: [] }, [
+    { text: "first", mentions: [] },
+    { text: "second", mentions: [] },
+  ]);
+}
+const KEPT_ROWS = "  paused  first|  queued  second";
+
 const start = (w: ListWorld, repo: string, args: readonly string[]) => (session = w.start(args, { cwd: repo, cols: 130, rows: 36 }));
 const methods = (w: ListWorld, name: string) => w.received(name).map((r) => r.method);
 const restores = (w: ListWorld) => w.received("bridge").filter((r) => r.method === "_paseo/restore").map((r) => r.params);
@@ -252,10 +261,7 @@ describe.skipIf(process.platform === "win32")("Prompt to an archived session ask
 
   test("Paused queue: Enter on an empty prompt box asks first; cancel keeps both items, a restore sends them", async () => {
     const { w, repo } = world();
-    createDraftStore({ dir: join(w.stateHome, "acp-tui", "drafts") }).save({ harness: "fake", sessionId: "p-1" }, { text: "", cursor: 0, mentions: [] }, [
-      { text: "first", mentions: [] },
-      { text: "second", mentions: [] },
-    ]);
+    kept(w);
     const s = await opened(w, repo);
     await leave(s);
     await s.waitFor((p) => queueRows(p).join("|") === "  paused  first|  queued  second", 10000);
@@ -273,6 +279,25 @@ describe.skipIf(process.platform === "win32")("Prompt to an archived session ask
     await choose(s, "restore to a new workspace");
     await s.waitFor(() => prompts(w).length === 2, 20000);
     expect(restores(w)).toHaveLength(1);
+    await exit(s);
+  }, 60000);
+
+  test("An agent slash command asks first; acp-tui's own commands run at once", async () => {
+    const { w, repo } = world({ bridge: ["--commands", "compact"] });
+    const s = await opened(w, repo);
+    await leave(s);
+    s.sendKeys({ text: "/name auth refactor" }, "Enter");
+    await s.waitFor(() => w.index().listAll().find((r) => r.sessionId === "p-1")?.name === "auth refactor", 10000);
+    expect(flat(s)).not.toContain(TITLE);
+    // Enter in the slash menu completes the command, and Enter again sends it.
+    s.sendKeys({ text: "/compact" });
+    await s.waitFor((p) => flat(p).includes("enter complete"), 10000);
+    s.sendKeys("Enter");
+    await s.waitFor((p) => !flat(p).includes("enter complete") && promptText(p).join("").includes("/compact"), 5000);
+    await afterHold();
+    s.sendKeys("Enter");
+    await s.waitFor((p) => flat(p).includes(PROMPT_LINE), 10000);
+    expect(prompts(w)).toEqual([]);
     await exit(s);
   }, 60000);
 
@@ -324,7 +349,7 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
   test("Continued directly, Another default model, Resumed by its Paseo ID: the entry's command loads the harness's own session with the model it had, draft and name go with it, and either ID opens it", async () => {
     const { w, repo } = world({ bridge: ["--paseo-runtime", "fake:Fake:fake-large"] });
     w.record({ agent: "fake", sessionId: "p-1", directory: repo, title: "In Paseo", transport: "paseo", name: "auth refactor" });
-    createDraftStore({ dir: join(w.stateHome, "acp-tui", "drafts") }).save({ harness: "fake", sessionId: "p-1" }, { text: "half a thought", cursor: 14, mentions: [] }, []);
+    kept(w, "half a thought");
     let s = await opened(w, repo);
     await continueDirectly(s);
     expect(w.received("fake").find((r) => r.method === "session/load")?.params).toMatchObject({ sessionId: "s-direct", cwd: repo });
@@ -332,6 +357,7 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
     expect(w.received("fake").find((r) => r.method === "session/set_model")?.params).toMatchObject({ modelId: "fake-large" });
     await s.waitFor((p) => flat(p).includes("Model Fake Large"), 10000);
     await s.waitFor((p) => promptText(p).join("") === "half a thought", 10000);
+    await s.waitFor((p) => queueRows(p).join("|") === KEPT_ROWS, 10000);
     expect(flat(s)).not.toContain(PLACEHOLDER);
     expect(restores(w)).toEqual([]);
     await exit(s);
@@ -347,6 +373,15 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
     expect(methods(w, "bridge").filter((m) => m === "initialize")).toHaveLength(bridges);
     await exit(s);
   }, 90000);
+
+  test("Continued from another folder: the harness loads the session in the session's own directory", async () => {
+    const { w, repo } = world();
+    const s = await opened(w, w.dir("elsewhere"));
+    await continueDirectly(s);
+    expect(w.received("fake").find((r) => r.method === "session/load")?.params).toMatchObject({ sessionId: "s-direct", cwd: repo });
+    await exit(s);
+    expect(w.index().listAll().find((r) => r.sessionId === "s-direct")?.directory).toBe(repo);
+  }, 60000);
 
   test("Model not offered: none is set", async () => {
     const { w, repo } = world({ bridge: ["--paseo-runtime", "fake:Fake:another-model"] });
@@ -379,6 +414,7 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
 
   test("Direct load refused: the harness's reason, its process ended, and the Paseo session still open, archived, with its draft", async () => {
     const { w, repo } = world({ held: false });
+    kept(w);
     const s = await opened(w, repo);
     await leave(s);
     await promptAsks(s, "hello");
@@ -387,6 +423,7 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
     expect(flat(s)).toContain("could not continue without Paseo: the harness answered Resource not found");
     expect(screen(s)).toContain("answer in Paseo");
     await s.waitFor((p) => promptText(p).join("") === "hello", 5000);
+    expect(queueRows(s).join("|")).toBe(KEPT_ROWS);
     const direct = w.events("agent_launched").at(-1)?.["pid"] as number;
     await s.waitFor(() => {
       try {
