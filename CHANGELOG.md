@@ -10,7 +10,7 @@ These need paseo-acp-bridge 0.5.0 or later; with an older bridge nothing changes
 - A prompt to an archived session, or Enter resuming its paused queue, asks the same first and is sent once you have chosen. `cancel` keeps the draft and the queue.
 - While a session is archived, the palette's `Move this session to Paseo` reads `Restore this session in Paseo`.
 - The session list marks archived sessions `archived`. Only sessions you have opened in acp-tui are listed.
-- `continue without Paseo` loads the session with the harness's own command and takes the draft, queue, name and model with it. The copy in Paseo stays archived, and `Move this session to Paseo` brings the session back later. If Paseo's history will then miss the turns made in between, as with Auggie, the card says so before you confirm.
+- `continue without Paseo` loads the session with the harness's own command and takes the draft, queue, name and model with it. The copy in Paseo stays archived, and `Move this session to Paseo` brings the session back later. The card then warns that Paseo's history may not show the turns made in between; the harness still remembers them.
 
 ### Changed
 

@@ -13,7 +13,7 @@ export const ACP_MODEL_PACKAGE_NAME = "acp-model" as const;
 export { sanitise } from "./sanitiser.ts";
 export type { SanitiseMode } from "./sanitiser.ts";
 
-export { reduce, replayLacksMessageIds } from "./reducer.ts";
+export { reduce } from "./reducer.ts";
 
 export {
   hasPaseoExtension,

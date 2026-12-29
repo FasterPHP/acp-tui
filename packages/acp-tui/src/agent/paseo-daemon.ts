@@ -68,7 +68,7 @@ export interface MoveCardQuestion {
   readonly harness: string;
   /** The entry's `paseo_provider`: `Paseo reopens the session as <provider>`. */
   readonly provider: string;
-  /** The session was continued without Paseo, and Paseo's history will miss the turns made since. */
+  /** The session was continued without Paseo, and Paseo's history may miss the turns made since. */
   readonly outsideTurns?: boolean;
 }
 

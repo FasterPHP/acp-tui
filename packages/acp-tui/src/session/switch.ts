@@ -47,7 +47,7 @@ import { directFallback, entryRun, listMetaFor, type EntryRun, type Transport } 
 import { DirectFallbackChosen, isDaemonUnreachable, notRunningMessage, type MoveCardAsk, type PaseoCardAsk } from "../agent/paseo-daemon.ts";
 import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorMessage } from "../agent/paseo-error.ts";
-import { hasPaseoExtension, replayLacksMessageIds, sanitise, type Session } from "acp-model";
+import { hasPaseoExtension, sanitise, type Session } from "acp-model";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, adHocSessionMessage, deriveDirectories, hintOf, launchArgv, readConfigDirectories, unconfiguredAgentMessage, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
 import type { DebugLogger } from "../log.ts";
@@ -981,8 +981,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     // A session with no answered prompt that was not opened from history may not exist on disk yet.
     if (isFresh(using)) return refuse(MOVE_REFUSED_FRESH);
 
-    // 1. acp-tui's own confirmation, with the warning when Paseo's history will miss turns made outside it.
-    const outsideTurns = recordFor(found.name, session.id)?.outsideTurns === true && replayLacksMessageIds(session);
+    // 1. acp-tui's own confirmation, with the warning when Paseo's history may miss turns made outside
+    //    it: whether it does depends on how Paseo runs the harness, which only Paseo knows.
+    const outsideTurns = recordFor(found.name, session.id)?.outsideTurns === true;
     if ((await confirm({ kind: "move", harness: found.name, provider, ...(outsideTurns ? { outsideTurns } : {}) })) !== "move") return "cancelled";
     if (cancelled()) return "cancelled";
     const again = refusal();

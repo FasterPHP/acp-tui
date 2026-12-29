@@ -77,16 +77,6 @@ function finaliseItem(session: Session, id: string | null): Session {
   return updateItem(session, id, (item) => (item.status === "final" ? item : { ...item, status: "final" }));
 }
 
-/** Whether the history the harness replayed holds a user message without a `messageId` (its item ID is
- *  then a run's, `handleTextChunk`): turns such a harness runs cannot be told apart by Paseo, which
- *  leaves them out of its own history. */
-export function replayLacksMessageIds(session: Pick<Session, "order" | "items">): boolean {
-  return session.order.some((id) => {
-    const item = session.items.get(id);
-    return item?.kind === "user_message" && item.origin === "replay" && id.startsWith("run:");
-  });
-}
-
 // -- Message and thought chunks (task 3.2) ----------------------------------------------------
 
 function handleTextChunk(

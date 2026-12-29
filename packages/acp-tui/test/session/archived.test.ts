@@ -37,7 +37,7 @@ describe("Choices for an archived session", () => {
   });
 
   test("the move's warning names the harness with a capital, its control characters removed", () => {
-    const warning = "Turns made outside Paseo will not show in Paseo's history. Auggie still remembers them.";
+    const warning = "Turns made outside Paseo may not show in Paseo's history. Auggie still remembers them.";
     expect(outsideTurnsWarning("auggie")).toBe(warning);
     expect(outsideTurnsWarning("au\u001b[31mggie")).not.toMatch(/[\u0000-\u001f]/);
     expect(moveParagraphs({ kind: "move", harness: "auggie", provider: "auggie", outsideTurns: true }).at(-1)?.text).toBe(warning);

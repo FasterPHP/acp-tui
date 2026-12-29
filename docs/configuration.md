@@ -423,7 +423,7 @@ Start it with: systemctl --user start paseo.service, or open Paseo Desktop
 
 Sending a prompt to a session you left archived shows the card again, with `cancel` first, and the prompt goes once you have chosen. `Restore this session in Paseo` in the `?` palette (the same `/move-to-paseo`) shows it too. The session list marks archived sessions `archived`, for entries that start in Paseo.
 
-A session continued without Paseo can be moved back with `Move this session to Paseo` and gets its earlier Paseo session again. Some harnesses do not identify the messages of an earlier session, so Paseo cannot add the turns made outside it to its history; the card then says `Turns made outside Paseo will not show in Paseo's history. <Harness> still remembers them.`
+A session continued without Paseo can be moved back with `Move this session to Paseo` and gets its earlier Paseo session again. If it had an answer in the meantime, the card says `Turns made outside Paseo may not show in Paseo's history. <Harness> still remembers them.` Whether they show depends on how Paseo runs the harness: with Paseo's built-in Claude provider they do, with a harness Paseo runs through ACP they do not in Paseo 0.23.
 
 ### Screen and terminals
 

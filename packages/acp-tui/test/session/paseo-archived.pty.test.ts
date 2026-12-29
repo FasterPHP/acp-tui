@@ -21,7 +21,7 @@ const AT = "2026-12-20T10:00:00.000Z";
 const TITLE = "This session is archived in Paseo";
 const PROMPT_LINE = "Your prompt is sent once you have chosen where to continue";
 const PLACEHOLDER = "archived in Paseo: sending asks where to continue";
-const WARNING = "Turns made outside Paseo will not show in Paseo's history. Fake still remembers them.";
+const WARNING = "Turns made outside Paseo may not show in Paseo's history. Fake still remembers them.";
 const RESTORED = "the session shows in Paseo Desktop and the phone again";
 
 const screen = (s: PtySession) => s.screenText().join("\n");
@@ -441,7 +441,7 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
     expect(w.index().listAll().find((r) => r.sessionId === "p-1")?.continuedAs).toBeUndefined();
   }, 60000);
 
-  test("Replay without message IDs, Also after a restart, Moved back: the warning, also in a new acp-tui, and the move brings back the earlier Paseo session", async () => {
+  test("Prompt answered outside, Nothing to lose, Also after a restart, Moved back: the warning, also in a new acp-tui, and the move brings back the earlier Paseo session", async () => {
     const { w, repo } = world();
     let s = await opened(w, repo);
     await continueDirectly(s);
@@ -473,14 +473,14 @@ describe.skipIf(process.platform === "win32")("Continue without Paseo", () => {
     expect(records.find((r) => r.sessionId === "s-direct")?.outsideTurns).toBeUndefined();
   }, 120000);
 
-  test("Nothing to lose: a replay with message IDs brings no warning after an answered prompt", async () => {
+  test("Replay with message IDs: the warning is shown all the same, since Paseo may still not match them", async () => {
     const { w, repo } = world({ direct: ["--replay-message-ids"] });
     const s = await opened(w, repo);
     await continueDirectly(s);
     s.sendKeys({ text: "outside" }, "Enter");
     await s.waitFor(() => w.index().listAll().find((r) => r.sessionId === "s-direct")?.outsideTurns === true, 20000);
     await askMove(s);
-    expect(flat(s)).not.toContain("Turns made outside Paseo");
+    expect(flat(s)).toContain(WARNING);
     await exit(s);
   }, 60000);
 });

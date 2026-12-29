@@ -5,7 +5,7 @@
 
 import { describe, expect, test } from "bun:test";
 import { parsePaseoAgentMeta, parsePaseoNotification, parsePaseoSessionMeta } from "../src/paseo.ts";
-import { reduce, replayLacksMessageIds } from "../src/reducer.ts";
+import { reduce } from "../src/reducer.ts";
 import { createSession } from "../src/types.ts";
 import type { MarkerItem, ModelEvent, PermissionRecordItem, Session, TurnState } from "../src/types.ts";
 
@@ -551,16 +551,5 @@ describe("sessions archived in Paseo", () => {
     const bare = reduce(session, { type: "paseo_session_replaced", meta: undefined, at: 5 });
     expect(bare.paseo?.session).toEqual({ ...session.paseo!.session!, archived: null });
     expect(bare.order).toEqual(session.order);
-  });
-
-  test("a replay lacks message IDs when a replayed user message has none; a prompt sent here does not count", () => {
-    const load = (messageId?: string): Session => {
-      let session = reduce(plainSession(), { type: "session_opening", mode: "load", sessionId: "s1", cwd: "/work", at: 1 } as ModelEvent);
-      session = reduce(session, { type: "session_update", at: 2, update: { sessionUpdate: "user_message_chunk", content: { type: "text", text: "q" }, ...(messageId ? { messageId } : {}) } } as ModelEvent);
-      return session;
-    };
-    expect(replayLacksMessageIds(load())).toBe(true);
-    expect(replayLacksMessageIds(load("m-1"))).toBe(false);
-    expect(replayLacksMessageIds(reduce(plainSession(), { type: "prompt_sent", text: "hello", at: 3 }))).toBe(false);
   });
 });

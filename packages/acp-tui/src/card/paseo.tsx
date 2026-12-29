@@ -59,10 +59,10 @@ export const MOVE_TITLE = "Move this session to Paseo?";
 /** The confirmation card's one sentence. */
 export const MOVE_BODY = "It carries on here, and also shows in Paseo Desktop and on your phone.";
 
-/** The confirmation card's warning for a session whose turns made outside Paseo its history will miss. */
+/** The confirmation card's warning for a session with turns made outside Paseo, which Paseo's history may miss. */
 export function outsideTurnsWarning(harness: string): string {
   const name = clean(harness);
-  return `Turns made outside Paseo will not show in Paseo's history. ${name.charAt(0).toUpperCase()}${name.slice(1)} still remembers them.`;
+  return `Turns made outside Paseo may not show in Paseo's history. ${name.charAt(0).toUpperCase()}${name.slice(1)} still remembers them.`;
 }
 
 /** The confirmation card's paragraphs: the question, what the move does, and the warning when it applies. */
