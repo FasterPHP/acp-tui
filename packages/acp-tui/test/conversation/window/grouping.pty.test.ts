@@ -25,11 +25,6 @@ function conversationRows(s: PtySession): string[] {
   return lines.slice(0, end < 0 ? lines.length : end);
 }
 
-async function press(s: PtySession, ...keys: Parameters<PtySession["sendKeys"]>): Promise<void> {
-  s.sendKeys(...keys);
-  await settle(s, 60);
-}
-
 /** Members a group line counts. */
 function memberCount(line: string): number {
   return [...GROUP.exec(line)![2]!.matchAll(/(\d+) /g)].reduce((n, m) => n + Number(m[1]), 0);
@@ -44,7 +39,10 @@ describe("grouping runs of reads, searches and thoughts (task 12.4)", () => {
     await settle(s);
 
     // Home in the empty prompt box goes to the first item; the first group has a thought.
-    await press(s, "Home");
+    // Waits for the prompt at the top: a quiet screen can be one that has not handled the key yet.
+    s.sendKeys("Home");
+    await s.waitFor((p) => conversationRows(p).slice(0, 3).some((l) => /\bhistory\b/.test(l)), 10000);
+    await settle(s, 60);
     const y = conversationRows(s).findIndex((l) => GROUP.test(l) && / thoughts? /.test(l));
     expect(y).toBeGreaterThan(0);
     const line = lineWithoutBar(s, y);
@@ -57,6 +55,7 @@ describe("grouping runs of reads, searches and thoughts (task 12.4)", () => {
 
     // A click opens it: the same row reads ▾, followed by one row per member.
     s.mouseClick(10, y);
+    await s.waitFor((p) => conversationRows(p).some((l) => l.includes(line.trim().replace("▸", "▾"))), 10000);
     await settle(s, 60);
     expect(lineWithoutBar(s, y)).toBe(line.replace("▸", "▾"));
     const members = conversationRows(s).slice(y + 1, y + 1 + n);
@@ -72,6 +71,7 @@ describe("grouping runs of reads, searches and thoughts (task 12.4)", () => {
     // A second click, spaced so that it is not a double click (selection), closes it again.
     await Bun.sleep(450);
     s.mouseClick(10, y);
+    await s.waitFor((p) => !MEMBER.test(lineWithoutBar(p, y + 1)), 10000);
     await settle(s, 60);
     expect(lineWithoutBar(s, y)).toBe(line);
     expect(lineWithoutBar(s, y + 1)).not.toMatch(MEMBER);
