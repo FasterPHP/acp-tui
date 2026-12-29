@@ -1,10 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
+
+acp-tui now tells you when a session is archived in Paseo, where Paseo Desktop and the phone do not show it, and asks where to go on: leave it archived, restore it, or continue it without Paseo. This needs [paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge) 0.5.0 or later.
 
 ### Sessions archived in Paseo
 
-These need paseo-acp-bridge 0.5.0 or later; with an older bridge nothing changes.
+With an older bridge, archived sessions behave as they did.
 
 - Opening a session that is archived in Paseo shows a card saying so, since Paseo Desktop and the phone do not show it. You can leave it archived, restore its workspace (the card says how many other sessions come back with it), restore the session alone to a new workspace, or continue it without Paseo.
 - A prompt to an archived session, or Enter resuming its paused queue, asks the same first and is sent once you have chosen. `cancel` keeps the draft and the queue.
