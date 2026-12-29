@@ -528,3 +528,28 @@ describe("_meta.paseo and the notifications behind the advertised extensions", (
     });
   });
 });
+
+describe("sessions archived in Paseo", () => {
+  const AT = "2026-12-20T10:00:00.000Z";
+  const meta = (archived: unknown) => ({ paseo: { agentId: "s1", archived } });
+  const open = (archived: unknown, extensions = [...ALL, "restore"]) => paseoSession(extensions, meta(archived)).paseo?.session?.archived ?? null;
+
+  test("the archived state is read with its details, sanitised, and only when the bridge lists restore", () => {
+    const archived = { agent: AT, workspace: AT, others: 2, restorable: true, providerSession: "claude-1" };
+    expect(open(archived)).toEqual(archived);
+    expect(open(archived, ALL)).toBeNull();
+    expect(open(undefined)).toBeNull();
+    expect(open({ agent: AT, workspace: null })).toEqual({ agent: AT, workspace: null, others: 0, restorable: false, providerSession: null });
+    expect(open({ ...archived, others: "many", restorable: "yes", providerSession: "a\u001b[31mb" })?.providerSession).not.toMatch(/[\u0000-\u001f]/);
+    expect(open({ ...archived, others: "many", restorable: "yes" })).toMatchObject({ others: 0, restorable: false });
+  });
+
+  test("a restore's answer replaces the metadata; one without _meta.paseo clears the archived state alone", () => {
+    const session = paseoSession([...ALL, "restore"], meta({ agent: AT, workspace: AT }));
+    const answered = reduce(session, { type: "paseo_session_replaced", meta: { paseo: { agentId: "s1" } }, at: 5 });
+    expect(answered.paseo?.session?.archived).toBeNull();
+    const bare = reduce(session, { type: "paseo_session_replaced", meta: undefined, at: 5 });
+    expect(bare.paseo?.session).toEqual({ ...session.paseo!.session!, archived: null });
+    expect(bare.order).toEqual(session.order);
+  });
+});

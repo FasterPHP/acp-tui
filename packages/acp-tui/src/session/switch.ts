@@ -47,7 +47,7 @@ import { directFallback, entryRun, listMetaFor, type EntryRun, type Transport } 
 import { DirectFallbackChosen, isDaemonUnreachable, notRunningMessage, type MoveCardAsk, type PaseoCardAsk } from "../agent/paseo-daemon.ts";
 import { agentErrorText } from "../agent/errors.ts";
 import { paseoErrorMessage } from "../agent/paseo-error.ts";
-import { sanitise } from "acp-model";
+import { hasPaseoExtension, sanitise, type Session } from "acp-model";
 import { commandDisplayName } from "../agent/harness-name.ts";
 import { AD_HOC_AGENT, adHocSessionMessage, deriveDirectories, hintOf, launchArgv, readConfigDirectories, unconfiguredAgentMessage, withDirectories, type LaunchDescription } from "../agent/resolve.ts";
 import type { DebugLogger } from "../log.ts";
@@ -135,6 +135,19 @@ export const movedButNotOpened = (id: string, failure: string): string => `the s
 /** The notice when the import happened but the Paseo session could not be opened. */
 export const MOVED_NOT_OPENED_NOTICE = "moved to Paseo, but the session could not be opened here";
 
+/** After a restore (spec tui-paseo "Restored notice"): where it went, and how many others came with it. */
+export function restoredNotice(placement: RestorePlacement | null, others: number): string {
+  const where = placement === "new" ? ", in a new workspace" : "";
+  const more = others > 0 ? `; ${others} other session${others === 1 ? "" : "s"} of its workspace ${others === 1 ? "was" : "were"} restored with it` : "";
+  return `restored in Paseo${where}: the session shows in Paseo Desktop and the phone again${more}`;
+}
+export const notRestored = (reason: string): string => `could not restore the session in Paseo: ${reason}`;
+export const CONTINUED_NOTICE = "continuing without Paseo: the copy in Paseo stays archived";
+export const notContinued = (reason: string): string => `could not continue without Paseo: ${reason}`;
+
+/** Where `_paseo/restore` puts the session: its archived workspace, or a new one. */
+export type RestorePlacement = "workspace" | "new";
+
 /** What `moveToPaseo` did. */
 export type MoveResult = "moved" | "not_moved" | "refused" | "cancelled";
 
@@ -175,6 +188,8 @@ export interface SessionSwitcherOptions {
   readonly catalogue?: () => AgentCatalogue;
   /** Asks the "Paseo is not running" card (src/card/paseo.tsx) for a bridge that cannot reach its daemon. */
   readonly paseoCard?: PaseoCardAsk;
+  /** Called once an existing session has been opened (at start-up, from the list, by a move), not after a reload. */
+  readonly onOpened?: () => void;
   /** Asks the workspace picker (src/overlay/WorkspacePicker.tsx) for a new session on a remote Paseo target. */
   readonly workspacePicker?: WorkspacePickerAsk;
   /** Asks the `provider` option's picker (src/overlay/Overlay.tsx) for a new session through a Paseo
@@ -277,6 +292,20 @@ export interface SessionSwitcher {
    * harness. Says what happened in notices (and the bridge's message as an error line).
    */
   moveToPaseo(confirm: MoveCardAsk): Promise<MoveResult>;
+  /**
+   * Restores the session in use, archived in Paseo, with `_paseo/restore` (`placement` null: where the
+   * bridge puts it by default) and says so in a notice, or why not; resolves true once restored.
+   */
+  restoreInPaseo(placement: RestorePlacement | null): Promise<boolean>;
+  /** Whether `continue without Paseo` can be offered: the bridge gave the harness's own session ID and
+   *  the session's entry has a command of its own beside its `paseo_provider`. */
+  canContinueWithoutPaseo(): boolean;
+  /**
+   * The move in reverse: starts the entry's own harness, loads the archived session by the harness's
+   * own ID, and only then leaves the bridge's session, its draft, queue, name and model carried over.
+   * Resolves true once done; a failure is a notice, the Paseo session still open and archived.
+   */
+  continueWithoutPaseo(): Promise<boolean>;
   /** Detaches every agent this run has started and not yet closed (exit). */
   detach(): Promise<void>;
 }
@@ -513,6 +542,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
         found.controller.kill();
         throw error;
       }
+      if (found.target !== null) options.onOpened?.();
     },
 
     connect() {
@@ -583,7 +613,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     listPage: (params, signal) => {
       if (!state) return Promise.reject(new Error(`${harnessOf(launch)} has not started`));
       // A Paseo harness lists only its entry's provider's sessions (spec tui-paseo "Sessions of a Paseo harness").
-      const meta = listMetaFor(state.launch);
+      // A bridge that can restore is asked for the archived ones too (the list keeps those the index holds).
+      const provider = listMetaFor(state.launch);
+      const meta = hasPaseoExtension(state.controller.paseo, "restore") ? { paseo: { ...(provider?.["paseo"] as object | undefined), includeArchived: true } } : provider;
       return state.controller.listSessions({ ...params, ...(meta ? { _meta: meta } : {}) }, signal);
     },
 
@@ -631,6 +663,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     reloadBlocked: () => reloadRefusal() !== null,
 
     moveToPaseo,
+    restoreInPaseo,
+    canContinueWithoutPaseo: () => ownEntry() !== null && archivedNow()?.providerSession != null,
+    continueWithoutPaseo,
 
     fresh: () => isFresh(state),
 
@@ -648,7 +683,9 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     const result = await openOnce(entry, recordedOverride, oneOffArgs, reloading, how);
     // `run <name> directly` on the card: everything was put back, and the row opens again, now
     // with the entry's own command (`stickyDirect`).
-    return result === DIRECT_CHOSEN ? openOnce(entry, recordedOverride, oneOffArgs, reloading, how).then((again) => (again === DIRECT_CHOSEN ? null : again)) : result;
+    if (result === DIRECT_CHOSEN) return openOnce(entry, recordedOverride, oneOffArgs, reloading, how).then((again) => (again === DIRECT_CHOSEN ? null : again));
+    if (result === null && entry.kind === "session" && !reloading && !cancelled()) options.onOpened?.();
+    return result;
   }
 
   async function openOnce(entry: SessionListEntry, recordedOverride?: readonly string[], oneOffArgs?: readonly string[], reloading = false, how: OpenHow = {}): Promise<string | null | typeof DIRECT_CHOSEN> {
@@ -689,6 +726,10 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
         }
       }
       if (entry.kind === "new") base = stickyDirect(base);
+      if (how.continuing) {
+        const { transportNotices: _none, ...rest } = base;
+        base = rest;
+      }
       const directories = entry.kind === "session" ? (recordedOverride ?? recordedDirectories(entry.agent, entry.sessionId)) : [];
       const planned = entry.kind === "session" ? launchFor(base, entry.directory, { kind: "resume", id: entry.sessionId }, directories) : launchFor(base, directory(), { kind: "new" }, recordedOverride ?? []);
       // A one-off argument makes the command differ (`commandKey`), so a new process is started.
@@ -719,7 +760,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           try {
             controller = await connectLaunch({ launch: target, ...common });
           } catch (error) {
-            return `cannot start ${agentLabel(target)}: ${message(error)}`;
+            return how.continuing ? message(error) : `cannot start ${agentLabel(target)}: ${message(error)}`;
           }
           started.add(controller);
         }
@@ -780,7 +821,8 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
           directChosen.add(base.agentName);
           return DIRECT_CHOSEN;
         }
-        if (error instanceof SessionOpenFailure) return error.message;
+        if (error instanceof SessionOpenFailure) return how.continuing ? error.reason : error.message;
+        if (how.continuing) return message(error);
         return entry.kind === "session" ? `cannot open session ${entry.sessionId} with ${agentLabel(target)}: ${message(error)}` : `cannot start a new session with ${agentLabel(target)}: ${message(error)}`;
       } finally {
         switching = false;
@@ -939,8 +981,10 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     // A session with no answered prompt that was not opened from history may not exist on disk yet.
     if (isFresh(using)) return refuse(MOVE_REFUSED_FRESH);
 
-    // 1. acp-tui's own confirmation.
-    if ((await confirm({ kind: "move", harness: found.name, provider })) !== "move") return "cancelled";
+    // 1. acp-tui's own confirmation, with the warning when Paseo's history may miss turns made outside
+    //    it: whether it does depends on how Paseo runs the harness, which only Paseo knows.
+    const outsideTurns = recordFor(found.name, session.id)?.outsideTurns === true;
+    if ((await confirm({ kind: "move", harness: found.name, provider, ...(outsideTurns ? { outsideTurns } : {}) })) !== "move") return "cancelled";
     if (cancelled()) return "cancelled";
     const again = refusal();
     if (again) return refuse(again);
@@ -1012,7 +1056,7 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
       logger?.log({ event: "move_to_paseo", provider });
       await using.controller.detach();
       try {
-        const answer = await bridge.extMethod("_paseo/import", { provider, sessionId, cwd: sessionDirectory });
+        const answer = await bridge.extMethod("_paseo/import", { provider, sessionId, cwd: sessionDirectory, newWorkspace: true });
         const id = typeof answer["sessionId"] === "string" ? oneLine(answer["sessionId"]) : "";
         if (id === "") throw new Error(`${commandDisplayName(bridgeProgram)} gave no session ID for the import`);
         imported = id;
@@ -1066,6 +1110,101 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     return "moved";
   }
 
+  function recordFor(agent: string, sessionId: string): SessionRecord | undefined {
+    return index.listAll().find((r) => r.agent === agent && r.sessionId === sessionId);
+  }
+  function archivedNow() {
+    return state?.controller.getSession().paseo?.session?.archived ?? null;
+  }
+
+  /** The entry of a session in use through Paseo as the configuration defines it now; null for a plain
+   *  entry that runs the bridge itself (its own command is the bridge) or one no longer configured. */
+  function ownEntry(): AgentEntry | null {
+    if (state === null || state.launch.transport !== "paseo" || state.launch.agentName === AD_HOC_AGENT) return null;
+    try {
+      const found = findAgent(readCatalogue(), state.launch.agentName);
+      return found.paseoProvider !== undefined ? found : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function restoreInPaseo(placement: RestorePlacement | null): Promise<boolean> {
+    const using = state;
+    const sessionId = using?.controller.getSession().id;
+    if (!using || !sessionId || switching) return false;
+    switching = true;
+    let others: number;
+    try {
+      const answer = await using.controller.extMethod("_paseo/restore", { sessionId, ...(placement !== null ? { placement } : {}) });
+      using.controller.sessionRestored?.(answer["_meta"]);
+      others = typeof answer["othersRestored"] === "number" ? answer["othersRestored"] : 0;
+    } catch (error) {
+      if (!cancelled()) notify(notRestored(paseoErrorMessage(error) ?? sanitiseLine(agentErrorText(error))));
+      return false;
+    } finally {
+      switching = false;
+    }
+    logger?.log({ event: "paseo_restored", placement, others });
+    notify(restoredNotice(placement, others), "muted");
+    return true;
+  }
+
+  async function continueWithoutPaseo(): Promise<boolean> {
+    const using = state;
+    const session = using?.controller.getSession();
+    const providerSession = archivedNow()?.providerSession ?? null;
+    const found = ownEntry();
+    if (!using || !session?.id || providerSession === null || found === null) return false;
+    const harness = found.name;
+    const paseoId = session.id;
+    const record = recordFor(harness, paseoId);
+    const name = names?.get() ?? record?.name ?? null;
+    const model = modelOf(session);
+    const entry: SessionListEntry = {
+      kind: "session",
+      sessionId: providerSession,
+      agent: harness,
+      command: null,
+      directory: directory(),
+      title: record?.title ?? session.title ?? null,
+      updatedAt: null,
+      current: true,
+      transport: "direct",
+    };
+    logger?.log({ event: "continue_without_paseo" });
+    const failure = await open(entry, record?.addedDirectories ?? [], undefined, false, { continuing: true });
+    if (cancelled()) return false;
+    if (failure !== null) {
+      notify(notContinued(failure));
+      return false;
+    }
+    index.markContinued({ agent: harness, sessionId: paseoId }, providerSession);
+    if (name !== null) {
+      names?.set(name);
+      index.updateName({ agent: harness, sessionId: providerSession }, name);
+    }
+    options.drafts?.carry?.({ harness, sessionId: paseoId }, { harness, sessionId: providerSession });
+    if (state !== null && model !== null) await keepModel(state.controller, model);
+    notify(CONTINUED_NOTICE, "muted");
+    return true;
+  }
+
+  /** Sets `model` when the harness offers it and runs another; a refusal leaves the harness's own. */
+  async function keepModel(controller: ConnectedController, model: string): Promise<void> {
+    const session = controller.getSession();
+    if (modelOf(session) === model) return;
+    const option = modelOption(session);
+    try {
+      if (option) {
+        const values = option.options.flatMap((o) => ("group" in o ? o.options.map((c) => c.value) : [o.value]));
+        if (values.includes(model)) await controller.setConfigOption(option.id, model);
+      } else if (session.models?.availableModels.some((m) => m.modelId === model)) await controller.setModel(model);
+    } catch (error) {
+      logger?.log({ event: "continue_model_refused", message: message(error) });
+    }
+  }
+
   /** After a refused or failed import: the bridge's message, the direct session reopened with its harness. */
   async function notMoved(using: CurrentSession, reason: string): Promise<MoveResult> {
     switching = false;
@@ -1077,6 +1216,17 @@ export function createSessionSwitcher(options: SessionSwitcherOptions): SessionS
     notify(failure === null ? NOT_MOVED_NOTICE : NOT_MOVED_OR_REOPENED_NOTICE);
     return "not_moved";
   }
+}
+
+/** A session's model option, or null when it has none. */
+function modelOption(session: Session) {
+  const option = session.configOptions.find((o) => o.category === "model") ?? session.configOptions.find((o) => o.id === "model");
+  return option?.type === "select" ? option : null;
+}
+
+/** The model a session runs: its model option, else the older model state, else what Paseo says runs. */
+function modelOf(session: Session): string | null {
+  return modelOption(session)?.currentValue || session.models?.currentModelId || session.paseo?.session?.runtime?.model || null;
 }
 
 /** One line of text from a harness or the bridge, made safe for a notice or an error line. */
@@ -1102,6 +1252,9 @@ function isFresh(using: CurrentSession | null): boolean {
 interface OpenHow {
   readonly controller?: ConnectedController;
   readonly relaunch?: boolean;
+  /** `continue without Paseo`: no notice that the session can be moved to Paseo, and a failure is the
+   *  harness's reason alone (the caller says what failed). */
+  readonly continuing?: boolean;
   /** Load on the process in use even when it already holds the session (`/add-dir`'s load route). */
   readonly sameProcess?: boolean;
 }

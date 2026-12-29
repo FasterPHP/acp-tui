@@ -31,6 +31,7 @@ export type {
   PaseoDaemonInfo,
   PaseoNotification,
   PaseoRuntime,
+  PaseoArchived,
   PaseoSessionMeta,
   PaseoTurnEndState,
   PaseoTurnState,

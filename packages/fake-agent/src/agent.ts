@@ -95,6 +95,8 @@ export interface FakeAgentOptions {
   readonly configNever?: boolean;
   /** `--no-initialize`: `initialize` is never answered. */
   readonly noInitialize?: boolean;
+  /** `--replay-message-ids`: a load's replayed messages carry a `messageId` (without it a stored one has none). */
+  readonly replayMessageIds?: boolean;
   /** `--additional-directories`: advertise `sessionCapabilities.additionalDirectories`. */
   readonly additionalDirectories?: boolean;
   /** `--commands`: an `available_commands_update` with these names (each described `<name> command`)
@@ -118,6 +120,12 @@ export interface FakeAgentOptions {
   readonly sessions?: FakeAgentSessionOptions;
   /** `--steering` with `--steer-outcome` and `--steer-delay`: advertise and serve `_session/steering`. */
   readonly steering?: { readonly outcome: SteerOutcomeOption; readonly delayMs: number };
+}
+
+/** A replayed user or agent message with a `messageId` of its own (`--replay-message-ids`). */
+function withMessageId(update: SessionUpdate, sessionId: string, at: number): SessionUpdate {
+  if (update.sessionUpdate !== "user_message_chunk" && update.sessionUpdate !== "agent_message_chunk") return update;
+  return update.messageId ? update : { ...update, messageId: `${sessionId}-replay-${at + 1}` };
 }
 
 /**
@@ -311,7 +319,8 @@ export function createFakeAgent(
   async function replay(session: StoredSession): Promise<number> {
     let count = 0;
     const pause = LOAD_UPDATE_DELAY_MS * delayScale;
-    const send = async (update: SessionUpdate): Promise<void> => {
+    const send = async (stored: SessionUpdate): Promise<void> => {
+      const update = options.replayMessageIds ? withMessageId(stored, session.sessionId, count) : stored;
       await client.notify("session/update", { sessionId: session.sessionId, update });
       count += 1;
       if (pause > 0) {
@@ -431,6 +440,7 @@ export function createFakeAgent(
       },
       log: (method, params) => logger.record(method, params),
       session: (sessionId) => store.get(sessionId),
+      sessions: () => store.all(),
       addSession(session) {
         store.add(session);
         store.save();
@@ -595,7 +605,7 @@ export function createFakeAgent(
         while (!existsSync(sessions.listGate)) await new Promise<void>((resolve) => setTimeout(resolve, 20));
       }
       const filter = scenario.listFilter;
-      return store.list(request.cwd, request.cursor, sessions.pageSize, filter ? (session) => filter.call(scenario, request, session) : undefined);
+      return store.list(request.cwd, request.cursor, sessions.pageSize, filter ? (session) => filter.call(scenario, request, session) : undefined, (session) => scenario.listMeta?.(session));
     },
 
     async setSessionConfigOption(

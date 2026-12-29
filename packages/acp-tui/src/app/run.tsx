@@ -82,6 +82,7 @@ import { wheelStep, type WheelStep } from "../renderer/wheel.ts";
 import { createTerminalSignals } from "../renderer/terminal-signals.ts";
 import { titleFormatUsesLabel } from "../renderer/title-format.ts";
 import { createSessionNames } from "../session/session-name.ts";
+import { createArchivedGate } from "../session/archived.ts";
 import { createPromptQueue, keptQueueNotice } from "../session/queue.ts";
 import { linksIn } from "./mention-draft.ts";
 import { attentionFromConfig, type AttentionSettings } from "../renderer/attention.ts";
@@ -371,6 +372,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     elicitation: cards.elicitation,
     indexing,
     paseoCard: paseoCard.ask,
+    onOpened: () => archived.opened(),
     workspacePicker: workspacePicker.ask,
     providerPicker: requiredChoice.ask,
     pace,
@@ -384,6 +386,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
     // the tab `claude` as its process starts): the title is set again at those moments too.
     onHarnessActivity: (activity) => terminalSignals.harnessActivity(activity),
   });
+  const archived = createArchivedGate({ store, switcher, ask: paseoCard.askArchived, dismiss: paseoCard.dismissArchived });
   // A reset of Paseo's timeline reloads the session in use (tui-paseo "Reload on a timeline reset").
   watchTimelineReset({ store, switcher, notify: notice, logger: options.logger });
   const controller = () => switcher.current()?.controller ?? null;
@@ -483,6 +486,8 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
         notice(MOVE_REFUSED_CARD);
         return;
       }
+      // An archived Paseo session: the same command is `Restore this session in Paseo`.
+      if (archived.archived()) return archived.restore();
       await switcher.moveToPaseo(paseoCard.confirmMove);
     },
     spillNotice: (text, muted) => {
@@ -494,7 +499,7 @@ export function runApp(options: StartAppOptions, extras: RunAppExtras = {}): Pro
       return true;
     },
   };
-  const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts, queue };
+  const context: AppContextValue = { store, actions, theme, logger: options.logger, wheel, clipboard, config, scrollbar, launch: () => splashLaunch(switcher.current()?.launch ?? launch), get cursorColour() { return cursorColour ?? undefined; }, drafts, queue, archived };
 
   return new Promise<number>((resolve) => {
     const run = (): void => {

@@ -162,6 +162,15 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
     record(session, title);
   }
 
+  // A session continued without Paseo: the first prompt answered here is noted in the index, once
+  // (`markOutsideTurn` ignores every other session).
+  let outsideNoted = false;
+  function noteAnswer(): void {
+    if (outsideNoted || key === null) return;
+    outsideNoted = true;
+    index.markOutsideTurn(key);
+  }
+
   /** Whether the turn that `prev` was running ended with the harness's answer, not an error: its
    *  turn-end marker was just appended (a prompt withdrawn by the queue appends nothing, and the
    *  last item is then an older turn's end). */
@@ -210,7 +219,12 @@ export function createSessionRecorder(index: SessionIndex, identity: SessionIden
           if (endedAnswered(prev, next)) onAnswered(next);
           else waiting = null;
         }
-      } else if (prev.turn !== null && next.turn === null && key !== null) answered = answered || endedAnswered(prev, next);
+      } else if (prev.turn !== null && next.turn === null && key !== null) {
+        if (endedAnswered(prev, next)) {
+          answered = true;
+          noteAnswer();
+        }
+      } else if (next.turn !== null && prev.turn !== null && next.order.length > prev.order.length) noteAnswer();
       // The workspace became known, or changed, after the session was recorded (the bridge names
       // a new workspace's ID only once the daemon has made it): written with the record again.
       if (key !== null && next.id === key.sessionId && (next.configOptions !== prev.configOptions || next.paseo !== prev.paseo)) {

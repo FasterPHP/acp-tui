@@ -78,7 +78,7 @@ describe.skipIf(process.platform === "win32")("A direct-start entry", () => {
     s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => flat(p).includes("moved to Paseo: this session also shows"), 20000);
     expect(readFileSync(argsFile, "utf8").split("\n").filter(Boolean)).toEqual(["--provider", "fake2"]);
-    expect(w.received("bridge").find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: record!.sessionId, cwd: repo });
+    expect(w.received("bridge").find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: record!.sessionId, cwd: repo, newWorkspace: true });
     await s.waitFor(() => w.index().listAll().some((r) => r.sessionId === "paseo-imported-1"), 10000);
     const records = w.index().listAll();
     expect(records.find((r) => r.sessionId === "paseo-imported-1")).toMatchObject({ agent: "fake", transport: "paseo", directory: repo });

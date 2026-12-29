@@ -27,6 +27,17 @@ export interface StoredSession {
   readonly generated?: GeneratedHistory;
   /** The Paseo provider the session belongs to (`paseo` scenario; a fixture may set `provider`). */
   provider?: string;
+  /** Archived in Paseo (`paseo` scenario; a fixture's `archived`): what the bridge sends as
+   *  `_meta.paseo.archived`, the details included. */
+  archived?: StoredArchived;
+}
+
+export interface StoredArchived {
+  readonly agent: string | null;
+  readonly workspace: string | null;
+  readonly others?: number;
+  readonly restorable?: boolean;
+  readonly providerSession?: string;
 }
 
 // -- Fixture format -----------------------------------------------------------------------------
@@ -143,6 +154,8 @@ export function parseSessionsFixture(path: string, text: string): StoredSession[
     const title = optionalString(path, where, entry, "title");
     const updatedAt = optionalString(path, where, entry, "updatedAt");
     const provider = optionalString(path, where, entry, "provider");
+    const archived = entry["archived"];
+    if (archived !== undefined && !isObject(archived)) throw new FixtureError(path, `${where}.archived`, "must be an object");
     if (updatedAt !== undefined && Number.isNaN(Date.parse(updatedAt))) {
       throw new FixtureError(path, `${where}.updatedAt`, "must be an ISO 8601 timestamp");
     }
@@ -154,6 +167,7 @@ export function parseSessionsFixture(path: string, text: string): StoredSession[
       ...(title === undefined ? {} : { title }),
       ...(updatedAt === undefined ? {} : { updatedAt }),
       ...(provider === undefined ? {} : { provider }),
+      ...(archived === undefined ? {} : { archived: archived as unknown as StoredArchived }),
       turns: turns.map((turn: unknown, turnIndex) =>
         turnUpdates(path, `${where}.turns[${turnIndex}]`, sessionId, turnIndex, turn),
       ),
@@ -202,6 +216,10 @@ export class SessionStore {
     return new SessionStore(path, persist, [...generated.filter((s) => !fileIds.has(s.sessionId)), ...fromFile]);
   }
 
+  all(): readonly StoredSession[] {
+    return [...this.sessions.values()];
+  }
+
   has(sessionId: string): boolean {
     return this.sessions.has(sessionId);
   }
@@ -224,6 +242,7 @@ export class SessionStore {
     cursor: string | null | undefined,
     pageSize: number | undefined,
     filter?: (session: StoredSession) => boolean,
+    meta?: (session: StoredSession) => Record<string, unknown> | undefined,
   ): SessionPage {
     let offset = 0;
     if (cursor !== undefined && cursor !== null) {
@@ -244,12 +263,16 @@ export class SessionStore {
       .map((entry) => entry.session);
     const end = pageSize === undefined ? matching.length : offset + pageSize;
     const page = matching.slice(offset, end).map(
-      (session): SessionInfo => ({
-        sessionId: session.sessionId,
-        cwd: session.cwd,
-        ...(session.title === undefined ? {} : { title: session.title }),
-        ...(session.updatedAt === undefined ? {} : { updatedAt: session.updatedAt }),
-      }),
+      (session): SessionInfo => {
+        const extra = meta?.(session);
+        return {
+          sessionId: session.sessionId,
+          cwd: session.cwd,
+          ...(session.title === undefined ? {} : { title: session.title }),
+          ...(session.updatedAt === undefined ? {} : { updatedAt: session.updatedAt }),
+          ...(extra === undefined ? {} : { _meta: extra }),
+        };
+      },
     );
     return end < matching.length ? { sessions: page, nextCursor: `${CURSOR_PREFIX}${end}` } : { sessions: page };
   }
@@ -268,6 +291,8 @@ export class SessionStore {
         cwd: session.cwd,
         ...(session.title === undefined ? {} : { title: session.title }),
         ...(session.updatedAt === undefined ? {} : { updatedAt: session.updatedAt }),
+        ...(session.provider === undefined ? {} : { provider: session.provider }),
+        ...(session.archived === undefined ? {} : { archived: session.archived }),
         turns: session.turns.map((updates) => ({ updates })),
       }));
     const temporary = `${this.path}.${process.pid}.tmp`;

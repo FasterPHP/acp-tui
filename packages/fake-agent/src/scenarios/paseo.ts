@@ -32,12 +32,18 @@
 // every workspace path and project root, and accepts each. `--paseo-no-projects` mirrors a bridge older than projects:
 // none of the four fields, no `lib`, and `new:<path>` only for the workspaces' paths.
 //
+// Archived sessions: a fixture session with `archived` (`{ agent, workspace, others?, restorable?, providerSession? }`)
+// carries it in `_meta.paseo` (the last three on load and resume only), is listed only when `session/list` asks with
+// `_meta.paseo.includeArchived`, and is restored by `_paseo/restore`, by a prompt, or by an import of its provider
+// session, which gives back the same ID. `--paseo-restore-fail` makes `_paseo/restore` fail with `restore_failed`.
+//
 // The same scripts play after a session opens with `--paseo-on-open <word>` (once per process), so a test needs no prompt
 // to get a foreign turn while acp-tui is idle. A foreign turn is recorded in the session's history, so `session/load` replays it.
 import { RequestError, type ContentBlock, type PermissionOption, type PromptResponse, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
 import type { InitializeResponse, NewSessionResponse, SetSessionConfigOptionRequest, SetSessionConfigOptionResponse } from "@agentclientprotocol/sdk";
 import { disabledLine } from "../indexing.ts";
 import type { Scenario, ScenarioContext, ScenarioHost } from "../scenario.ts";
+import type { StoredArchived } from "../sessions.ts";
 
 export type PaseoImportFailure = "session_open" | "import_failed" | "already_imported";
 
@@ -69,6 +75,8 @@ export interface PaseoOptions {
   readonly importFail?: PaseoImportFailure;
   /** `--paseo-import-load-fail`: `_paseo/import` succeeds, but `session/load` of an imported ID fails. */
   readonly importLoadFail?: boolean;
+  /** `--paseo-restore-fail`: `_paseo/restore` fails with `restore_failed`. */
+  readonly restoreFail?: boolean;
   /** `--paseo-delay <ms>`: absolute pause before a detached script plays and between its steps. */
   readonly delayMs: number;
   /** `--paseo-cut <ms>`: absolute length of the cut. */
@@ -107,7 +115,7 @@ export interface PaseoListedProvider {
   readonly status: string;
 }
 
-export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"] as const;
+export const PASEO_EXTENSIONS = ["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import", "restore"] as const;
 
 export const DEFAULT_PASEO_OPTIONS: PaseoOptions = {
   daemon: "up",
@@ -403,6 +411,20 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     return [...(options.providerOption ? providerOptions(sessionId) : []), ...(withWorkspace ? [workspaceOption(sessionId, cwd, opened)] : [])];
   }
 
+  /** `_meta.paseo.archived` as a property: its details for an opened session only, nothing when not archived. */
+  function archivedMeta(archived: StoredArchived | undefined, details: boolean): { archived?: StoredArchived } {
+    if (archived === undefined) return {};
+    return { archived: details ? archived : { agent: archived.agent, workspace: archived.workspace } };
+  }
+
+  function restored(sessionId: string): void {
+    const stored = requireHost().session(sessionId);
+    if (stored?.archived === undefined) return;
+    delete stored.archived;
+    // Stored again, so `--persist` writes it.
+    requireHost().addSession(stored);
+  }
+
   function sessionMeta(sessionId: string, cwd: string, opened: boolean): Record<string, unknown> {
     const workspace = opened ? workspaceOption(sessionId, cwd, true) : undefined;
     const joined = !opened ? workspaceEntries().find((entry) => entry.id === workspaceOf.get(sessionId)) : undefined;
@@ -416,6 +438,7 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
         status: opened ? "idle" : "new",
         host: target,
         ...(shownEntry ? { workspace: { id: shownEntry.id, name: shownEntry.name } } : {}),
+        ...archivedMeta(requireHost().session(sessionId)?.archived, opened),
         ...(options.noRuntime
           ? {}
           : {
@@ -762,6 +785,11 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
         if (options.importFail === "import_failed") {
           throw paseoError("import_failed", `Paseo could not import session ${sessionId} as ${provider}: the provider could not read it`, target);
         }
+        const owned = h.sessions().find((s) => s.archived?.providerSession === sessionId)?.sessionId;
+        if (owned !== undefined) {
+          restored(owned);
+          return { sessionId: owned, check: { state: "not_open" } };
+        }
         importCounter += 1;
         const imported = `paseo-imported-${importCounter}`;
         h.addSession({
@@ -781,6 +809,20 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
         importedIds.add(imported);
         return { sessionId: imported, check: { state: "not_open" } };
       }
+      if (method === "_paseo/restore" && has("restore")) {
+        h.log(method, params);
+        guard(method);
+        const { sessionId, placement } = params as { sessionId?: unknown; placement?: unknown };
+        if (typeof sessionId !== "string" || (placement !== undefined && placement !== "workspace" && placement !== "new")) {
+          throw RequestError.invalidParams(undefined, "`_paseo/restore` needs sessionId, and placement `workspace` or `new` when given");
+        }
+        const stored = h.session(sessionId);
+        if (stored === undefined) throw paseoError("session_not_found", `This Paseo session does not exist on ${target}`, target);
+        if (options.restoreFail) throw paseoError("restore_failed", "Paseo could not restore the session: its folder no longer exists", target);
+        const others = placement === "workspace" ? (stored.archived?.others ?? 0) : 0;
+        restored(sessionId);
+        return { _meta: sessionMeta(sessionId, stored.cwd, true), othersRestored: others };
+      }
       return undefined;
     },
 
@@ -795,9 +837,14 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
     },
 
     listFilter(request, session) {
-      const meta = request._meta as { paseo?: { provider?: unknown } } | null | undefined;
+      const meta = request._meta as { paseo?: { provider?: unknown; includeArchived?: unknown } } | null | undefined;
       const provider = meta?.paseo?.provider;
+      if (session.archived !== undefined && meta?.paseo?.includeArchived !== true) return false;
       return typeof provider !== "string" || session.provider === undefined || session.provider === provider;
+    },
+
+    listMeta(session) {
+      return session.archived === undefined ? undefined : { paseo: { agentId: session.sessionId, ...archivedMeta(session.archived, false) } };
     },
 
     sessionNotFound() {
@@ -813,6 +860,8 @@ export function createPaseoScenario(options: PaseoOptions = DEFAULT_PASEO_OPTION
       if (foreign.has(ctx.sessionId)) {
         throw paseoError("turn_running", "A turn is already running; wait for it to end or cancel it", target);
       }
+      // The bridge restores an archived session before any prompt.
+      restored(ctx.sessionId);
       const text = promptText(ctx.prompt);
       const word = text.trim().split(/\s+/)[0]?.toLowerCase() ?? "";
       let late = false;

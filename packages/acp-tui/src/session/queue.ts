@@ -150,9 +150,12 @@ export interface PromptQueue {
   canSteer(): boolean;
   /** Enter, Tab or the `steer` action with a draft (not one of acp-tui's own commands). */
   submit(draft: QueueDraft, via: SubmitVia): SubmitResult;
+  /** Whether `resume` would do something now. */
+  canResume(confirmed?: boolean): boolean;
   /** Enter on an empty prompt box: resumes a paused queue (or one left waiting) while idle,
-   *  sending its first item; false when there is nothing to resume. */
-  resume(): boolean;
+   *  sending its first item; false when there is nothing to resume. `confirmed`: the user
+   *  has just said so on a card, so the pause after a kept queue comes back does not apply. */
+  resume(confirmed?: boolean): boolean;
   /** Selects the last row (Up on an empty prompt box); false with an empty queue. */
   selectLast(): boolean;
   /** Moves the selection; Down past the last row ends it (returns false then). */
@@ -399,11 +402,16 @@ export function createPromptQueue(options: PromptQueueOptions): PromptQueue {
       }
       return { kind: "queued" };
     },
-    resume() {
+    canResume(confirmed = false) {
       const q = current();
       if (running() || q.items.length === 0 || host.steersOutstanding() > 0) return false;
       // Not while the session's history is still loading, nor just after a kept queue came back.
-      if (host.session().opening !== null || (q.paused === "restored" && Date.now() - q.restoredAt < HOLD_MS)) return false;
+      if (host.session().opening !== null || (q.paused === "restored" && !confirmed && Date.now() - q.restoredAt < HOLD_MS)) return false;
+      return true;
+    },
+    resume(confirmed = false) {
+      if (!api.canResume(confirmed)) return false;
+      const q = current();
       if (q.paused !== null) {
         q.paused = null;
         logger.log({ event: "queue_resumed", items: q.items.length });

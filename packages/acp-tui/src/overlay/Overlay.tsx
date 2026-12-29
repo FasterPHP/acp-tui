@@ -120,6 +120,8 @@ import {
 
 /** The `ui.overlay` name of the palette, the pickers and key help. */
 export const PALETTE_OVERLAY = "palette";
+/** The title of `move-to-paseo` while the session is archived in Paseo. */
+export const RESTORE_TITLE = "Restore this session in Paseo";
 
 /** What the overlay shows. */
 export interface ListSource {
@@ -222,7 +224,7 @@ export function createPalette(options: { readonly required?: RequiredChoiceHost 
 }
 
 export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost } = {}): JSX.Element {
-  const { store, actions, theme, config, wheel } = useApp();
+  const { store, actions, theme, config, wheel, archived } = useApp();
   const { keymap, keyMap, controller } = useKeys();
   const dims = useTerminalDimensions();
   const chrome = useChrome();
@@ -230,7 +232,9 @@ export function PaletteOverlay(props: { readonly required?: RequiredChoiceHost }
   const [mode, setMode] = createSignal<Mode | null>(null);
   const [filter, setFilter] = createSignal("");
   const [selected, setSelected] = createSignal(0);
-  const [catalogue, setCatalogue] = createSignal<CatalogueEntry[]>([]);
+  const [registered, setCatalogue] = createSignal<CatalogueEntry[]>([]);
+  // For a session archived in Paseo the move's entry restores it (spec tui-paseo "Restore this session in Paseo").
+  const catalogue = createMemo(() => (archived?.archived() ? registered().map((entry) => (entry.name === "global.moveToPaseo" ? { ...entry, title: RESTORE_TITLE } : entry)) : registered()));
   let returnFocus: Focus = "prompt";
   let lastOffset = 0;
   // The wheel scrolled the view: it stays where the wheel left it, even with the selection out of

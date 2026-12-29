@@ -1,6 +1,7 @@
 // phase-2c task 2.1: the `paseo` scenario, driven with the SDK's client. Each behaviour is checked by
 // the order of what the client receives (notifications, session updates, permission requests and the
 // withdrawal of a request) and by what the agent logs; waits end on an outcome, never on a quiet pipe.
+import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { describe, expect, test } from "bun:test";
 import { RequestError, client } from "@agentclientprotocol/sdk";
@@ -95,7 +96,7 @@ describe("paseo scenario: initialize and sessions", () => {
     await run([], async (cx) => {
       const response = await initialize(cx);
       const meta = parsePaseoAgentMeta(response.agentCapabilities._meta);
-      expect(meta?.extensions).toEqual(["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import"]);
+      expect(meta?.extensions).toEqual(["turn", "permission_resolved", "connection", "timeline_reset", "runtime", "providers", "workspaces", "import", "restore"]);
       expect(meta?.daemon).toMatchObject({ state: "connected", target: "127.0.0.1:6767", remote: false, startCommand: "systemctl --user start paseo.service" });
     });
   });
@@ -528,6 +529,76 @@ describe("paseo scenario: workspaces and import", () => {
       await initialize(cx);
       const error = (await rejectionOf(cx.request("session/load", { sessionId: "nope", cwd: tmpdir(), mcpServers: [] }))) as RequestError;
       expect((error.data as { paseo: { error: string } }).paseo.error).toBe("session_not_found");
+    });
+  });
+});
+
+describe("paseo scenario: archived sessions", () => {
+  const AT = "2026-12-20T10:00:00.000Z";
+  const archived = { agent: AT, workspace: AT, others: 2, restorable: true, providerSession: "direct-1" };
+  type Listed = { sessions: { sessionId: string; _meta?: { paseo?: Record<string, unknown> } }[] };
+
+  function fixture(): string[] {
+    const path = `${makeTempDir()}/sessions.json`;
+    writeFileSync(path, JSON.stringify({ sessions: [{ sessionId: "gone", cwd: "/work", archived, turns: [{ user: "q", agent: "a" }] }, { sessionId: "here", cwd: "/work" }] }));
+    return ["--list", "--sessions", path];
+  }
+  const load = (cx: Cx, sessionId: string) => cx.request<{ _meta: { paseo: Record<string, unknown> } }>("session/load", { sessionId, cwd: "/work", mcpServers: [] });
+
+  test("a list leaves an archived session out unless asked, and then gives the two times only; a load gives the details", async () => {
+    await run(fixture(), async (cx) => {
+      const init = await initialize(cx);
+      expect(parsePaseoAgentMeta(init.agentCapabilities._meta)?.extensions).toContain("restore");
+      expect((await cx.request<Listed>("session/list", { cwd: "/work" })).sessions.map((s) => s.sessionId)).toEqual(["here"]);
+      const all = await cx.request<Listed>("session/list", { cwd: "/work", _meta: { paseo: { includeArchived: true } } });
+      expect(all.sessions.find((s) => s.sessionId === "gone")?._meta?.paseo?.["archived"]).toEqual({ agent: AT, workspace: AT });
+      expect(all.sessions.find((s) => s.sessionId === "here")?._meta).toBeUndefined();
+      expect((await load(cx, "gone"))._meta.paseo["archived"]).toEqual(archived);
+      expect((await load(cx, "here"))._meta.paseo["archived"]).toBeUndefined();
+    });
+  });
+
+  test("_paseo/restore records the placement, counts the others for the workspace only, and clears the archived state", async () => {
+    const h = await run(fixture(), async (cx) => {
+      await initialize(cx);
+      const answer = await cx.request<{ _meta: { paseo: Record<string, unknown> }; othersRestored: number }>("_paseo/restore", { sessionId: "gone", placement: "workspace" });
+      expect(answer.othersRestored).toBe(2);
+      expect(answer._meta.paseo["archived"]).toBeUndefined();
+      expect((await cx.request<Listed>("session/list", { cwd: "/work" })).sessions.map((s) => s.sessionId)).toContain("gone");
+      const error = (await rejectionOf(cx.request("_paseo/restore", { sessionId: "gone", placement: "elsewhere" }))) as RequestError;
+      expect(error.code).toBe(-32602);
+    });
+    expect(readLog(h.logPath).find((entry) => entry.method === "_paseo/restore")?.params).toEqual({ sessionId: "gone", placement: "workspace" });
+    await run(fixture(), async (cx) => {
+      await initialize(cx);
+      expect((await cx.request<{ othersRestored: number }>("_paseo/restore", { sessionId: "gone", placement: "new" })).othersRestored).toBe(0);
+    });
+  });
+
+  test("--paseo-restore-fail answers restore_failed and the session stays archived; without the extension the method is unknown", async () => {
+    await run([...fixture(), "--paseo-restore-fail"], async (cx) => {
+      await initialize(cx);
+      const error = (await rejectionOf(cx.request("_paseo/restore", { sessionId: "gone" }))) as RequestError;
+      expect((error.data as { paseo: { error: string } }).paseo.error).toBe("restore_failed");
+      expect((await load(cx, "gone"))._meta.paseo["archived"]).toEqual(archived);
+    });
+    await run([...fixture(), "--paseo-extensions", "turn,import"], async (cx) => {
+      await initialize(cx);
+      expect(((await rejectionOf(cx.request("_paseo/restore", { sessionId: "gone" }))) as RequestError).code).toBe(-32601);
+    });
+  });
+
+  test("an import of the provider session brings the archived session back under its own ID, and a prompt restores it", async () => {
+    await run(fixture(), async (cx) => {
+      await initialize(cx);
+      expect((await cx.request<{ sessionId: string }>("_paseo/import", { provider: "fake", sessionId: "direct-1", cwd: "/work", newWorkspace: true })).sessionId).toBe("gone");
+      expect((await load(cx, "gone"))._meta.paseo["archived"]).toBeUndefined();
+    });
+    await run(fixture(), async (cx) => {
+      await initialize(cx);
+      await load(cx, "gone");
+      await cx.request("session/prompt", { sessionId: "gone", prompt: [{ type: "text", text: "hello" }] });
+      expect((await load(cx, "gone"))._meta.paseo["archived"]).toBeUndefined();
     });
   });
 });

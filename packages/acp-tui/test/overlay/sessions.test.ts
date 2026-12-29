@@ -644,3 +644,26 @@ describe("Session names in the session list (session-name-and-jump-keys; spec tu
     expect(merged!.name).toBe("mine");
   });
 });
+
+describe("Sessions archived in Paseo (spec tui-paseo)", () => {
+  const PASEO: CurrentAgent = { name: "fake", command: null };
+  const archived = (sessionId: string): SessionInfo => ({ sessionId, cwd: "/w", title: sessionId, updatedAt: "2026-12-20T10:00:00Z", _meta: { paseo: { agentId: sessionId, archived: { agent: "2026-12-20T10:00:00Z", workspace: null } } } });
+
+  test("an archived session is listed only when the index holds it, and its row alone carries the mark", () => {
+    const listed: SessionInfo[] = [archived("known"), archived("unknown"), { sessionId: "shown", cwd: "/w", title: "shown", updatedAt: "2026-12-20T09:00:00Z" }];
+    const rows = mergeSessions(listed, [record("known", "fake", "/w", "2026-12-20T10:00:00Z", { transport: "paseo" }), record("shown", "fake", "/w", "2026-12-20T09:00:00Z", { transport: "paseo" })], PASEO, "/w");
+    expect(rows.map((r) => [r.sessionId, r.archived ?? false])).toEqual([
+      ["known", true],
+      ["shown", false],
+    ]);
+    const now = Date.parse("2026-12-20T11:00:00Z");
+    const items = rows.map((r) => sessionListItem(r, { now, home: "/home/x" }));
+    expect(items.map((i) => i.mark ?? null)).toEqual(["archived", null]);
+    expect(filterItems(items, "archived")).toHaveLength(1);
+  });
+
+  test("a Paseo session continued without Paseo is not offered: one row, the direct session's", () => {
+    const records = [record("p-1", "fake", "/w", "2026-12-20T10:00:00Z", { transport: "paseo", continuedAs: "d-1" }), record("d-1", "fake", "/w", "2026-12-20T10:00:00Z", { transport: "direct" })];
+    expect(mergeSessions([archived("p-1")], records, PASEO, "/w").map((r) => r.sessionId)).toEqual(["d-1"]);
+  });
+});

@@ -64,6 +64,8 @@ export interface FakeAgentCliOptions {
   readonly offerModels: boolean;
   /** `--resume-only`: `auggie-1-noauth` does not advertise `loadSession`, so a client reopens sessions by `session/resume`. */
   readonly resumeOnly: boolean;
+  /** `--replay-message-ids`: the messages a load replays carry a `messageId`. */
+  readonly replayMessageIds: boolean;
   /** `--additional-directories`: advertise `sessionCapabilities.additionalDirectories`. */
   readonly additionalDirectories: boolean;
   /** `--commands <name,name>`: an `available_commands_update` with these names once any session opens. */
@@ -200,6 +202,7 @@ export function parseArgs(
   const indexingLimited: string[] = [];
   let offerModels = false;
   let resumeOnly = false;
+  let replayMessageIds = false;
   let additionalDirectories = false;
   let commands: string[] = [];
   const addWorkspace: string[] = [];
@@ -406,6 +409,9 @@ export function parseArgs(
       case "--paseo-import-load-fail":
         setPaseo(arg, { importLoadFail: true });
         break;
+      case "--paseo-restore-fail":
+        setPaseo(arg, { restoreFail: true });
+        break;
       case "--paseo-delay":
         setPaseo(arg, { delayMs: parsePositiveInteger(arg, requireValue(arg, argv, i)) });
         i += 1;
@@ -474,6 +480,9 @@ export function parseArgs(
         break;
       case "--resume-only":
         resumeOnly = true;
+        break;
+      case "--replay-message-ids":
+        replayMessageIds = true;
         break;
       case "--chunk":
         chunk = parsePositiveInteger(arg, requireValue(arg, argv, i));
@@ -544,6 +553,7 @@ export function parseArgs(
     indexingLimited,
     offerModels,
     resumeOnly,
+    replayMessageIds,
     additionalDirectories,
     commands,
     addWorkspace,

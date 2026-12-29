@@ -12,10 +12,12 @@
 // `c` copies the start command, and so does Ctrl+C (acp-tui's copy key) while the card is open.
 // The same card asks the confirmation of "Move this session to Paseo" (design D10, step 1: `move`
 // and `cancel`, `cancel` selected), docked in the card's place while the session is idle.
+// So does a session archived in Paseo (src/session/archived.ts): `leave archived` or `cancel` first and
+// selected, then the ways to go on.
 import { createEffect, createMemo, createSignal, onCleanup, onMount, For, Show, type Accessor, type JSX } from "solid-js";
 import { useRenderer, useTerminalDimensions } from "@opentui/solid";
 import type { BoxRenderable, KeyEvent } from "@opentui/core";
-import type { MoveCardAnswer, MoveCardAsk, MoveCardQuestion, PaseoCardAnswer, PaseoCardAsk, PaseoCardQuestion } from "../agent/paseo-daemon.ts";
+import type { ArchivedCardAnswer, ArchivedCardAsk, ArchivedCardQuestion, ArchivedChoice, MoveCardAnswer, MoveCardAsk, MoveCardQuestion, PaseoCardAnswer, PaseoCardAsk, PaseoCardQuestion } from "../agent/paseo-daemon.ts";
 import { useApp, useConfig } from "../app/context.ts";
 import { cardMaxRows, cardSpanStyle, OPTION_GUARD_MS, type CardSegment } from "../app/permission.ts";
 import { OVERLAY_BOTTOM } from "../layout/layout.ts";
@@ -57,25 +59,60 @@ export const MOVE_TITLE = "Move this session to Paseo?";
 /** The confirmation card's one sentence. */
 export const MOVE_BODY = "It carries on here, and also shows in Paseo Desktop and on your phone.";
 
-/** The confirmation card's paragraphs: the question and what the move does. */
-export function moveParagraphs(_question: MoveCardQuestion): ClientParagraph[] {
+/** The confirmation card's warning for a session with turns made outside Paseo, which Paseo's history may miss. */
+export function outsideTurnsWarning(harness: string): string {
+  const name = clean(harness);
+  return `Turns made outside Paseo may not show in Paseo's history. ${name.charAt(0).toUpperCase()}${name.slice(1)} still remembers them.`;
+}
+
+/** The confirmation card's paragraphs: the question, what the move does, and the warning when it applies. */
+export function moveParagraphs(question: MoveCardQuestion): ClientParagraph[] {
   return [
     { text: MOVE_TITLE, token: "text" },
     { text: MOVE_BODY, token: "text" },
+    ...(question.outsideTurns ? [{ text: outsideTurnsWarning(question.harness), token: "text" as const }] : []),
   ];
 }
 
-/** Either question the card asks. */
-export type CardQuestion = PaseoCardQuestion | MoveCardQuestion;
+/** The archived card's texts (spec tui-paseo "Archived session card", "Prompt to an archived session asks first"). */
+export const ARCHIVED_TITLE = "This session is archived in Paseo";
+export const ARCHIVED_BODY = "Paseo Desktop and the phone do not show it until it is restored";
+export const ARCHIVED_PROMPT_LINE = "Your prompt is sent once you have chosen where to continue";
+
+/** An archived session's options in order, the one that changes nothing first. */
+export function archivedOptions(question: ArchivedCardQuestion): { readonly labels: readonly string[]; readonly answers: readonly ArchivedCardAnswer[] } {
+  const others = question.others > 0 ? ` (and ${question.others} other session${question.others === 1 ? "" : "s"})` : "";
+  const label: Readonly<Record<ArchivedChoice, string>> = {
+    workspace: `restore its workspace${others}`,
+    new: "restore to a new workspace",
+    restore: "restore in Paseo",
+    continue: "continue without Paseo",
+  };
+  return { labels: [question.reason === "opened" ? "leave archived" : "cancel", ...question.choices.map((c) => label[c])], answers: ["leave", ...question.choices] };
+}
+
+export function archivedParagraphs(question: ArchivedCardQuestion): ClientParagraph[] {
+  return [
+    { text: ARCHIVED_TITLE, token: "text" },
+    { text: ARCHIVED_BODY, token: "text" },
+    ...(question.reason === "prompt" ? [{ text: ARCHIVED_PROMPT_LINE, token: "text" as const }] : []),
+  ];
+}
+
+/** Any question the card asks. */
+export type CardQuestion = PaseoCardQuestion | MoveCardQuestion | ArchivedCardQuestion;
 
 const isMove = (question: CardQuestion): question is MoveCardQuestion => "kind" in question && question.kind === "move";
+export const isArchived = (question: CardQuestion): question is ArchivedCardQuestion => "kind" in question && question.kind === "archived";
 
-/** What the card draws for a question: its paragraphs, options and answers, and the command `c` copies. */
-function cardView(question: CardQuestion): { readonly paragraphs: ClientParagraph[]; readonly labels: readonly string[]; readonly answers: readonly string[]; readonly command: string | null; readonly selected: number } {
+/** What the card draws for a question: its paragraphs, options and answers, the command `c` copies, the
+ *  option selected first and the one Esc answers with. */
+function cardView(question: CardQuestion): { readonly paragraphs: ClientParagraph[]; readonly labels: readonly string[]; readonly answers: readonly string[]; readonly command: string | null; readonly selected: number; readonly back: number } {
+  if (isArchived(question)) return { paragraphs: archivedParagraphs(question), ...archivedOptions(question), command: null, selected: 0, back: 0 };
   // `cancel` is selected on the move's card: a stray Enter stops nothing.
-  if (isMove(question)) return { paragraphs: moveParagraphs(question), labels: ["move", "cancel"], answers: ["move", "cancel"], command: null, selected: 1 };
+  if (isMove(question)) return { paragraphs: moveParagraphs(question), labels: ["move", "cancel"], answers: ["move", "cancel"], command: null, selected: 1, back: 1 };
   const { labels, answers } = paseoOptions(question);
-  return { paragraphs: paseoParagraphs(question), labels, answers, command: question.startCommand !== null ? clean(question.startCommand) : null, selected: 0 };
+  return { paragraphs: paseoParagraphs(question), labels, answers, command: question.startCommand !== null ? clean(question.startCommand) : null, selected: 0, back: answers.length - 1 };
 }
 
 // -- Host -----------------------------------------------------------------------------------------
@@ -93,6 +130,10 @@ export interface PaseoCardHost {
   readonly ask: PaseoCardAsk;
   /** For "Move this session to Paseo": shows the confirmation card and resolves with the answer. */
   readonly confirmMove: MoveCardAsk;
+  /** For a session archived in Paseo: shows its card and resolves with the answer. */
+  readonly askArchived: ArchivedCardAsk;
+  /** Answers an open archived card with its first answer; nothing for any other card. */
+  dismissArchived(): void;
   /** How the card copies the command. */
   readonly clipboard: ClipboardModeSource;
   readonly copier?: (options: CopierOptions) => Copier;
@@ -122,6 +163,14 @@ export function createPaseoCardHost(options: PaseoCardHostOptions = {}): PaseoCa
       options.logger?.log({ event: "move_card" });
       return show<MoveCardAnswer>(question);
     },
+    askArchived: (question) => {
+      options.logger?.log({ event: "archived_card", reason: question.reason, choices: [...question.choices] });
+      return show<ArchivedCardAnswer>(question);
+    },
+    dismissArchived: () => {
+      const open = current();
+      if (open !== null && isArchived(open.question)) open.answer("leave");
+    },
   };
 
   function show<A extends string>(question: CardQuestion): Promise<A> {
@@ -143,10 +192,10 @@ export function createPaseoCardHost(options: PaseoCardHostOptions = {}): PaseoCa
 // -- Card -----------------------------------------------------------------------------------------
 
 /** The bottom border: `enter choose · c copy command · esc cancel` (the copy hint only with a command). */
-function hintsFor(keyMap: KeyMap, command: boolean): Segment[] {
+function hintsFor(keyMap: KeyMap, command: boolean, back = "cancel"): Segment[] {
   const enter = actionLabel(keyMap, "elicitation", "confirm");
   const esc = actionLabel(keyMap, "elicitation", "back");
-  const parts = [...(enter ? [`${enter} choose`] : []), ...(command ? ["c copy command"] : []), ...(esc ? [`${esc} cancel`] : [])];
+  const parts = [...(enter ? [`${enter} choose`] : []), ...(command ? ["c copy command"] : []), ...(esc ? [`${esc} ${back}`] : [])];
   return parts.flatMap((text, i) => [...(i > 0 ? [{ text: " · ", token: "muted" as const, breakBefore: true }] : []), { text, token: "muted" as const }]);
 }
 
@@ -210,7 +259,7 @@ function CardBody(props: CardBodyProps): JSX.Element {
 
   const page = createMemo((): CardPage => ({ kind: "client", subtitle: FROM_ACP_TUI, paragraphs: view().paragraphs, options: view().labels, cursor: cursor() }));
   const padding = () => config().cards.padding;
-  const hints = () => hintsFor(keyMap, command() !== null);
+  const hints = () => hintsFor(keyMap, command() !== null, view().labels[view().back]);
   const whole = createMemo(() => elicitationRows(page(), props.width, { focused: false, maxRows: Number.MAX_SAFE_INTEGER, hints: hints(), padding: { rows: 0, columns: padding().columns } }).length);
   const rows = createMemo(() =>
     elicitationRows(page(), props.width, {
@@ -233,7 +282,7 @@ function CardBody(props: CardBodyProps): JSX.Element {
     down: () => (setCursor((c) => Math.min(count() - 1, c + 1)), true),
     toggle: () => true,
     confirm: () => (guarded() ? true : choose(cursor())),
-    back: () => choose(count() - 1),
+    back: () => choose(view().back),
   };
   for (let n = 1; n <= 9; n++) {
     // A digit selects (as on the permission card); Enter answers with the selection.
@@ -325,8 +374,13 @@ export function PaseoCard(props: PaseoCardProps): JSX.Element {
 /** The card over the session list, when a "New session with <entry>" row asked it. */
 export function PaseoCardOverList(props: { readonly host: PaseoCardHost }): JSX.Element {
   const dims = useTerminalDimensions();
+  // An archived session's card is about the session just opened from the list: it waits, docked, for the list to close.
+  const overList = () => {
+    const open = props.host.current();
+    return open !== null && !isArchived(open.question) ? open : null;
+  };
   return (
-    <Show when={props.host.current()} keyed>
+    <Show when={overList()} keyed>
       {(open: PaseoCardOpen) => (
         <CardBody
           open={open}

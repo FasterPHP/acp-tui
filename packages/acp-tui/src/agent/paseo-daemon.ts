@@ -68,6 +68,8 @@ export interface MoveCardQuestion {
   readonly harness: string;
   /** The entry's `paseo_provider`: `Paseo reopens the session as <provider>`. */
   readonly provider: string;
+  /** The session was continued without Paseo, and Paseo's history may miss the turns made since. */
+  readonly outsideTurns?: boolean;
 }
 
 /** The confirmation card's answers. */
@@ -75,3 +77,23 @@ export type MoveCardAnswer = "move" | "cancel";
 
 /** Asks the confirmation card and resolves with the answer. */
 export type MoveCardAsk = (question: MoveCardQuestion) => Promise<MoveCardAnswer>;
+
+/** What can be done with a session archived in Paseo: restore its workspace (and the sessions archived
+ *  with it), restore it alone to a new workspace, restore it where its workspace is still active, or
+ *  go on with the harness's own command. */
+export type ArchivedChoice = "workspace" | "new" | "restore" | "continue";
+
+/** The card of a session archived in Paseo (spec tui-paseo "Archived session card"). */
+export interface ArchivedCardQuestion {
+  readonly kind: "archived";
+  /** Why it is asked: the session was just opened, a prompt is waiting, or the user chose to restore. */
+  readonly reason: "opened" | "prompt" | "restore";
+  readonly choices: readonly ArchivedChoice[];
+  /** How many other sessions restoring the workspace brings back. */
+  readonly others: number;
+}
+
+/** `leave` is the first answer (`leave archived`, or `cancel`): nothing changes. */
+export type ArchivedCardAnswer = "leave" | ArchivedChoice;
+
+export type ArchivedCardAsk = (question: ArchivedCardQuestion) => Promise<ArchivedCardAnswer>;

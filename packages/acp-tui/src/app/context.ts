@@ -10,6 +10,7 @@ import type { ClipboardReader } from "../selection/clipboard.ts";
 import type { WheelStep } from "../renderer/wheel.ts";
 import type { ResolvedTheme } from "../theme/index.ts";
 import type { PromptOptions, PromptResult, ResourceLinkBlock, SteerOutcome } from "../session/controller.ts";
+import type { ArchivedGate } from "../session/archived.ts";
 import type { PromptQueue } from "../session/queue.ts";
 import type { CursorColour } from "./cursor-colour.ts";
 import type { SplashLaunch } from "./splash.ts";
@@ -94,6 +95,9 @@ export interface AppContextValue {
   /** The prompt queue (src/session/queue.ts); absent in tests that do not need it, where `App`
    *  makes one from the store and the actions. */
   readonly queue?: PromptQueue;
+  /** A session archived in Paseo (src/session/archived.ts): asks where to go on before a prompt is sent;
+   *  absent in tests that do not need it. */
+  readonly archived?: ArchivedGate;
 }
 
 export const AppContext = createContext<AppContextValue>();

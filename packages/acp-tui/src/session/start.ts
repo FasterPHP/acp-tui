@@ -96,7 +96,8 @@ export const RESOURCE_NOT_FOUND = -32002;
 
 /** A failure to reopen a session, as the start-up error message says it (design decision 3). */
 export class SessionOpenFailure extends Error {
-  constructor(message: string) {
+  /** `reason`: why alone, without which session and harness, for a caller that says those itself. */
+  constructor(message: string, readonly reason: string = message) {
     super(message);
     this.name = "SessionOpenFailure";
   }
@@ -205,21 +206,21 @@ export function openFailure(error: unknown, sessionId: string, launch: Pick<Laun
   const agent = agentLabel(launch);
   if (error instanceof CannotReopenError) {
     // No hint: another session of the same agent could not be opened either.
-    return new SessionOpenFailure(`cannot open ${session}: ${agent} cannot reopen sessions (no session/load or session/resume)`);
+    return new SessionOpenFailure(`cannot open ${session}: ${agent} cannot reopen sessions (no session/load or session/resume)`, "the harness cannot reopen sessions (no session/load or session/resume)");
   }
   const tail = openHint ? `; ${openHint}` : "";
   // The bridge does not know the session (tui-paseo "Errors from the bridge"): its message, then
   // the hint, without the code that says nothing more.
   if (paseoErrorKind(error) === "session_not_found") {
     const said = paseoErrorMessage(error);
-    if (said !== null) return new SessionOpenFailure(`cannot open ${session} with ${agent}: ${said}${tail}`);
+    if (said !== null) return new SessionOpenFailure(`cannot open ${session} with ${agent}: ${said}${tail}`, said);
   }
   const code = errorCode(error);
   const raw = agentErrorText(error);
   // The harness's message reaches the terminal: sanitised, one line.
   const message = oneLine(raw) || "no message";
-  if (code === null) return new SessionOpenFailure(`cannot open ${session} with ${agent}: ${sanitise(raw, "approval").trimEnd()}${tail}`);
-  return new SessionOpenFailure(`cannot open ${session} with ${agent}: the harness answered ${message} (${code})${tail}`);
+  const reason = code === null ? sanitise(raw, "approval").trimEnd() : `the harness answered ${message} (${code})`;
+  return new SessionOpenFailure(`cannot open ${session} with ${agent}: ${reason}${tail}`, reason);
 }
 
 function isDirectory(path: string): boolean {
@@ -364,8 +365,9 @@ async function latestCandidate(
       // An agent that ignores the filter must not hand over another directory's session.
       if (info.cwd === directory) {
         const recorded = recordOf(launch.agentName, info.sessionId);
-        // A session moved to Paseo continues as its Paseo session (the index's record of it).
-        if (recorded?.movedTo !== undefined) return false;
+        // A session moved to Paseo continues as its Paseo session (the index's record of it), and one
+        // continued without Paseo as its direct session.
+        if (recorded?.movedTo !== undefined || recorded?.continuedAs !== undefined) return false;
         const added = recorded?.addedDirectories;
         consider({ sessionId: info.sessionId, agent: launch.agentName, directory, title: typeof info.title === "string" ? oneLine(info.title) || null : null, ...(added ? { addedDirectories: added } : {}), ...(recorded?.harness ? { harness: recorded.harness } : {}), at: instant(info.updatedAt), transport: launch.transport ?? "direct" });
       }
@@ -378,8 +380,8 @@ async function latestCandidate(
     if (record.agent === AD_HOC_AGENT) {
       // An ad hoc session counts only when the same command was given after `--`.
       if (launch.agentName !== AD_HOC_AGENT || JSON.stringify(record.command ?? []) !== JSON.stringify(argv)) continue;
-    } else if (record.movedTo !== undefined) {
-      // Moved to Paseo: its Paseo session is a record of its own.
+    } else if (record.movedTo !== undefined || record.continuedAs !== undefined) {
+      // Moved to Paseo, or continued without it: the other session is a record of its own.
       continue;
     } else if (agents !== null && !agents.has(record.agent)) {
       // A session of an agent no longer configured could not be opened.

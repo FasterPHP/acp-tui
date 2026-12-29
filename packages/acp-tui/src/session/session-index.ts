@@ -6,7 +6,7 @@
 // `0600`. It gives `acp-tui --resume <id>` its agent and directory, gives
 // agents without `session/list` a list, and holds a title for every session.
 //
-// Writing: one record per event (`recorded`, `title`, `name`, `activity`), appended
+// Writing: one record per event (`recorded`, `title`, `name`, `activity`, `continued`, `outside`), appended
 // with a single `write` of one line on a descriptor opened with O_APPEND, so
 // two instances never interleave a record. A `recorded` record is complete; a
 // `title` or `activity` record carries only what changed. Reading: the
@@ -182,6 +182,11 @@ export interface SessionRecord {
   readonly transport?: SessionTransport;
   /** The ID of the Paseo session this direct session was moved to (absent: not moved). */
   readonly movedTo?: string;
+  /** The ID of the direct session this archived Paseo session was continued as (absent: not continued).
+   *  Set and `movedTo` never point at each other: the newer marking clears the older (`merge`). */
+  readonly continuedAs?: string;
+  /** A direct session continued without Paseo that has had a prompt answered since. */
+  readonly outsideTurns?: true;
   /** A Paseo session's workspace (absent: none reported, or a direct session). */
   readonly workspace?: RecordedWorkspace;
   /** A Paseo session's project (absent: not chosen in the picker, or an older entry). */
@@ -241,6 +246,11 @@ export interface SessionIndex {
   updateName(key: SessionKey, name: string | null): void;
   /** Sets a session's last-activity time (epoch milliseconds; default now). */
   updateActivity(key: SessionKey, at?: number): void;
+  /** Marks an archived Paseo session as continued without Paseo under the direct ID `continuedAs`:
+   *  either ID opens the direct session until that one is moved to Paseo again. */
+  markContinued(key: SessionKey, continuedAs: string): void;
+  /** Notes a prompt answered in a session continued without Paseo (nothing for any other session). */
+  markOutsideTurn(key: SessionKey): void;
   find(sessionId: string): FindResult;
   /** Sessions of one agent in one directory, most recently active first. */
   list(filter: { readonly agent?: string; readonly directory?: string }): SessionRecord[];
@@ -296,6 +306,8 @@ type Line =
   | { readonly v: number; readonly kind: "recorded"; readonly record: SessionRecord }
   | { readonly v: number; readonly kind: "title"; readonly agent: string; readonly sessionId: string; readonly title: string | null }
   | { readonly v: number; readonly kind: "name"; readonly agent: string; readonly sessionId: string; readonly name: string | null }
+  | { readonly v: number; readonly kind: "continued"; readonly agent: string; readonly sessionId: string; readonly continuedAs: string }
+  | { readonly v: number; readonly kind: "outside"; readonly agent: string; readonly sessionId: string }
   | { readonly v: number; readonly kind: "activity"; readonly agent: string; readonly sessionId: string; readonly updatedAt: string };
 
 function isString(value: unknown): value is string {
@@ -325,6 +337,7 @@ function readRecord(value: unknown): SessionRecord | null {
   // Optional, ignored when not one of their kind (an older acp-tui ignores them altogether).
   const transport = cleanTransport(r["transport"]);
   const movedTo = cleanId(r["movedTo"]);
+  const continuedAs = cleanId(r["continuedAs"]);
   const workspace = cleanWorkspace(r["workspace"]);
   const project = cleanProject(r["project"]);
   const daemon = cleanDaemon(r["daemon"]);
@@ -339,6 +352,8 @@ function readRecord(value: unknown): SessionRecord | null {
     ...(harness ? { harness } : {}),
     ...(transport ? { transport } : {}),
     ...(movedTo ? { movedTo } : {}),
+    ...(continuedAs ? { continuedAs } : {}),
+    ...(r["outsideTurns"] === true ? { outsideTurns: true as const } : {}),
     ...(workspace ? { workspace } : {}),
     ...(project ? { project } : {}),
     ...(daemon ? { daemon } : {}),
@@ -369,6 +384,11 @@ function parseLine(text: string): Line | null {
   if (l["kind"] === "name" && (l["name"] === null || isString(l["name"]))) {
     return { v: FORMAT_VERSION, kind: "name", ...key, name: cleanSessionName(l["name"]) };
   }
+  if (l["kind"] === "continued") {
+    const continuedAs = cleanId(l["continuedAs"]);
+    return continuedAs ? { v: FORMAT_VERSION, kind: "continued", ...key, continuedAs } : null;
+  }
+  if (l["kind"] === "outside") return { v: FORMAT_VERSION, kind: "outside", ...key };
   if (l["kind"] === "activity" && isInstant(l["updatedAt"])) {
     return { v: FORMAT_VERSION, kind: "activity", ...key, updatedAt: l["updatedAt"] };
   }
@@ -388,6 +408,20 @@ function byRecency(a: SessionRecord, b: SessionRecord): number {
 function merge(lines: readonly Line[]): Map<string, SessionRecord> {
   const sessions = new Map<string, SessionRecord>();
   for (const line of lines) {
+    // The newest marking wins: a move to Paseo ends the continuation it reverses.
+    if (line.kind === "recorded" && line.record.movedTo !== undefined) {
+      const { agent, sessionId, movedTo } = line.record;
+      const paseo = sessions.get(keyOf({ agent, sessionId: movedTo }));
+      if (paseo?.continuedAs === sessionId) {
+        const { continuedAs: _ended, ...rest } = paseo;
+        sessions.set(keyOf(paseo), rest);
+      }
+      const direct = sessions.get(keyOf({ agent, sessionId }));
+      if (direct?.outsideTurns) {
+        const { outsideTurns: _over, ...rest } = direct;
+        sessions.set(keyOf(direct), rest);
+      }
+    }
     if (line.kind === "recorded") {
       const k = keyOf(line.record);
       const previous = sessions.get(k);
@@ -404,6 +438,8 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
         // So do the transport, a move, the workspace and its project.
         ...(line.record.transport ?? previous.transport ? { transport: (line.record.transport ?? previous.transport)! } : {}),
         ...(line.record.movedTo ?? previous.movedTo ? { movedTo: (line.record.movedTo ?? previous.movedTo)! } : {}),
+        ...(line.record.continuedAs ?? previous.continuedAs ? { continuedAs: (line.record.continuedAs ?? previous.continuedAs)! } : {}),
+        ...(line.record.outsideTurns ?? previous.outsideTurns ? { outsideTurns: true as const } : {}),
         ...(line.record.workspace ?? previous.workspace ? { workspace: (line.record.workspace ?? previous.workspace)! } : {}),
         ...(line.record.project ?? previous.project ? { project: (line.record.project ?? previous.project)! } : {}),
         ...(line.record.daemon ?? previous.daemon ? { daemon: (line.record.daemon ?? previous.daemon)! } : {}),
@@ -420,6 +456,15 @@ function merge(lines: readonly Line[]): Map<string, SessionRecord> {
     // A change to a session the file does not (or no longer) record is ignored.
     if (!previous) continue;
     if (line.kind === "title") sessions.set(k, { ...previous, title: line.title });
+    else if (line.kind === "continued") {
+      sessions.set(k, { ...previous, continuedAs: line.continuedAs });
+      const directKey = keyOf({ agent: line.agent, sessionId: line.continuedAs });
+      const direct = sessions.get(directKey);
+      if (direct) {
+        const { movedTo: _undone, outsideTurns: _none, ...rest } = direct;
+        sessions.set(directKey, rest);
+      }
+    } else if (line.kind === "outside") sessions.set(k, { ...previous, outsideTurns: true });
     else if (line.kind === "name") {
       const { name: _dropped, ...rest } = previous;
       sessions.set(k, line.name === null ? rest : { ...rest, name: line.name });
@@ -587,6 +632,20 @@ export function openSessionIndex(options: SessionIndexOptions = {}): SessionInde
 
     updateActivity(key, at) {
       append({ v: FORMAT_VERSION, kind: "activity", agent: oneLine(key.agent), sessionId: oneLine(key.sessionId), updatedAt: iso(at ?? now()) });
+    },
+
+    markContinued(key, continuedAs) {
+      const to = cleanId(continuedAs);
+      if (to !== null) append({ v: FORMAT_VERSION, kind: "continued", agent: oneLine(key.agent), sessionId: oneLine(key.sessionId), continuedAs: to });
+    },
+
+    markOutsideTurn(key) {
+      const agent = oneLine(key.agent);
+      const sessionId = oneLine(key.sessionId);
+      const all = sessions();
+      if (!all.some((r) => r.agent === agent && r.continuedAs === sessionId)) return;
+      if (all.some((r) => r.agent === agent && r.sessionId === sessionId && r.outsideTurns)) return;
+      append({ v: FORMAT_VERSION, kind: "outside", agent, sessionId });
     },
 
     find(sessionId) {

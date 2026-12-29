@@ -996,6 +996,13 @@ export function reduce(
     case "session_opened":
       return withOpenedPaseoMeta(handleSessionOpened(session, event.response, onDebug), event.response._meta);
 
+    case "paseo_session_replaced": {
+      const next = withOpenedPaseoMeta(session, event.meta);
+      // An answer without `_meta.paseo` still says the session was restored.
+      if (next !== session || !session.paseo?.session?.archived) return next;
+      return { ...session, paseo: { ...session.paseo, session: { ...session.paseo.session, archived: null } } };
+    }
+
     case "additional_directories_replaced":
       return { ...session, additionalDirectories: [...event.additionalDirectories] };
 

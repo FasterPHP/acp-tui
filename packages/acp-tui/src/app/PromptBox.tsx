@@ -79,6 +79,8 @@ import { installPromptWheel, type PromptWheel } from "./prompt-wheel.ts";
 
 /** The notice for Enter while a session is being opened (spec tui-sessions "Submit during load"). */
 export const HISTORY_LOADING_NOTICE = "the history is still loading; prompt kept";
+/** The empty prompt box of a session archived in Paseo (spec tui-paseo "Leave a session archived"). */
+export const ARCHIVED_PLACEHOLDER = "archived in Paseo: sending asks where to continue";
 
 /** The notice for Enter while a session is being switched to or moved to Paseo. */
 export const SWITCHING_NOTICE = "a session is being opened; prompt kept";
@@ -146,7 +148,7 @@ function QueueLine(props: { row: QueueRow; width: number; onClick: (row: QueueRo
 }
 
 export const PromptBox: BlockComponent = (props: BlockProps) => {
-  const { store, actions, theme, clipboard, logger, launch, cursorColour, drafts, queue } = useApp();
+  const { store, actions, theme, clipboard, logger, launch, cursorColour, drafts, queue, archived } = useApp();
   const config = useConfig();
   const { keymap, keyMap, controller } = useKeys();
   const renderer = useRenderer();
@@ -379,14 +381,15 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
     undo.reset();
     return true;
   };
-  const send = (via: SubmitVia) => {
+  // `confirmed`: the archived session's card has just been answered, and the prompt goes now.
+  const send = (via: SubmitVia, confirmed = false): boolean => {
     if (!input) return true;
-    if (enterHold.held()) return true;
+    if (!confirmed && enterHold.held()) return true;
     const text = input.plainText;
     if (finishEdit()) return true;
     if (text.trim() === "") {
       // Enter on an empty box resumes a paused queue while idle (spec tui-queue "Queue paused").
-      if (via === "enter") queue?.resume();
+      if (via === "enter" && queue?.canResume(confirmed) && !archived?.beforePrompt(() => send("enter", true))) queue.resume(confirmed);
       return true;
     }
     // Exactly one of acp-tui's slash commands (`/exit`, `/model`, ...), which the agent does not
@@ -397,6 +400,8 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
       undo.reset();
       return true;
     }
+    // A session archived in Paseo asks where to go on first; the text stays in the box meanwhile.
+    if (via === "enter" && !(queue?.busy() ?? false) && archived?.beforePrompt(() => send("enter", true))) return true;
     // A prompt that starts with `/` loses the white space at its end, so a completed command sent
     // with nothing after it reaches the agent as its bare name (`/compact `); other prompts are
     // sent as typed (tui-palette "Slash prompts sent without trailing white space"). The mentions'
@@ -753,6 +758,7 @@ export const PromptBox: BlockComponent = (props: BlockProps) => {
           selectionBg={theme.flat ? FLAT_SELECTION_MARK : theme.color("surface.selection")}
           textColor={theme.color("text")}
           focusedTextColor={theme.color("text")}
+          placeholder={archived?.archived() ? ARCHIVED_PLACEHOLDER : null}
           placeholderColor={theme.color("muted")}
           showCursor={!wheelHidden() && (cursorColour ? cursorColour.ready() : true)}
           cursorColor={cursorColour?.colour() ?? theme.color("text")}

@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+### Sessions archived in Paseo
+
+These need paseo-acp-bridge 0.5.0 or later; with an older bridge nothing changes.
+
+- Opening a session that is archived in Paseo shows a card saying so, since Paseo Desktop and the phone do not show it. You can leave it archived, restore its workspace (the card says how many other sessions come back with it), restore the session alone to a new workspace, or continue it without Paseo.
+- A prompt to an archived session, or Enter resuming its paused queue, asks the same first and is sent once you have chosen. `cancel` keeps the draft and the queue.
+- While a session is archived, the palette's `Move this session to Paseo` reads `Restore this session in Paseo`.
+- The session list marks archived sessions `archived`. Only sessions you have opened in acp-tui are listed.
+- `continue without Paseo` loads the session with the harness's own command and takes the draft, queue, name and model with it. The copy in Paseo stays archived, and `Move this session to Paseo` brings the session back later. The card then warns that Paseo's history may not show the turns made in between; the harness still remembers them.
+
+### Changed
+
+- `Move this session to Paseo` always gives the session a workspace of its own. Before, it joined the folder's existing workspace, and could bring back an archived one with every session in it.
+
 ## 0.13.0
 
 You can now name a session with `/name`, which shows in the terminal title with its busy and attention markers (renaming an IDE tab hides them) and in the session list. The conversation's jumps have keys again (`alt+up` and `alt+down`, with Shift for tool calls), and every command palette entry shows a key or a hint, with new keys to copy the last answer (`alt+c`, `alt+m` as Markdown), open the session list (`alt+s`) and find (`alt+/`). Find now scrolls to and highlights hits inside tool output.
