@@ -268,24 +268,43 @@ export function movedSessionNotice(from: string, to: string): string {
   return `session ${from} was moved to Paseo: this is its Paseo session ${to}`;
 }
 
+/** The notice of `--resume <Paseo id>` for an archived session continued without Paseo. */
+export function continuedSessionNotice(from: string, to: string): string {
+  return `session ${from} was continued without Paseo: this is its session ${to}`;
+}
+
 /**
  * `--resume <id>` of a direct session moved to Paseo (phase-2c design D10; spec tui-paseo "Moves
  * recorded and undone on failure"): the Paseo session it was moved to is opened instead, through
  * the bridge, with a notice; the direct one is never reopened (a second direct run would fork it).
+ * An archived Paseo session continued without Paseo (`continuedAs`) is followed the same way to its
+ * direct session.
  */
 function resolveMovedLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session">, context: ResolveContext): LaunchDescription {
   const session = options.session;
   if (session.kind !== "resume" || options.agentCommand !== null) return resolveAgentLaunch(options, context);
   const index = (context.index ?? (() => openSessionIndex()))();
-  const moved = index.listAll().find((r) => r.sessionId === session.id && r.movedTo !== undefined && (options.agentName === null || r.agent === options.agentName));
-  if (!moved || moved.movedTo === undefined) return resolveAgentLaunch(options, context);
-  const to = moved.movedTo;
-  const known = index.listAll().some((r) => r.agent === moved.agent && r.sessionId === to);
+  const records = index.listAll();
+  const moved = records.find((r) => r.sessionId === session.id && (r.movedTo ?? r.continuedAs) !== undefined && (options.agentName === null || r.agent === options.agentName));
+  if (!moved) return resolveAgentLaunch(options, context);
+  // A session moved to Paseo and later continued under another ID takes two steps; never round in a circle.
+  let last = moved;
+  const seen = new Set([moved.sessionId]);
+  let to = (moved.movedTo ?? moved.continuedAs)!;
+  for (;;) {
+    seen.add(to);
+    const next = records.find((r) => r.agent === moved.agent && r.sessionId === to);
+    const further = next?.movedTo ?? next?.continuedAs;
+    if (next === undefined || further === undefined || seen.has(further)) break;
+    last = next;
+    to = further;
+  }
+  const known = records.some((r) => r.agent === moved.agent && r.sessionId === to);
   const launch = resolveAgentLaunch(
     { ...options, session: { kind: "resume", id: to }, agentName: options.agentName ?? (known ? null : moved.agent) },
     { ...context, index: () => index },
   );
-  return { ...launch, transportNotices: [...(launch.transportNotices ?? []), movedSessionNotice(session.id, to)] };
+  return { ...launch, transportNotices: [...(launch.transportNotices ?? []), (last.movedTo !== undefined ? movedSessionNotice : continuedSessionNotice)(session.id, to)] };
 }
 
 function resolveAgentLaunch(options: Pick<CliOptions, "agentName" | "agentCommand" | "directory" | "session">, context: ResolveContext): LaunchDescription {

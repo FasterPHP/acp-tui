@@ -73,6 +73,7 @@ function main(): void {
         configNever: options.configNever,
         additionalDirectories: options.additionalDirectories,
         commands: options.commands,
+        replayMessageIds: options.replayMessageIds,
         sessionDelayMs: options.sessionDelayMs,
         ...(options.sessionHeartbeatMs === undefined ? {} : { sessionHeartbeatMs: options.sessionHeartbeatMs }),
         sessionPermission: options.sessionPermission,

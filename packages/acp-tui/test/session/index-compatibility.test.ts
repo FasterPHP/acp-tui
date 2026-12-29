@@ -111,3 +111,58 @@ describe("Transport recorded with the session", () => {
     });
   });
 });
+
+describe("Index after continuing without Paseo", () => {
+  const fake = (sessionId: string) => ({ agent: "fake", sessionId });
+  /** `d-1` moved to Paseo as `p-1`, then continued without Paseo again. */
+  function continued(options: { compactAt?: number; keep?: number } = {}) {
+    const home = stateHome();
+    const index = openSessionIndex({ stateHome: home, now: () => T0, ...options });
+    index.record({ ...fake("d-1"), directory: "/w", title: "t", transport: "direct" });
+    index.record({ ...fake("p-1"), directory: "/w", title: "t", transport: "paseo" });
+    index.record({ ...fake("d-1"), directory: "/w", title: "t", transport: "direct", movedTo: "p-1" });
+    index.markContinued(fake("p-1"), "d-1");
+    return { home, index };
+  }
+  const read = (home: string, id: string) => openSessionIndex({ stateHome: home }).find(id).record!;
+
+  test("move, continue, move again: the newest marking wins each time", () => {
+    const { home, index } = continued();
+    expect(read(home, "p-1").continuedAs).toBe("d-1");
+    expect(read(home, "d-1")).not.toHaveProperty("movedTo");
+    index.markOutsideTurn(fake("d-1"));
+    expect(read(home, "d-1").outsideTurns).toBe(true);
+    index.record({ ...fake("d-1"), directory: "/w", title: "t", transport: "direct", movedTo: "p-1" });
+    expect(read(home, "p-1")).not.toHaveProperty("continuedAs");
+    expect(read(home, "d-1").movedTo).toBe("p-1");
+    expect(read(home, "d-1")).not.toHaveProperty("outsideTurns");
+    index.markContinued(fake("p-1"), "d-1");
+    expect(read(home, "p-1").continuedAs).toBe("d-1");
+    expect(read(home, "d-1")).not.toHaveProperty("movedTo");
+    expect(read(home, "d-1")).not.toHaveProperty("outsideTurns");
+  });
+
+  test("the markings survive a compaction, and a session recorded again keeps them", () => {
+    const { home, index } = continued({ compactAt: 5, keep: 10 });
+    index.markOutsideTurn(fake("d-1"));
+    for (let i = 0; i < 6; i += 1) index.updateActivity(fake("d-1"));
+    index.record({ ...fake("d-1"), directory: "/w", title: null, transport: "direct" });
+    expect(read(home, "p-1").continuedAs).toBe("d-1");
+    expect(read(home, "d-1")).toMatchObject({ outsideTurns: true, transport: "direct" });
+    expect(read(home, "d-1")).not.toHaveProperty("movedTo");
+  });
+
+  test("an answered prompt is noted only for a session that was continued", () => {
+    const home = stateHome();
+    const index = openSessionIndex({ stateHome: home, now: () => T0 });
+    index.record({ ...fake("d-2"), directory: "/w", title: "t", transport: "direct" });
+    index.markOutsideTurn(fake("d-2"));
+    expect(read(home, "d-2")).not.toHaveProperty("outsideTurns");
+  });
+
+  test("acp-tui 0.4.0's reader still finds every record", () => {
+    const { home, index } = continued();
+    index.markOutsideTurn(fake("d-1"));
+    expect(openIndex040({ stateHome: home }).listAll().map((r) => r.sessionId).sort()).toEqual(["d-1", "p-1"]);
+  });
+});

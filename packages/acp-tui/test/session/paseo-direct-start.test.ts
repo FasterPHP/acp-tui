@@ -241,7 +241,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo from a
     const id = direct.getSession().id!;
     expect(w.bridgeStarted()).toBe(false);
     expect(await w.switcher.moveToPaseo(async () => "move")).toBe("moved");
-    expect(w.bridge().find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: id, cwd: w.repo });
+    expect(w.bridge().find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: id, cwd: w.repo, newWorkspace: true });
     const now = w.switcher.current()!;
     expect(now.launch.transport).toBe("paseo");
     const moved = now.controller.getSession().id!;

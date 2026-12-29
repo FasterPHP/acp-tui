@@ -24,6 +24,7 @@
 // Every agent-supplied string (titles, directories, IDs) is sanitised and
 // held on one line (`oneLine`) before it reaches a row.
 import type { SessionInfo } from "@agentclientprotocol/sdk";
+import { parsePaseoSessionMeta } from "acp-model";
 import { commandDisplayName, shortHarnessName } from "../agent/harness-name.ts";
 import { recordedProfile, type HarnessProfileId } from "../agent/harness-profiles.ts";
 import type { Platform } from "../platform/paths.ts";
@@ -73,7 +74,17 @@ export interface SessionEntry {
   readonly workspace?: string;
   /** The Paseo daemon the index records it ran on. */
   readonly daemon?: RecordedDaemon;
+  /** Archived in Paseo, as the bridge's list says. */
+  readonly archived?: true;
 }
+
+/** Whether a listed session's `_meta.paseo.archived` says it (or its workspace) is archived. */
+export function listedArchived(info: SessionInfo): boolean {
+  return parsePaseoSessionMeta((info as { _meta?: unknown })._meta, ["restore"])?.archived != null;
+}
+
+/** The muted mark of an archived session's row. */
+export const ARCHIVED_MARK = "archived";
 
 /** A listed session's workspace name from its `_meta.paseo.workspace`, sanitised, or null. */
 export function listedWorkspaceName(info: SessionInfo): string | null {
@@ -121,7 +132,9 @@ export function isCurrentAgent(record: Pick<SessionRecord, "agent" | "command">,
  * sessions (an agent that ignores the `cwd` filter hands over no other directory's). With `only`
  * (a harness named on the command line), only that harness's sessions: the index's records of other
  * harnesses are left out (`listed` is the current harness's, which is `only` when it is given).
- * A session the index records as moved to Paseo (`movedTo`) is left out, listed or recorded.
+ * A session the index records as moved to Paseo (`movedTo`), or a Paseo session continued without it
+ * (`continuedAs`), is left out, listed or recorded. A listed session archived in Paseo is kept only
+ * when the index holds it, marked (spec tui-paseo "Archived sessions in the session list").
  */
 export function mergeSessions(
   listed: readonly SessionInfo[],
@@ -140,7 +153,8 @@ export function mergeSessions(
     JSON.stringify([agent, agent === AD_HOC_AGENT ? (command ?? []) : null, sessionId]);
   // A direct session moved to Paseo is never offered (spec tui-paseo "Moves recorded and undone on
   // failure"): its Paseo session is, and a direct run of the old one would fork it.
-  const moved = new Set(records.filter((r) => r.movedTo !== undefined).map((r) => key(r.agent, r.command ?? null, r.sessionId)));
+  const moved = new Set(records.filter((r) => r.movedTo !== undefined || r.continuedAs !== undefined).map((r) => key(r.agent, r.command ?? null, r.sessionId)));
+  const recorded = new Set(records.map((r) => key(r.agent, r.command ?? null, r.sessionId)));
   for (const info of listed) {
     if (typeof info.sessionId !== "string" || typeof info.cwd !== "string") continue;
     const cwd = oneLine(info.cwd);
@@ -149,8 +163,11 @@ export function mergeSessions(
     if (sessionId === "") continue;
     const k = key(current.name, current.command, sessionId);
     if (rows.has(k) || moved.has(k)) continue;
+    const archived = listedArchived(info);
+    if (archived && !recorded.has(k)) continue;
     const workspace = listedWorkspaceName(info);
     rows.set(k, {
+      ...(archived ? { archived: true as const } : {}),
       ...(workspace !== null ? { workspace } : {}),
       kind: "session",
       sessionId,
@@ -298,6 +315,7 @@ export function sessionListItem(
     title: entry.name ?? entry.title ?? entry.sessionId,
     // A named row still shows the start of its title, muted, after the name.
     ...(entry.name !== undefined && entry.title ? { titleTail: entry.title } : {}),
+    ...(entry.archived ? { mark: ARCHIVED_MARK } : {}),
     details: [paseo?.name ?? agent, activityTime(entry.updatedAt, context.now), where],
     // Drawn muted, and still chosen (to show why it cannot be opened), once the harness is known.
     ...(otherGeneration(entry, context.generation ?? null) ? { dim: true } : {}),

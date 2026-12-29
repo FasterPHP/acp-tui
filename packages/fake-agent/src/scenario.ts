@@ -121,6 +121,8 @@ export interface ScenarioHost {
   log(method: string, params: unknown): void;
   /** The stored session, if any. */
   session(sessionId: string): StoredSession | undefined;
+  /** Every stored session. */
+  sessions(): readonly StoredSession[];
   /** Stores a session (so `session/load` and `session/list` answer for it). */
   addSession(session: StoredSession): void;
   /** Appends one turn's updates to a stored session's history (what a later `session/load` replays). */
@@ -149,6 +151,8 @@ export interface Scenario {
   opened?(sessionId: string, how: "new" | "load" | "resume"): void;
   /** Which stored sessions `session/list` returns (as well as the `cwd` filter). */
   listFilter?(request: ListSessionsRequest, session: StoredSession): boolean;
+  /** The `_meta` a listed session carries. */
+  listMeta?(session: StoredSession): Record<string, unknown> | undefined;
   /** What an unknown session answers (instead of `Resource not found`). */
   sessionNotFound?(sessionId: string): RequestError;
   /**

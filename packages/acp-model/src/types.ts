@@ -466,6 +466,9 @@ export type ModelEvent =
    *  update notification, so this is how the current legacy model changes): sets the current
    *  model of the legacy model state and nothing else. */
   | { readonly type: "legacy_model_selected"; readonly modelId: string; readonly at: number }
+  /** The `_meta` of `_paseo/restore`'s answer: replaces the session's Paseo metadata, so a restored
+   *  session is no longer `archived`. One without `_meta.paseo` only clears `archived`. */
+  | { readonly type: "paseo_session_replaced"; readonly meta: unknown; readonly at: number }
   | { readonly type: "agent_exited"; readonly exitCode: number | null; readonly at: number }
   /** A `_paseo/*` extension notification as received, in wire order with the session's other
    *  messages (`method` with its underscore, `params` raw). Read only when `session.paseo` lists the

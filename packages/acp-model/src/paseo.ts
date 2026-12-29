@@ -69,6 +69,20 @@ export interface PaseoRuntime {
   readonly agentInfo: AgentInfo | null;
 }
 
+/** `_meta.paseo.archived`: the session, its workspace or both are archived in Paseo (extension `restore`). */
+export interface PaseoArchived {
+  /** When the session was archived (ISO 8601 as sent); null when it is not. */
+  readonly agent: string | null;
+  /** When its workspace was archived; null when it is not. */
+  readonly workspace: string | null;
+  /** How many other sessions restoring the workspace would bring back; 0 when not sent. */
+  readonly others: number;
+  /** Whether Paseo says the workspace can be restored. */
+  readonly restorable: boolean;
+  /** The harness's own session ID (a local target only); null when not sent. */
+  readonly providerSession: string | null;
+}
+
 /** `_meta.paseo` of a session response (or a listed session), sanitised. */
 export interface PaseoSessionMeta {
   readonly agentId: string | null;
@@ -82,6 +96,8 @@ export interface PaseoSessionMeta {
   readonly workspace: { readonly id: string; readonly name: string | null } | null;
   /** Only with the extension `runtime`; null otherwise. */
   readonly runtime: PaseoRuntime | null;
+  /** Only with the extension `restore`; null when neither the session nor its workspace is archived. */
+  readonly archived: PaseoArchived | null;
 }
 
 export type PaseoTurnState = "started" | "completed" | "cancelled" | "failed";
@@ -193,6 +209,21 @@ function runtimeOf(value: unknown): PaseoRuntime | null {
   return { provider, label: line(value.label), model: line(value.model), agentInfo: agentInfoOf(value.agentInfo) };
 }
 
+function archivedOf(value: unknown): PaseoArchived | null {
+  if (!isRecord(value)) return null;
+  const agent = line(value.agent);
+  const workspace = line(value.workspace);
+  if (agent === null && workspace === null) return null;
+  const others = value.others;
+  return {
+    agent,
+    workspace,
+    others: typeof others === "number" && Number.isSafeInteger(others) && others > 0 ? others : 0,
+    restorable: value.restorable === true,
+    providerSession: storedId(value.providerSession),
+  };
+}
+
 // -- Parsers -----------------------------------------------------------------------------------
 
 /** Whether `extensions` lists `name`. */
@@ -220,7 +251,7 @@ export function parsePaseoAgentMeta(meta: unknown): PaseoAgentMeta | null {
 /**
  * A session response's (or a listed session's) `_meta`: the Paseo session metadata, or null when
  * there is no `_meta.paseo` object. `runtime` is read only when `extensions` lists `runtime`, and
- * `workspace` only when it lists `workspaces`.
+ * `workspace` only when it lists `workspaces`, and `archived` only when it lists `restore`.
  */
 export function parsePaseoSessionMeta(meta: unknown, extensions: readonly string[]): PaseoSessionMeta | null {
   const paseo = paseoOf(meta);
@@ -238,6 +269,7 @@ export function parsePaseoSessionMeta(meta: unknown, extensions: readonly string
     host: line(paseo.host),
     workspace,
     runtime: extensions.includes("runtime") ? runtimeOf(paseo.runtime) : null,
+    archived: extensions.includes("restore") ? archivedOf(paseo.archived) : null,
   };
 }
 

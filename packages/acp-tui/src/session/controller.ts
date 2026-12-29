@@ -237,6 +237,8 @@ export interface ConnectedController extends SessionController {
   /** An extension method on the harness's connection (`_paseo/import`, `_paseo/workspaces/list`):
    *  the agent's answer, or a rejection with its error. */
   extMethod(method: string, params: Record<string, unknown>): Promise<Record<string, unknown>>;
+  /** The `_meta` of `_paseo/restore`'s answer: the session is no longer archived. */
+  sessionRestored?(meta: unknown): void;
   /** Calls `listener` with every extension notification the harness sends on this connection
    *  (`_paseo/workspaces_changed`), before the model reads it; returns the unsubscribe. */
   onExtNotification(listener: (method: string, params: unknown) => void): () => void;
@@ -734,6 +736,10 @@ export async function connectAgent(options: StartSessionOptions): Promise<Connec
         if (!id || !cwd) throw new Error("no session");
         await resumeSession(conn, agent, options.command, id, cwd, { logger, ...sentField(directories) });
         dispatch({ type: "additional_directories_replaced", additionalDirectories: directories.additionalDirectories ?? [], at: now() });
+      },
+
+      sessionRestored(meta: unknown): void {
+        dispatch({ type: "paseo_session_replaced", meta, at: now() });
       },
 
       notice(text: string, noticeOptions?: { readonly muted?: boolean }): void {

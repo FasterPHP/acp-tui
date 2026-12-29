@@ -268,3 +268,19 @@ describe("harness recorded with the entry (auggie-1x-support task 9.1)", () => {
     expect(idx.find("s-n").record).not.toHaveProperty("harness");
   });
 });
+
+describe("Prompts answered outside Paseo", () => {
+  test("a session continued without Paseo is marked at its first answered prompt, and not by opening it", () => {
+    const idx = index(() => T0);
+    idx.record({ agent: "fake", sessionId: "p-1", directory: "/w", title: "t", transport: "paseo" });
+    idx.record({ agent: "fake", sessionId: "d-1", directory: "/w", title: "t", transport: "direct" });
+    idx.markContinued({ agent: "fake", sessionId: "p-1" }, "d-1");
+    const recorder = createSessionRecorder(idx, { agent: "fake" }, { now: () => T0 });
+    const s = drive(recorder);
+    s.step({ type: "session_opening", mode: "load", sessionId: "d-1", cwd: "/w" } as Omit<ModelEvent, "at">);
+    recorder.opened(s.step({ type: "session_opened", response: {} } as Omit<ModelEvent, "at">));
+    expect(idx.find("d-1").record?.outsideTurns).toBeUndefined();
+    s.prompt("hello");
+    expect(idx.find("d-1").record?.outsideTurns).toBe(true);
+  });
+});

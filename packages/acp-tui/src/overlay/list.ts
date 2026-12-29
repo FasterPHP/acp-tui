@@ -69,6 +69,9 @@ export interface ListItem {
   /** Muted text after the title, behind a muted `·` (a named session's own title), in the title
    *  column of a row with details: the title and the tail are cut together at the column. */
   readonly titleTail?: string | null;
+  /** A muted word after the title (and its tail), behind a muted `·`, in a row with details: kept whole
+   *  when the title is cut (`archived`). */
+  readonly mark?: string | null;
 }
 
 /** A row of the list: a group header, the blank row before every header but the first, or an item
@@ -99,7 +102,7 @@ export function filterItems(items: readonly ListItem[], query: string): ListItem
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   if (terms.length === 0) return [...items];
   return items.filter((item) => {
-    const hay = [item.title, item.titleTail ?? "", item.description ?? "", item.value ?? "", ...(item.keys ?? []), item.route ?? "", item.hint ?? "", item.search ?? ""]
+    const hay = [item.title, item.titleTail ?? "", item.mark ?? "", item.description ?? "", item.value ?? "", ...(item.keys ?? []), item.route ?? "", item.hint ?? "", item.search ?? ""]
       .join(" ")
       .toLowerCase();
     return terms.every((term) => hay.includes(term));
@@ -315,7 +318,7 @@ export function detailColumns(
     const widest = Math.max(0, ...rows.map((item) => displayWidth(item.details![i] ?? "")));
     return widest > 0 ? Math.max(widest, minWidths[i] ?? 0) : 0;
   });
-  const longest = Math.max(1, ...rows.map((item) => displayWidth(item.title) + (item.titleTail ? displayWidth(TITLE_TAIL_SEPARATOR) + displayWidth(item.titleTail) : 0)));
+  const longest = Math.max(1, ...rows.map((item) => displayWidth(item.title) + (item.titleTail ? displayWidth(TITLE_TAIL_SEPARATOR) + displayWidth(item.titleTail) : 0) + markWidth(item)));
   const titleMin = Math.min(longest, DETAIL_TITLE_MIN);
   const kept = new Set(widths.map((w, i) => (w > 0 ? i : -1)).filter((i) => i >= 0));
   const used = () => [...kept].reduce((n, i) => n + DETAIL_GAP + widths[i]!, 0);
@@ -388,6 +391,9 @@ function framed(content: OverlaySegment[], inner: number, selected = false): Ove
 /** What stands between a named session's name and its title (`ListItem.titleTail`). */
 export const TITLE_TAIL_SEPARATOR = " · ";
 
+/** The columns a row's mark takes, its separator included. */
+const markWidth = (item: ListItem): number => (item.mark ? displayWidth(TITLE_TAIL_SEPARATOR) + displayWidth(item.mark) : 0);
+
 /** A row with details, in the list's columns: the title padded to the title column (cut with
  *  `…` when longer), then each kept detail padded to its column, two spaces apart. */
 function detailRow(item: ListItem, columns: DetailColumns, selected: boolean): OverlaySegment[] {
@@ -395,18 +401,21 @@ function detailRow(item: ListItem, columns: DetailColumns, selected: boolean): O
   const body: TokenName = item.dim ? "muted" : "text";
   const out: OverlaySegment[] = [];
   let pad: number;
+  // The mark's columns are taken from the title's.
+  const room = Math.max(1, columns.title - markWidth(item));
   if (item.titleTail) {
     // The title, then ` · ` and the tail in muted text, cut together at the column.
-    const whole = truncateEnd(`${item.title}${TITLE_TAIL_SEPARATOR}${item.titleTail}`, columns.title);
+    const whole = truncateEnd(`${item.title}${TITLE_TAIL_SEPARATOR}${item.titleTail}`, room);
     const head = whole.startsWith(item.title) ? item.title : whole;
     out.push({ text: head, token: body, ...sel });
     if (whole.length > head.length) out.push({ text: whole.slice(head.length), token: "muted", ...sel });
-    pad = columns.title - displayWidth(whole);
+    pad = room - displayWidth(whole);
   } else {
-    const title = truncateEnd(item.title, columns.title);
+    const title = truncateEnd(item.title, room);
     out.push({ text: title, token: body, ...sel });
-    pad = columns.title - displayWidth(title);
+    pad = room - displayWidth(title);
   }
+  if (item.mark) out.push({ text: `${TITLE_TAIL_SEPARATOR}${item.mark}`, token: "muted", ...sel });
   if (pad > 0) out.push({ text: " ".repeat(pad), token: body, ...sel });
   for (const { index, width } of columns.columns) {
     const detail = item.details![index] ?? "";

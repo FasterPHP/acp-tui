@@ -183,7 +183,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     expect(alive(direct!)).toBe(false);
     expect(readFileSync(argsFile, "utf8").split("\n").filter(Boolean)).toEqual(["--provider", "fake2"]);
     const bridge = w.received("bridge");
-    expect(bridge.find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: "s-42", cwd: repo });
+    expect(bridge.find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: "s-42", cwd: repo, newWorkspace: true });
     expect(bridge.find((r) => r.method === "session/load")?.params).toMatchObject({ sessionId: "paseo-imported-1", cwd: repo });
     // One bridge process: the one that imported is the one that loaded.
     expect(bridge.filter((r) => r.method === "initialize")).toHaveLength(1);
@@ -342,7 +342,7 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     s.sendKeys({ text: "1" }, "Enter");
     await s.waitFor((p) => screen(p).includes("Imported answer."), 20000);
     expect(alive(direct!)).toBe(false);
-    expect(w.received("bridge").find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: "s-42", cwd: repo });
+    expect(w.received("bridge").find((r) => r.method === "_paseo/import")?.params).toEqual({ provider: "fake2", sessionId: "s-42", cwd: repo, newWorkspace: true });
     s.sendKeys("Ctrl+D");
     expect(await s.wait(10000)).toBe(0);
   }, 90000);
