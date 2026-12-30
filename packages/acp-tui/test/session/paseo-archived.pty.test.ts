@@ -277,7 +277,10 @@ describe.skipIf(process.platform === "win32")("Prompt to an archived session ask
     s.sendKeys("Enter");
     await s.waitFor((p) => flat(p).includes(PROMPT_LINE), 10000);
     await choose(s, "restore to a new workspace");
-    await s.waitFor(() => prompts(w).length === 2, 20000);
+    // Until the second answer is drawn: Ctrl+D leaves at once only while no turn runs.
+    await s.waitFor((p) => screen(p).includes("Paseo fake: second"), 20000);
+    await s.waitFor(READY, 10000);
+    expect(prompts(w)).toHaveLength(2);
     expect(restores(w)).toHaveLength(1);
     await exit(s);
   }, 60000);
