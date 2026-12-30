@@ -9,6 +9,7 @@
 import type { CreateElicitationRequest, ElicitationContentValue, ElicitationSchema } from "@agentclientprotocol/sdk";
 import { sanitise } from "acp-model";
 import { cardInner, NO_FRAME_PADDING, OPTION_GAP, wrapText, type CardSegment, type FramePadding } from "../app/permission.ts";
+import { approvalQuestion } from "../conversation/permission-label.ts";
 import { LIVE_PERMISSION_GLYPHS } from "../conversation/live-glyphs.ts";
 import { displayWidth, fitSegments, truncateEnd, type Segment } from "../layout/segments.ts";
 import type { TokenName } from "../theme/index.ts";
@@ -56,13 +57,26 @@ function choicesOf(source: Schema | undefined): Choice[] {
   return [];
 }
 
+/** Choice labels without a number of their own (`[1] Always`, `[2] Never`): the card numbers them. */
+function unnumbered(choices: Choice[]): Choice[] {
+  if (choices.length === 0 || !choices.every((c, i) => c.label.startsWith(`[${i + 1}] `))) return choices;
+  return choices.map((c) => ({ ...c, label: c.label.slice(c.label.indexOf("]") + 1).trim() }));
+}
+
+/** The request's message as the card shows it above `title`: its lines kept, and without the title
+ *  when it starts with it (the question is drawn just below). */
+export function messageAbove(message: string, title: string): string {
+  const text = approvalQuestion(message);
+  return title !== "" && text.startsWith(title) ? text.slice(title.length).trim() : text;
+}
+
 /** The form's questions, in the schema's property order. Unknown property types are asked as text. */
 export function formQuestions(schema: ElicitationSchema): Question[] {
   const required = new Set(schema.required ?? []);
   return Object.entries(schema.properties ?? {}).map(([key, raw]) => {
     const p = raw as Schema;
     const type = p["type"];
-    const choices = type === "array" ? choicesOf(p["items"] as Schema) : type === "boolean" ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] : choicesOf(p);
+    const choices = type === "array" ? choicesOf(p["items"] as Schema) : type === "boolean" ? [{ value: "true", label: "Yes" }, { value: "false", label: "No" }] : unnumbered(choicesOf(p));
     const kind: QuestionKind =
       type === "array" ? "multi" : type === "boolean" ? "boolean" : type === "number" || type === "integer" ? "number" : choices.length > 0 ? "single" : "text";
     return {
@@ -259,12 +273,13 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
     return oneRow ? [pieces.flatMap((p, i) => (i === 0 ? p : [{ text: OPTION_GAP, token: "muted" as TokenName }, ...p]))] : pieces;
   };
   let urlOptionRows = 1;
+  const wrapLines = (t: string): string[] => (t === "" ? [] : t.split("\n").flatMap((line) => (line === "" ? [""] : wrapText(line, inner))));
 
   if (page.kind === "question") {
     const q = page.question;
-    flexible.push({ rows: wrapText(page.message, inner).slice(0, 2).map((t) => text(t, "muted")), min: 0 });
+    flexible.push({ rows: wrapLines(messageAbove(page.message, q.title)).map((t) => text(t, "muted")), min: 0 });
     fixed.push([{ text: truncateEnd(q.title, inner - (q.required ? 11 : 0)), token: "accent" }, ...(q.required ? [{ text: " (required)", token: "muted" as TokenName }] : [])]);
-    if (q.description) flexible.push({ rows: wrapText(q.description, inner).slice(0, 2).map((t) => text(t, "muted")), min: 0 });
+    if (q.description) flexible.push({ rows: wrapText(q.description, inner).map((t) => text(t, "muted")), min: 0 });
     if (q.kind === "text" || q.kind === "number") {
       const room = Math.max(1, inner - 3);
       // The end of a long draft, where the caret is.
@@ -326,10 +341,21 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
   const budget = Math.max(1, style.maxRows - 2);
   let flexRows = flexible.reduce((n, f) => n + f.rows.length, 0);
   for (const f of flexible) {
+    // Blank rows go first, then rows from the end, and the last one left says that text is missing.
+    for (let i = f.rows.length - 1; i >= 0 && fixed.length + flexRows > budget; i--) {
+      if (f.rows[i]!.every((s) => s.text === "") && f.rows.length > f.min) {
+        f.rows.splice(i, 1);
+        flexRows--;
+      }
+    }
+    let cut = false;
     while (fixed.length + flexRows > budget && f.rows.length > f.min) {
       f.rows.pop();
       flexRows--;
+      cut = true;
     }
+    const last = f.rows.at(-1)?.[0];
+    if (cut && last) f.rows[f.rows.length - 1] = [{ ...last, text: `${displayWidth(last.text) >= inner ? truncateEnd(last.text, inner - 1).replace(/…$/, "") : last.text}…` }];
   }
   const body: CardSegment[][] =
     page.kind === "question"

@@ -23,11 +23,11 @@ Checked with OpenCode 1.19; 2.x, which `@opencode/cli` installs, is not yet chec
 
 ## Auggie
 
-Checked with Auggie 1.2.x and 0.37.x.
+Checked with Auggie 1.3.x, 1.2.x and 0.37.x.
 
 - Install 1.x with `npm install -g @augmentcode/auggie` (Node 20.6 or later) and log in with `auggie auth login`. To stay on 0.x, install `@augmentcode/auggie@v0-release` and log in with `auggie login`. The one `auggie` entry runs either: acp-tui recognises the generation when Auggie starts, and names the right login command if you are not logged in.
 - `npm install -g` may print a warning that `node-pty`'s install script was not run. It is harmless for acp-tui.
-- The first time Auggie 1.x sees a directory it asks whether it may index it: answer in the question card. Your home directory is never indexed.
+- The first time Auggie 1.x sees a directory you are asked whether it may index it: answer in the question card. In 1.3 the question is Auggie's own, with `Always`, `Never`, and an answer for this session only; in 1.2 it is acp-tui's. Your home directory is never indexed.
 - Auggie 1.x asks for no permission unless it is given rules; [configuration.md](configuration.md#harnesses) says how to be asked before it runs commands or changes files.
 
 ## Antigravity CLI

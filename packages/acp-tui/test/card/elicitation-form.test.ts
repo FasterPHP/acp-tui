@@ -130,3 +130,47 @@ describe("elicitation host", () => {
     expect(await host.create({ mode: "_custom", sessionId: "s", message: "m" } as CreateElicitationRequest)).toEqual({ action: "decline" });
   });
 });
+
+describe("the message and choices of a one-question form (Auggie's indexing question)", () => {
+  const CHOICES = ["[1] Always index this workspace", "[2] Never index this workspace", "[3] Skip"];
+  const one = (choices: readonly string[]) =>
+    formQuestions({ type: "object", properties: { choice: { type: "string", title: "Allow indexing for /w?", enum: [...choices] } }, required: ["choice"] } as ElicitationSchema)[0]!;
+  const message = "Allow indexing for /w?\n\nIt would like to index your workspace to give better answers.\n\nLearn more at https://example.com/indexing";
+  const rows = (maxRows: number, text_ = message) =>
+    elicitationRows({ kind: "question", index: 0, count: 1, formTitle: "", message: text_, question: one(CHOICES), cursor: 0, chosen: [], draft: "", error: null }, 50, { focused: true, maxRows, hints: [] }).map(text);
+
+  test("choices that number themselves lose their number, and are answered with their own value", () => {
+    expect(one(CHOICES).choices).toEqual(CHOICES.map((value) => ({ value, label: value.slice(4) })));
+    // Not a numbering: left as they are.
+    for (const other of [["[1] a", "b"], ["[2] a", "[1] b"], ["[x] a"]]) expect(one(other).choices.map((c) => c.label)).toEqual(other);
+  });
+
+  test("the message keeps its lines, and does not repeat the question", () => {
+    const shown = rows(20);
+    expect(shown.filter((r) => r.includes("Allow indexing for /w?"))).toHaveLength(1);
+    expect(shown.map((r) => r.slice(1, -1).trim())).toEqual([
+      expect.stringContaining("Question 1 of 1"),
+      "It would like to index your workspace to give",
+      "better answers.",
+      "",
+      "Learn more at https://example.com/indexing",
+      "Allow indexing for /w? (required)",
+      "1 ○ Always index this workspace",
+      "2 ○ Never index this workspace",
+      "3 ○ Skip",
+      expect.stringMatching(/^─+$/),
+    ]);
+  });
+
+  test("a message that does not fit gives up its blank rows first, then ends with …; the choices stay", () => {
+    expect(rows(9).map((r) => r.slice(1, -1).trim()).slice(1, 4)).toEqual(["It would like to index your workspace to give", "better answers.", "Learn more at https://example.com/indexing"]);
+    const cut = rows(7);
+    expect(cut[1]!.slice(1, -1).trim()).toMatch(/^It would like to index your workspace to giv?e?…$/);
+    expect(cut.filter((r) => /[123] ○/.test(r))).toHaveLength(3);
+    for (const r of cut) expect(displayWidth(r)).toBe(50);
+  });
+
+  test("control and bidi characters in the message are gone", () => {
+    expect(rows(20, "Say\x1b]0;x\x07 it\u202e now").join("\n")).toContain("Say it now");
+  });
+});

@@ -313,7 +313,8 @@ export function deriveSessionView(session: Session, input: ViewInput = {}): Sess
     turnState: session.state,
     opening: session.opening,
     loaded: session.order.length,
-    turnStartedAt: session.state === "idle" ? null : (session.turn?.startedAt ?? null),
+    // A request outside any turn (Auggie's indexing question at start-up) runs nothing to time.
+    turnStartedAt: session.turn?.promptOpen || session.foreignTurn !== null ? (session.turn?.startedAt ?? null) : null,
     now: input.now ?? Date.now(),
     usage: usage ? { used: usage.used, size: usage.size } : null,
     cost: usage?.cost ? { amount: usage.cost.amount, currency: clean(usage.cost.currency) ?? "" } : null,

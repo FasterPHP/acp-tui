@@ -11,7 +11,7 @@ describe("profileFor", () => {
 
   test("auggie 0.37.1 and 1.2.2", () => {
     expect(profileFor({ name: "auggie", version: "0.37.1" })?.id).toBe("auggie-0");
-    expect(profileFor({ name: "auggie", title: "Auggie Coding Agent", version: "1.2.2" })).toMatchObject({ id: "auggie-1", version: "1.2.2", checkedThrough: "1.2.x" });
+    expect(profileFor({ name: "auggie", title: "Auggie Coding Agent", version: "1.2.2" })).toMatchObject({ id: "auggie-1", version: "1.2.2", checkedThrough: "1.3.x" });
   });
 
   test("a prerelease keeps its tag in the version", () => {
@@ -46,15 +46,23 @@ describe("profileFor", () => {
   });
 });
 
+describe("who asks about indexing", () => {
+  test("Auggie itself from the first 1.3 build that does, acp-tui before that, nobody for 0.x", () => {
+    const asks = (version: string) => profileFor({ name: "auggie", version })?.asksIndexing;
+    for (const version of ["1.3.0-prerelease.202612120100", "1.3.0", "1.3.1", "1.4.0-prerelease.1", "2.0.0"]) expect([version, asks(version)]).toEqual([version, true]);
+    for (const version of ["1.2.3", "1.3.0-prerelease.202612100913", "0.37.1"]) expect([version, asks(version)]).toEqual([version, false]);
+  });
+});
+
 describe("newerThanCheckedNotice", () => {
   test("within the checked minor: none", () => {
-    for (const version of ["1.2.2", "1.2.9", "1.0.0", "1.3.0-prerelease.1".replace("1.3", "1.2")]) expect(newerThanCheckedNotice(profileFor({ name: "auggie", version }))).toBeNull();
+    for (const version of ["1.2.2", "1.3.0-prerelease.202611181212", "1.3.1", "1.3.2-prerelease.202612291509"]) expect(newerThanCheckedNotice(profileFor({ name: "auggie", version }))).toBeNull();
     for (const version of ["0.36.0 (commit 7c61e5bb)", "0.37.1"]) expect(newerThanCheckedNotice(profileFor({ name: "auggie", version }))).toBeNull();
   });
 
   test("a prerelease of the next minor and later versions get the notice", () => {
-    expect(newerThanCheckedNotice(profileFor({ name: "auggie", version: "1.3.0-prerelease.202611181212" }))).toBe("auggie 1.3.0-prerelease.202611181212 is newer than acp-tui has been checked with (1.2.x)");
-    expect(newerThanCheckedNotice(profileFor({ name: "auggie", version: "1.3.0" }))).toContain("(1.2.x)");
+    expect(newerThanCheckedNotice(profileFor({ name: "auggie", version: "1.4.0-prerelease.202701051212" }))).toBe("auggie 1.4.0-prerelease.202701051212 is newer than acp-tui has been checked with (1.3.x)");
+    expect(newerThanCheckedNotice(profileFor({ name: "auggie", version: "1.4.0" }))).toContain("(1.3.x)");
     expect(newerThanCheckedNotice(profileFor({ name: "auggie", version: "2.0.0" }))).toContain("auggie 2.0.0 is newer");
     expect(newerThanCheckedNotice(profileFor({ name: "auggie", version: "0.38.0 (commit abc)" }))).toBe("auggie 0.38.0 is newer than acp-tui has been checked with (0.37.x)");
   });

@@ -1,6 +1,7 @@
 // Scenario registry: maps --scenario names to Scenario implementations.
 import type { Scenario } from "../scenario.ts";
 import { auggie1Scenario } from "./auggie-1.ts";
+import { auggie13Scenario } from "./auggie-1-3.ts";
 import { auggie1NoauthOfferingResumeOnlyScenario, auggie1NoauthOfferingScenario, auggie1NoauthResumeOnlyScenario, auggie1NoauthScenario } from "./auggie-1-noauth.ts";
 import { basicScenario } from "./basic.ts";
 import { bidiPermissionScenario } from "./bidi-permission.ts";
@@ -80,6 +81,7 @@ export const SCENARIOS: Readonly<Record<string, Scenario>> = {
   [usageWithoutCostScenario.name]: usageWithoutCostScenario,
   [taskMessagesScenario.name]: taskMessagesScenario,
   [auggie1Scenario.name]: auggie1Scenario,
+  [auggie13Scenario.name]: auggie13Scenario,
   [auggie1NoauthScenario.name]: auggie1NoauthScenario,
   [paseoScenario.name]: paseoScenario,
 };
@@ -104,6 +106,7 @@ export function resolveScenario(name: string, flags: { readonly offerModels?: bo
 export {
   auggie1NoauthScenario,
   auggie1Scenario,
+  auggie13Scenario,
   basicScenario,
   bidiPermissionScenario,
   bigOutputScenario,

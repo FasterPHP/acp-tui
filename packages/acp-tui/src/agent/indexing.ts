@@ -5,7 +5,9 @@
 // (`indexingPatterns`, src/agent/harness-profiles.ts), a chunk whose whole text is one of these lines
 // is taken out before the model: the disabled line becomes the indexing question card
 // (src/card/indexing.tsx), the file-limit and home-directory lines warning notices. Any other
-// harness's identical text is agent text as before.
+// harness's identical text is agent text as before. Auggie 1.3 asks the user itself, before the first
+// prompt, and sends the disabled line only once they have said no (or a stored rule has): there it is
+// dropped, since a card would ask what was just answered.
 import type { SessionUpdate } from "@agentclientprotocol/sdk";
 import type { HarnessProfile } from "./harness-profiles.ts";
 
@@ -50,6 +52,7 @@ export function indexingIntercept(profile: HarnessProfile | null, sink: Indexing
   return (update) => {
     if (update.sessionUpdate !== "agent_message_chunk" || update.content.type !== "text") return false;
     const line = matchIndexingLine(update.content.text);
+    if (line?.kind === "disabled" && profile.asksIndexing) return true;
     return line !== null && sink.take(line);
   };
 }

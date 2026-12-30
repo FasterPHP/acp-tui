@@ -30,10 +30,10 @@ export interface HarnessProfileDefinition {
   readonly displayName: string;
   /** The generation, for comparing two harnesses or an index entry's: equal to `id`. */
   readonly generation: HarnessProfileId;
-  /** The versions acp-tui was checked with, as it reads them to the user (`1.2.x`). */
+  /** The versions acp-tui was checked with, as it reads them to the user (`1.3.x`). */
   readonly checkedThrough: string;
   /** The lowest version that is newer than checked, a semver prerelease floor: a version at or above
-   *  it gets the "newer than checked" notice (`1.3.0-0` takes `1.3.0-prerelease.…` and `1.3.0`, not `1.2.9`). */
+   *  it gets the "newer than checked" notice (`1.4.0-0` takes `1.4.0-prerelease.…` and `1.4.0`, not `1.3.9`). */
   readonly newerFrom: string;
   /** The command that logs in, as the user types it on `platform` (`auggie login`, `auggie.cmd auth login`). */
   loginCommand(platform?: NodeJS.Platform): string;
@@ -42,12 +42,17 @@ export interface HarnessProfileDefinition {
   readonly signalsLoggedOutByModel: boolean;
   /** Whether the generation sends the indexing lines of D16 as agent text (the interception of group 10). */
   readonly indexingPatterns: boolean;
+  /** The first version that asks about indexing itself, or null: from there its "disabled" line only
+   *  reports an answer or a stored rule, so acp-tui's own question would ask twice. */
+  readonly asksIndexingFrom: string | null;
 }
 
 /** A profile that matched: its definition and the reported version's leading semver (`0.36.0` from
  *  `0.36.0 (commit 7c61e5bb)`), which only digits, dots, letters and hyphens can make up. */
 export interface HarnessProfile extends HarnessProfileDefinition {
   readonly version: string;
+  /** Whether this version asks about indexing itself (`asksIndexingFrom`). */
+  readonly asksIndexing: boolean;
 }
 
 const AUGGIE_0: HarnessProfileDefinition = {
@@ -59,17 +64,19 @@ const AUGGIE_0: HarnessProfileDefinition = {
   loginCommand: (platform) => auggieLoginCommand(platform),
   signalsLoggedOutByModel: false,
   indexingPatterns: false,
+  asksIndexingFrom: null,
 };
 
 const AUGGIE_1: HarnessProfileDefinition = {
   id: "auggie-1",
   displayName: "Auggie",
   generation: "auggie-1",
-  checkedThrough: "1.2.x",
-  newerFrom: "1.3.0-0",
+  checkedThrough: "1.3.x",
+  newerFrom: "1.4.0-0",
   loginCommand: (platform) => auggieAuthLoginCommand(platform),
   signalsLoggedOutByModel: true,
   indexingPatterns: true,
+  asksIndexingFrom: "1.3.0-prerelease.202612120016",
 };
 
 /** The profiles, by id. */
@@ -91,11 +98,12 @@ export function profileFor(agentInfo: AgentInfoLike | null | undefined): Harness
   const version = leadingSemver(agentInfo.version);
   if (version === null) return null;
   const major = Number(version.split(".")[0]);
-  return { ...(major === 0 ? AUGGIE_0 : AUGGIE_1), version };
+  const definition = major === 0 ? AUGGIE_0 : AUGGIE_1;
+  return { ...definition, version, asksIndexing: definition.asksIndexingFrom !== null && Bun.semver.order(version, definition.asksIndexingFrom) >= 0 };
 }
 
-/** The notice for a harness newer than its profile was checked with, or null: `auggie 1.3.0-prerelease.1 is
- *  newer than acp-tui has been checked with (1.2.x)`. The version is the leading semver, so nothing
+/** The notice for a harness newer than its profile was checked with, or null: `auggie 1.4.0-prerelease.1 is
+ *  newer than acp-tui has been checked with (1.3.x)`. The version is the leading semver, so nothing
  *  hostile reaches it; sanitised again regardless. */
 export function newerThanCheckedNotice(profile: HarnessProfile | null): string | null {
   if (profile === null) return null;

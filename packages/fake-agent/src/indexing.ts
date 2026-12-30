@@ -28,6 +28,24 @@ export function limitedLine(dir: string): string {
   return `Indexing limited for "${dir}": file limit reached. Use a smaller workspace or exclude files with .augmentignore.\n`;
 }
 
+/** The question Auggie 1.3 asks about workspaces without a rule, as its form's one choice list. */
+export const INDEXING_CHOICES = [
+  "[1] Always index this workspace - Unlock full workspace understanding",
+  "[2] Never index this workspace - Use basic assistance only",
+  "[3] Index this workspace for this session",
+  "[4] Skip indexing for this session",
+] as const;
+
+/** The question's title and the text below it for `dir`, as 1.3.1 words them. */
+export function indexingQuestion(dir: string): { readonly title: string; readonly body: string } {
+  return {
+    title: `Allow indexing for ${dir}?`,
+    body:
+      "Augment would like to index your workspace to provide better code suggestions and context-aware assistance. With indexing, Auggie gains deep understanding of your codebase structure, patterns, and dependencies\u2014delivering precise assistance that scales with projects of any size. Your data always stays secure and private.\n\n" +
+      `Learn more at https://docs.augmentcode.com/setup-augment/workspace-indexing\n\nWorkspace: ${dir}`,
+  };
+}
+
 export class IndexingPolicy {
   private readonly options: IndexingOptions;
   private readonly allowed = new Set<string>();
@@ -42,6 +60,20 @@ export class IndexingPolicy {
         for (const dir of dirs) if (typeof dir === "string") this.allowed.add(dir);
       }
     }
+  }
+
+  /** The workspaces of a session in `cwd` that no rule or option decides: 1.3 asks about these. */
+  undecided(cwd: string): string[] {
+    const { allow, deny, limited, addWorkspace } = this.options;
+    return allow ? [] : [...new Set([cwd, ...addWorkspace])].filter((dir) => !deny.includes(dir) && !limited.includes(dir) && !this.allowed.has(dir));
+  }
+
+  /** Takes the answer about `dir`: a choice's text, or null when the question was declined. */
+  decide(dir: string, choice: string | null): void {
+    if (choice !== INDEXING_CHOICES[0] && choice !== INDEXING_CHOICES[2]) return;
+    this.allowed.add(dir);
+    const { storePath } = this.options;
+    if (choice === INDEXING_CHOICES[0] && storePath !== undefined) writeFileSync(storePath, `${JSON.stringify({ indexingAllowDirs: [...this.allowed] }, null, 2)}\n`, "utf8");
   }
 
   /** The lines to send for a session in `cwd`: one per workspace that is not (fully) allowed. */

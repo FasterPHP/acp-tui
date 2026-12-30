@@ -66,6 +66,13 @@ describe("the client handler's interception", () => {
     expect(taken).toHaveLength(1);
   });
 
+  test("auggie 1.3 asks itself: its disabled line, sent after the answer, is dropped; the others still reach the sink", async () => {
+    const { handler, events, taken } = setup({ name: "auggie", version: "1.3.1" });
+    for (const text of [DISABLED, LIMITED, HOME]) await handler.client.sessionUpdate(chunk(text));
+    expect(events).toEqual([]);
+    expect(taken.map((l) => l.kind)).toEqual(["limited", "home"]);
+  });
+
   test("another harness, Auggie 0.x and a harness without a version: the identical text is agent text", async () => {
     for (const info of [{ name: "other", version: "1.2.2" }, { name: "auggie", version: "0.36.0 (commit 7c61e5bb)" }, { name: "auggie", version: "" }, null]) {
       const { handler, events, taken } = setup(info);
