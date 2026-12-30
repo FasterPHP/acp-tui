@@ -359,7 +359,8 @@ describe.skipIf(process.platform === "win32")("Move this session to Paseo", () =
     await s.waitFor((p) => flat(p).includes("the session was not moved to Paseo; it runs directly again"), 20000);
     // The error line wraps inside the path: compared without white space.
     const bare = (text: string) => text.replace(/\s+/g, "");
-    expect(bare(flat(s))).toContain(bare(`could not move the session to Paseo: Session s-42 is open in fake2 (pid 4242, cwd ${repo}); stop it there first`));
+    const refused = bare(`could not move the session to Paseo: Session s-42 is open in fake2 (pid 4242, cwd ${repo}); stop it there first`);
+    await s.waitFor((p) => bare(flat(p)).includes(refused), 10000);
     expect(alive(direct!)).toBe(false);
     // Launched again: the direct harness, a new process, with the session loaded again.
     const pids = launched(w);
