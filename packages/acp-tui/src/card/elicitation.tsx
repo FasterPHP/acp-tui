@@ -11,7 +11,9 @@
 // text is typed in place (Backspace deletes), Enter goes on, Esc skips an
 // optional question (on a required one, Esc twice declines); then a review of
 // the answers, where a digit returns to that question, Enter submits
-// (`accept`) and Esc declines. URL mode shows the message and the whole
+// (`accept`) and Esc declines. A form with one question has no review: it opens
+// with no choice selected, so a stray Enter answers nothing, one Enter answers
+// and Esc twice declines. URL mode shows the message and the whole
 // sanitised URL with `1 open`, `2 copy`, `3 accept` and `4 decline` (Esc
 // cancels): open starts the system opener with the URL as its one argument and
 // accepts (over SSH it copies instead and says so; src/card/url.ts), copy puts
@@ -134,11 +136,12 @@ function hintsFor(page: CardPage, keyMap: KeyMap): Segment[] {
   if (page.kind === "client") return [];
   if (page.kind === "url") return page.waiting ? [...hint(enter, "choose", true), ...hint(esc, "close")] : [...hint(enter, "choose", true), ...hint(esc, "cancel")];
   const q = page.question;
+  const only = page.count === 1;
   const last = page.index === page.count - 1;
   return [
-    ...hint(enter, last ? "review" : "next", true),
+    ...hint(enter, only ? "answer" : last ? "review" : "next", true),
     ...(q.kind === "multi" ? hint(space, "tick") : []),
-    ...hint(esc, q.required ? "twice: decline" : "skip"),
+    ...hint(esc, q.required || only ? "twice: decline" : "skip"),
   ];
 }
 
@@ -203,6 +206,9 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
   const appearedAt = Date.now();
   const guarded = () => Date.now() - appearedAt < OPTION_GUARD_MS;
 
+  /** A form with one question: answered by one Enter, so nothing is selected until the user selects it. */
+  const only = questions.length === 1;
+
   const [step, setStep] = createSignal(0);
   const [cursor, setCursor] = createSignal(0);
   const [answers, setAnswers] = createSignal<Record<string, ElicitationContentValue | undefined>>(initialAnswers(questions));
@@ -215,6 +221,12 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
   const question = () => questions[step()];
   const onReview = () => isForm && step() >= questions.length;
 
+  /** The index of the choice `q` is answered with (its default, at first), or -1. */
+  const answered = (q: Question): number => {
+    const value = answers()[q.key];
+    return value === undefined ? -1 : q.choices.findIndex((c) => c.value === String(value));
+  };
+
   /** Enters question `i` with its current answer loaded into the cursor, ticks or draft. */
   const enter = (i: number) => {
     batch(() => {
@@ -226,8 +238,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       const value = answers()[q.key];
       setTicked(Array.isArray(value) ? [...value] : []);
       setDraft(value === undefined || Array.isArray(value) || q.kind === "boolean" || q.kind === "single" ? "" : String(value));
-      const current = q.kind === "boolean" ? (value === undefined ? -1 : q.choices.findIndex((c) => c.value === String(value))) : q.choices.findIndex((c) => c.value === value);
-      setCursor(Math.max(0, current));
+      setCursor(only ? -1 : Math.max(0, answered(q)));
     });
   };
   if (isForm) enter(0);
@@ -287,8 +298,17 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       value = choice === undefined ? undefined : q.kind === "boolean" ? choice.value === "true" : choice.value;
       problem = validateAnswer(q, value);
     }
+    if (only && q.choices.length > 0) {
+      // No review follows, so an answer is only ever what the user selected or ticked.
+      if (q.kind === "multi" && ticked().length === 0) problem = `tick an answer first (${actionLabel(keyMap, "elicitation", "toggle") ?? "its number"})`;
+      else if (cursor() < 0) problem = "select an answer first";
+    }
     if (problem) {
       setError(problem);
+      return;
+    }
+    if (only) {
+      respond({ action: "accept", content: formContent(questions, { [q.key]: value }) });
       return;
     }
     setAnswers((a) => ({ ...a, [q.key]: value }));
@@ -344,6 +364,12 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
     }
   };
 
+  /** A choice was moved to or ticked: the problem shown and the first Esc no longer stand. */
+  const settle = () => {
+    setError(null);
+    setDeclineArmed(false);
+  };
+
   const move = (delta: number) => {
     const q = question();
     if (!isForm) {
@@ -351,7 +377,9 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       return true;
     }
     if (!q || q.choices.length === 0) return false;
-    setCursor((c) => Math.max(0, Math.min(q.choices.length - 1, c + delta)));
+    settle();
+    // From no selection: the answer the form came with, else the first choice, or the last going up.
+    setCursor((c) => (c < 0 ? (answered(q) >= 0 ? answered(q) : delta > 0 ? 0 : q.choices.length - 1) : Math.max(0, Math.min(q.choices.length - 1, c + delta))));
     return true;
   };
 
@@ -362,6 +390,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       const q = question();
       if (!q || q.kind !== "multi") return q?.kind === "text" || q?.kind === "number" ? false : true;
       const value = q.choices[cursor()]?.value;
+      if (value !== undefined) settle();
       if (value !== undefined) setTicked((t) => (t.includes(value) ? t.filter((v) => v !== value) : [...t, value]));
       return true;
     },
@@ -395,7 +424,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
         respond({ action: "decline" });
         return true;
       }
-      if (!q.required) {
+      if (!q.required && !only) {
         setAnswers((a) => ({ ...a, [q.key]: undefined }));
         enter(step() + 1);
         return true;
@@ -403,7 +432,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       if (declineArmed()) respond({ action: "decline" });
       else {
         setDeclineArmed(true);
-        setError(`${actionLabel(keyMap, "elicitation", "back") ?? "esc"} again declines the whole form`);
+        setError(`${actionLabel(keyMap, "elicitation", "back") ?? "esc"} again declines${only ? "" : " the whole form"}`);
       }
       return true;
     },
@@ -422,6 +451,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       const q = question();
       if (!q || q.kind === "text" || q.kind === "number") return false;
       if (guarded() || n > q.choices.length) return true;
+      settle();
       setCursor(n - 1);
       if (q.kind === "multi") {
         const value = q.choices[n - 1]!.value;

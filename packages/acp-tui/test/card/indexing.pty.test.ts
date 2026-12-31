@@ -470,13 +470,11 @@ describe.skipIf(WINDOWS)("Other indexing lines from Auggie", () => {
 describe.skipIf(WINDOWS)("Auggie 1.3 asks about indexing itself", () => {
   const question = (s: PtySession) => boxRows(s, "◊ Question").join("\n");
   const answers = (w: ListWorld) => w.received("auggie").filter((e) => e.method === "indexing/answer").map((e) => e.params);
-  /** Chooses `digit` on Auggie's form and submits its review. */
+  /** Answers Auggie's form with `digit`: one Enter, with no review after it. */
   async function choose(s: PtySession, digit: string): Promise<void> {
     await s.waitFor(() => question(s).includes("Skip indexing for this session"), 20000);
     await afterGuard();
     s.sendKeys({ text: digit }, "Enter");
-    await s.waitFor(() => question(s).includes("Review your answers"), 5000);
-    s.sendKeys("Enter");
     await s.waitFor(() => question(s) === "", 5000);
   }
 
@@ -502,6 +500,11 @@ describe.skipIf(WINDOWS)("Auggie 1.3 asks about indexing itself", () => {
     // A question outside any turn times nothing.
     await Bun.sleep(1200);
     expect(s.screenText().join("\n")).not.toMatch(RUNNING);
+    // Nothing is selected when it opens, so a stray Enter answers nothing.
+    await afterGuard();
+    s.sendKeys("Enter");
+    await s.waitFor(() => question(s).includes("select an answer first"), 3000);
+    expect(answers(w)).toEqual([]);
     await choose(s, "4");
     await s.waitFor(READY, 5000);
     // The line that follows the answer has arrived once a prompt has been answered after it.
@@ -524,8 +527,6 @@ describe.skipIf(WINDOWS)("Auggie 1.3 asks about indexing itself", () => {
       await s.waitFor(() => question(s).includes(`Workspace: ${dir}`), 20000);
       await afterGuard();
       s.sendKeys({ text: "4" }, "Enter");
-      await s.waitFor(() => question(s).includes("Review your answers"), 5000);
-      s.sendKeys("Enter");
     }
     await s.waitFor(READY, 5000);
     await promptPastCard(s, "hello");

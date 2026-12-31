@@ -174,3 +174,41 @@ describe("the message and choices of a one-question form (Auggie's indexing ques
     expect(rows(20, "Say\x1b]0;x\x07 it\u202e now").join("\n")).toContain("Say it now");
   });
 });
+
+describe("long questions and answers are wrapped, not cut, while the card has room", () => {
+  const LONG = "Which of the two migration strategies should the agent use for the customer database?";
+  const ANSWER = "Copy every table to a new schema, check the row counts, then swap the two names";
+  const questions = formQuestions({
+    type: "object",
+    properties: { how: { type: "string", title: LONG, enum: [ANSWER, "In place"] }, ok: { type: "boolean", title: "Backup first" } },
+    required: ["how"],
+  } as ElicitationSchema);
+  const review = (maxRows: number) =>
+    elicitationRows({ kind: "review", formTitle: "", questions, answers: { how: ANSWER, ok: true }, error: null }, 50, { focused: true, maxRows, hints: [] }).map(text);
+  const asked = (maxRows: number) =>
+    elicitationRows({ kind: "question", index: 0, count: 2, formTitle: "", message: "", question: questions[0]!, cursor: 0, chosen: [], draft: "", error: null }, 50, { focused: true, maxRows, hints: [] });
+  const joined = (rows: string[]) => rows.slice(1, -1).map((r) => r.slice(1, -1).trim()).join(" ");
+
+  test("the review shows both whole, the answer below its question; a short pair stays on one row", () => {
+    const rows = review(20);
+    expect(joined(rows)).toBe(`1 ${LONG}: ${ANSWER} 2 Backup first: Yes`);
+    for (const r of rows) expect(displayWidth(r)).toBe(50);
+  });
+
+  test("a question and its choices are shown whole, every row of the selected choice highlighted", () => {
+    const rows = asked(20);
+    expect(joined(rows.map(text))).toBe(`${LONG} (required) 1 ○ ${ANSWER} 2 ○ In place`);
+    expect(rows.filter((r) => r.some((s) => s.selected)).length).toBeGreaterThan(1);
+    for (const r of rows) expect(displayWidth(text(r))).toBe(50);
+  });
+
+  test("without the room each is cut to one row, with a sign, so every question and choice stays", () => {
+    expect(review(4).slice(1, -1).map((r) => r.slice(1, 5).trim())).toEqual(["1 W", "2 B"]);
+    expect(review(4)[1]).toContain("…");
+    const rows = asked(5).map(text);
+    expect(rows).toHaveLength(5);
+    expect(rows[1]).toContain("… (required)");
+    expect(rows[2]).toMatch(/1 ○ Copy .*…/);
+    expect(rows[3]).toContain("2 ○ In place");
+  });
+});

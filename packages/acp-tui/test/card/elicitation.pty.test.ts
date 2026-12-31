@@ -193,6 +193,65 @@ describe("elicitation card (task 5.6)", () => {
   }, 20000);
 });
 
+describe("a form with one question: nothing selected at first, one Enter answers, no review", () => {
+  const asked = async (text: string): Promise<ChromeRun> => {
+    const run = start();
+    await prompt(run, text);
+    await run.s.waitFor("Question 1 of 1", 5000);
+    await afterGuard();
+    return run;
+  };
+  const answered = async (run: ChromeRun) => {
+    await run.s.waitFor(() => responses(run).length === 1, 5000);
+    await run.s.waitFor(() => boxRows(run.s, "◊ ").length === 0, 5000);
+    expect(run.s.screenText().join("\n")).not.toContain("Review your answers");
+    return responses(run)[0];
+  };
+
+  test("a choice: Enter alone answers nothing; Down selects the first, and Enter answers", async () => {
+    const run = await asked("only strategy");
+    expect(boxRows(run.s, "◊ ").at(-1)).toContain("enter answer · esc twice: decline");
+    run.s.sendKeys("Enter");
+    await run.s.waitFor("select an answer first", 3000);
+    expect(responses(run)).toEqual([]);
+    run.s.sendKeys("Down");
+    await run.s.waitFor((p) => !p.screenText().join("\n").includes("select an answer first"), 3000);
+    run.s.sendKeys("Enter");
+    expect(await answered(run)).toEqual({ action: "accept", content: { strategy: "in-place" } });
+  }, 20000);
+
+  test("a choice: Up from no selection takes the last", async () => {
+    const run = await asked("only strategy");
+    run.s.sendKeys("Up", "Enter");
+    expect(await answered(run)).toEqual({ action: "accept", content: { strategy: "copy" } });
+  }, 20000);
+
+  test("several choices: Enter on a row that is not ticked sends nothing; ticked, it answers", async () => {
+    const run = await asked("only checks");
+    run.s.sendKeys("Down", "Enter");
+    await run.s.waitFor("tick an answer first (space)", 3000);
+    expect(responses(run)).toEqual([]);
+    run.s.sendKeys("Space", "3", "Enter");
+    expect(await answered(run)).toEqual({ action: "accept", content: { checks: ["tests", "lint"] } });
+  }, 20000);
+
+  test("typed text: Enter answers; an optional question is declined by Esc twice, not by one", async () => {
+    const run = await asked("only notes");
+    run.s.sendKeys({ text: "be quick" }, "Enter");
+    expect(await answered(run)).toEqual({ action: "accept", content: { notes: "be quick" } });
+    await run.s.waitFor(READY, 5000);
+    run.s.sendKeys({ text: "only checks" }, "Enter");
+    await run.s.waitFor("Question 1 of 1", 5000);
+    await afterGuard();
+    run.s.sendKeys("Esc");
+    await run.s.waitFor("esc again declines", 3000);
+    expect(responses(run)).toHaveLength(1);
+    run.s.sendKeys("Esc");
+    await run.s.waitFor(() => responses(run).length === 2, 5000);
+    expect(responses(run)[1]).toEqual({ action: "decline" });
+  }, 20000);
+});
+
 describe("requires_action while an elicitation is open (task 5.7)", () => {
   test("the status row reads requires_action while the card is open, and not once it is answered", async () => {
     const run = start();
