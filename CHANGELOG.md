@@ -11,6 +11,8 @@
 
 - A question's explanation is shown whole when it fits, with its line breaks, and ends with `…` when it does not. Before, it was cut after two rows without a sign.
 - The question is no longer shown twice, and choices that carry their own numbers are not numbered twice.
+- A single question is answered with one Enter: the `Review your answers` step now follows only a form with several questions. Nothing is selected when a single question opens, so a stray Enter answers nothing, and text that came filled in needs a second Enter. Esc twice declines.
+- Long questions, choices and answers are wrapped instead of cut while the card has room, also in the review.
 - While a harness asks something before the first prompt, the activity row no longer counts a `running` time.
 
 ## 0.14.0

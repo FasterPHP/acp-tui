@@ -178,7 +178,7 @@ export type CardPage =
       readonly formTitle: string;
       readonly message: string;
       readonly question: Question;
-      /** The choice under the cursor (single, multi, boolean). */
+      /** The choice under the cursor (single, multi, boolean); -1 for none, as a one-question form opens. */
       readonly cursor: number;
       /** Ticked choices (multi) or the chosen one (single, boolean). */
       readonly chosen: readonly string[];
@@ -273,49 +273,78 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
     return oneRow ? [pieces.flatMap((p, i) => (i === 0 ? p : [{ text: OPTION_GAP, token: "muted" as TokenName }, ...p]))] : pieces;
   };
   let urlOptionRows = 1;
+  let titleRows = 1;
+  const budget = Math.max(1, style.maxRows - 2);
+  /** The rows with their texts wrapped when they fit the card, else each text cut to one row. */
+  const wrappedIfRoom = (build: (wrap: boolean) => CardSegment[][]): CardSegment[][] => {
+    const whole = build(true);
+    return whole.length <= budget ? whole : build(false);
+  };
   const wrapLines = (t: string): string[] => (t === "" ? [] : t.split("\n").flatMap((line) => (line === "" ? [""] : wrapText(line, inner))));
 
   if (page.kind === "question") {
     const q = page.question;
     flexible.push({ rows: wrapLines(messageAbove(page.message, q.title)).map((t) => text(t, "muted")), min: 0 });
-    fixed.push([{ text: truncateEnd(q.title, inner - (q.required ? 11 : 0)), token: "accent" }, ...(q.required ? [{ text: " (required)", token: "muted" as TokenName }] : [])]);
     if (q.description) flexible.push({ rows: wrapText(q.description, inner).map((t) => text(t, "muted")), min: 0 });
-    if (q.kind === "text" || q.kind === "number") {
-      const room = Math.max(1, inner - 3);
-      // The end of a long draft, where the caret is.
-      let shown = page.draft;
-      while (displayWidth(shown) > room) shown = [...shown].slice(1).join("");
-      fixed.push([
-        { text: "› ", token: "accent" },
-        { text: shown, token: "text" },
-        { text: " ", token: "text", selected: style.focused },
-        ...(page.draft === "" ? [{ text: truncateEnd(q.kind === "number" ? "type a number" : "type your answer", inner - 3), token: "muted" as TokenName }] : []),
-      ]);
-    } else {
-      q.choices.forEach((choice, i) => {
-        const chosen = page.chosen.includes(choice.value);
-        const box = q.kind === "multi" ? (chosen ? "[x] " : "[ ] ") : chosen ? "● " : "○ ";
-        const number = i < 9 ? `${i + 1} ` : "  ";
-        const on = i === page.cursor;
-        fixed.push([
-          { text: number, token: style.focused ? "accent" : "muted", ...sel(on) },
-          { text: box, token: "accent", ...sel(on) },
-          { text: truncateEnd(choice.label, Math.max(1, inner - number.length - box.length)), token: "text", ...sel(on) },
+    const required: CardSegment[] = q.required ? [{ text: " (required)", token: "muted" }] : [];
+    const lines = (t: string, w: number, wrap: boolean) => (wrap ? wrapText(t, Math.max(1, w)) : [truncateEnd(t, Math.max(1, w))]);
+    const build = (wrap: boolean): CardSegment[][] => {
+      const out: CardSegment[][] = lines(q.title, inner - (q.required ? 11 : 0), wrap).map((t) => text(t, "accent"));
+      titleRows = out.length;
+      out[titleRows - 1]!.push(...required);
+      if (q.kind === "text" || q.kind === "number") {
+        const room = Math.max(1, inner - 3);
+        // The end of a long draft, where the caret is.
+        let shown = page.draft;
+        while (displayWidth(shown) > room) shown = [...shown].slice(1).join("");
+        out.push([
+          { text: "› ", token: "accent" },
+          { text: shown, token: "text" },
+          { text: " ", token: "text", selected: style.focused },
+          ...(page.draft === "" ? [{ text: truncateEnd(q.kind === "number" ? "type a number" : "type your answer", inner - 3), token: "muted" as TokenName }] : []),
         ]);
-      });
-    }
-    if (page.error) fixed.push(text(truncateEnd(page.error, inner), "warning"));
+      } else {
+        q.choices.forEach((choice, i) => {
+          const chosen = page.chosen.includes(choice.value);
+          const box = q.kind === "multi" ? (chosen ? "[x] " : "[ ] ") : chosen ? "● " : "○ ";
+          const number = i < 9 ? `${i + 1} ` : "  ";
+          const on = i === page.cursor;
+          lines(choice.label, inner - number.length - box.length, wrap).forEach((t, row) => {
+            out.push([
+              { text: row === 0 ? number : " ".repeat(number.length), token: style.focused ? "accent" : "muted", ...sel(on) },
+              { text: row === 0 ? box : " ".repeat(box.length), token: "accent", ...sel(on) },
+              { text: t, token: "text", ...sel(on) },
+            ]);
+          });
+        });
+      }
+      if (page.error) out.push(...lines(page.error, inner, wrap).map((t) => text(t, "warning")));
+      return out;
+    };
+    fixed.push(...wrappedIfRoom(build));
   } else if (page.kind === "review") {
-    page.questions.forEach((q, i) => {
-      const value = page.answers[q.key];
-      const label = `${q.title}: `;
-      fixed.push([
-        { text: i < 9 ? `${i + 1} ` : "  ", token: "accent" },
-        { text: truncateEnd(label, Math.max(1, Math.floor(inner / 2))), token: "text" },
-        { text: truncateEnd(answerLabel(q, value), Math.max(1, inner - 2 - Math.min(displayWidth(label), Math.floor(inner / 2)))), token: value === undefined ? "muted" : "accent" },
-      ]);
-    });
-    if (page.error) fixed.push(text(truncateEnd(page.error, inner), "warning"));
+    // An answer too long for its question's row goes below it, both whole when the card has room.
+    const build = (wrap: boolean): CardSegment[][] => {
+      const out: CardSegment[][] = [];
+      page.questions.forEach((q, i) => {
+        const value = page.answers[q.key];
+        const label = `${q.title}: `;
+        const answer = answerLabel(q, value);
+        const number: CardSegment = { text: i < 9 ? `${i + 1} ` : "  ", token: "accent" };
+        const token: TokenName = value === undefined ? "muted" : "accent";
+        if (wrap && displayWidth(label) + displayWidth(answer) > inner - 2) {
+          wrapText(label.trimEnd(), Math.max(1, inner - 2)).forEach((t, row) => out.push([row === 0 ? number : { text: "  ", token: "text" }, { text: t, token: "text" }]));
+          for (const t of wrapText(answer, Math.max(1, inner - 2))) out.push([{ text: "  ", token: "text" }, { text: t, token }]);
+          return;
+        }
+        const half = Math.max(1, Math.floor(inner / 2));
+        const shown = wrap ? label : truncateEnd(label, half);
+        out.push([number, { text: shown, token: "text" }, { text: truncateEnd(answer, Math.max(1, inner - 2 - displayWidth(shown))), token }]);
+      });
+      if (page.error) out.push(...(wrap ? wrapText(page.error, inner) : [truncateEnd(page.error, inner)]).map((t) => text(t, "warning")));
+      return out;
+    };
+    fixed.push(...wrappedIfRoom(build));
   } else if (page.kind === "client") {
     for (const p of page.paragraphs) {
       const indent = Math.min(p.indent ?? 0, Math.max(0, inner - 1));
@@ -338,7 +367,6 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
   }
 
   // Fit: the flexible parts shrink (to their minimum) before the fixed rows are cut.
-  const budget = Math.max(1, style.maxRows - 2);
   let flexRows = flexible.reduce((n, f) => n + f.rows.length, 0);
   for (const f of flexible) {
     // Blank rows go first, then rows from the end, and the last one left says that text is missing.
@@ -359,7 +387,7 @@ export function elicitationRows(page: CardPage, width: number, style: Elicitatio
   }
   const body: CardSegment[][] =
     page.kind === "question"
-      ? [...(flexible[0]?.rows ?? []), fixed[0]!, ...(page.question.description ? (flexible[1]?.rows ?? []) : []), ...fixed.slice(1)]
+      ? [...(flexible[0]?.rows ?? []), ...fixed.slice(0, titleRows), ...(page.question.description ? (flexible[1]?.rows ?? []) : []), ...fixed.slice(titleRows)]
       : page.kind === "url"
         ? [...(flexible[0]?.rows ?? []), ...fixed.slice(0, -urlOptionRows), ...(page.waiting ? (flexible[1]?.rows ?? []) : []), ...fixed.slice(-urlOptionRows)]
         : fixed;
