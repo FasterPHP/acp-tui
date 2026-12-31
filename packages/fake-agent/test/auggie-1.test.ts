@@ -525,3 +525,48 @@ describe("auggie-1-noauth", () => {
     expect(await new Response(proc.stderr).text()).toContain("--offer-models needs --scenario auggie-1-noauth");
   });
 });
+
+describe("auggie-1-3: what Auggie 1.3 changed", () => {
+  const LINE = `Indexing disabled for current workspace "${cwd}".\n`;
+
+  test("a client without elicitation is asked by a permission request; a refusal is followed by the line, a session's allow is not", async () => {
+    for (const [choice, lines] of [["3", 1], ["1", 1], ["2", 0]] as const) {
+      const { client, updates, requests } = testClient(() => choice);
+      const { handle, init } = await started([], client, "auggie-1-3");
+      expect(init.agentInfo?.version).toBe("1.3.1");
+      const { sessionId } = await handle.conn.newSession({ cwd, mcpServers: [] });
+      await until(() => requests.length === 1);
+      expect(requests[0]!.toolCall.title).toBe(`Allow indexing for ${cwd}?`);
+      expect(requests[0]!.options.map((o) => o.kind)).toEqual(["allow_always", "reject_always", "allow_once", "reject_once"]);
+      await prompt(handle, sessionId, "hello");
+      expect(updates.filter((u) => textOf(u) === LINE)).toHaveLength(lines);
+      handle.stop();
+    }
+  });
+
+  test("a stored rule is not asked about: allowed is silent, denied sends the line", async () => {
+    const store = join(makeTempDir(), "rules.json");
+    writeFileSync(store, JSON.stringify({ indexingAllowDirs: [cwd] }));
+    for (const [args, lines] of [[["--indexing-store", store], 0], [["--indexing-deny", cwd], 1]] as const) {
+      const { client, updates, requests } = testClient();
+      const { handle } = await started(args, client, "auggie-1-3");
+      const { sessionId } = await handle.conn.newSession({ cwd, mcpServers: [] });
+      await prompt(handle, sessionId, "hello");
+      expect(requests).toEqual([]);
+      expect(updates.filter((u) => textOf(u) === LINE)).toHaveLength(lines);
+      handle.stop();
+    }
+  });
+
+  test("tool calls have readable titles and locations, and a turn ends with its usage and cost", async () => {
+    const { client, updates } = testClient();
+    const { handle } = await started(["--allow-indexing"], client, "auggie-1-3");
+    const { sessionId } = await handle.conn.newSession({ cwd, mcpServers: [] });
+    await prompt(handle, sessionId, "tools");
+    const calls = updates.filter((u) => u.sessionUpdate === "tool_call") as { title: string; locations?: unknown }[];
+    expect(calls.map((c) => c.title)).toEqual(["Read README.md", "Edit notes.txt", "Edit hello.txt", "Run seq 1 3", "Run cat does-not-exist.txt"]);
+    expect(calls[0]!.locations).toEqual([{ path: "README.md" }]);
+    expect(updates.at(-1)).toMatchObject({ sessionUpdate: "usage_update", size: 1_000_000, cost: { currency: "USD" } });
+    handle.stop();
+  });
+});

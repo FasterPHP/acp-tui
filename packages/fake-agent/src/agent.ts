@@ -22,6 +22,7 @@ import {
   type NewSessionResponse,
   type PromptRequest,
   type PromptResponse,
+  type RequestPermissionResponse,
   type ResumeSessionRequest,
   type ResumeSessionResponse,
   type SessionUpdate,
@@ -35,7 +36,7 @@ import type { AuthRequiredMode, SteerOutcomeOption } from "./cli.ts";
 import type { ScenarioLogger } from "./logger.ts";
 import { redactPromptParams } from "./redact.ts";
 import { createScenarioContext, type Scenario, type ScenarioHost } from "./scenario.ts";
-import { IndexingPolicy, type IndexingOptions } from "./indexing.ts";
+import { INDEXING_CHOICES, IndexingPolicy, indexingQuestion, type IndexingOptions } from "./indexing.ts";
 import { SessionStore, type StoredSession } from "./sessions.ts";
 
 /**
@@ -294,12 +295,36 @@ export function createFakeAgent(
     return (async () => {
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
       await after?.();
+      // Auggie 1.3 asks about one workspace at a time.
+      for (const dir of harness?.indexingAsks ? (indexing?.undecided(cwd) ?? []) : []) indexing?.decide(dir, await askIndexing(sessionId, dir));
       for (const text of indexing?.lines(cwd) ?? []) {
         await sendUpdate(sessionId, { sessionUpdate: "agent_message_chunk", content: { type: "text", text } });
       }
     })().catch((error: unknown) => {
       logger.record("session/started/error", { sessionId, message: String(error) });
     });
+  }
+
+  /** Whether the client advertised elicitation. */
+  let clientAsks = false;
+
+  /** Auggie 1.3's indexing question: the choice's text, or null when it was not answered. */
+  async function askIndexing(sessionId: string, dir: string): Promise<string | null> {
+    const { title, body } = indexingQuestion(dir);
+    if (clientAsks) {
+      const schema = { type: "object", properties: { choice: { type: "string", title, enum: [...INDEXING_CHOICES] } }, required: ["choice"] };
+      const answer = (await client.request("elicitation/create", { mode: "form", sessionId, message: `${title}\n\n${body}`, requestedSchema: schema } as never)) as { action: string; content?: { choice?: string } };
+      logger.record("indexing/answer", answer);
+      return answer.action === "accept" ? (answer.content?.choice ?? null) : null;
+    }
+    const kinds = ["allow_always", "reject_always", "allow_once", "reject_once"] as const;
+    const answer: RequestPermissionResponse = await client.request("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: crypto.randomUUID(), status: "pending", title, content: [{ type: "content", content: { type: "text", text: body } }] },
+      options: INDEXING_CHOICES.map((name, i) => ({ optionId: String(i), name, kind: kinds[i]! })),
+    });
+    logger.record("indexing/answer", answer);
+    return answer.outcome.outcome === "selected" ? (INDEXING_CHOICES[Number(answer.outcome.optionId)] ?? null) : null;
   }
 
   /** What `session/new` returns besides the ID (config options, modes), for a session being opened. */
@@ -459,6 +484,7 @@ export function createFakeAgent(
   return {
     async initialize(request: InitializeRequest): Promise<InitializeResponse> {
       logger.record("initialize", request);
+      clientAsks = request.clientCapabilities?.elicitation != null;
       if (noInitialize) {
         // Never answered; the connection keeps reading.
         return new Promise<InitializeResponse>(() => {});

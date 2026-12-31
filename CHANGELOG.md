@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Auggie 1.3
+
+- Checked with Auggie 1.3.x, so it no longer brings the "newer than acp-tui has been checked with" notice.
+- Auggie 1.3 asks whether it may index a folder itself. acp-tui no longer asks the same again once you have answered, nor at every start for a folder you told Auggie never to index. With Auggie 1.2, acp-tui still asks.
+
+### Question card
+
+- A question's explanation is shown whole when it fits, with its line breaks, and ends with `…` when it does not. Before, it was cut after two rows without a sign.
+- The question is no longer shown twice, and choices that carry their own numbers are not numbered twice.
+- While a harness asks something before the first prompt, the activity row no longer counts a `running` time.
+
 ## 0.14.0
 
 acp-tui now tells you when a session is archived in Paseo, where Paseo Desktop and the phone do not show it, and asks where to go on: leave it archived, restore it, or continue it without Paseo. This needs [paseo-acp-bridge](https://github.com/FasterPHP/paseo-acp-bridge) 0.5.0 or later.

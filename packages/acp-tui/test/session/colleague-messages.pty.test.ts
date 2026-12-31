@@ -125,7 +125,7 @@ describe.skipIf(process.platform === "win32")("Harness needs a login", () => {
 });
 
 describe.skipIf(process.platform === "win32")("Harness newer than checked", () => {
-  const NEWER = "auggie 1.3.0-prerelease.202611181212 is newer than acp-tui has been checked with (1.2.x)";
+  const NEWER = "auggie 1.4.0-prerelease.202701051212 is newer than acp-tui has been checked with (1.3.x)";
 
   test("Checked version: auggie-1 at 1.2.2 shows no notice about the version", async () => {
     const w = listWorld();
@@ -142,7 +142,7 @@ describe.skipIf(process.platform === "win32")("Harness newer than checked", () =
   test("Newer prerelease: the notice is on the prompt box's border and the session is usable", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
-    w.configure({ auggie: ["--scenario", "auggie-1", "--agent-info", "auggie@1.3.0-prerelease.202611181212"] });
+    w.configure({ auggie: ["--scenario", "auggie-1", "--agent-info", "auggie@1.4.0-prerelease.202701051212"] });
     const s = (session = w.start(["auggie"], { cwd: repo, cols: 200, rows: 30 }));
     await s.waitFor(READY, 20000);
     await s.waitFor(NEWER, 5000);

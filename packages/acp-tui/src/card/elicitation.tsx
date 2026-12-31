@@ -191,7 +191,8 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
   const form = isForm ? (request as Extract<CreateElicitationRequest, { mode: "form" }>) : null;
   const questions: Question[] = form ? formQuestions(form.requestedSchema) : [];
   const formTitle = form ? clean(form.requestedSchema.title) : "";
-  const message = clean(request.message);
+  // The form's message keeps its lines (`messageAbove` sanitises it); a URL request's is one line.
+  const message = isForm && typeof request.message === "string" ? request.message : clean(request.message);
   const url = request.mode === "url" && "url" in request ? clean(request.url) : "";
   // The URL as sent, opened only when it is exactly what the card shows.
   const rawUrl = request.mode === "url" && "url" in request && typeof request.url === "string" ? request.url : "";

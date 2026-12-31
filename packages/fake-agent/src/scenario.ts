@@ -94,6 +94,9 @@ export interface HarnessBehaviour {
   readonly resumeOnly?: boolean;
   /** The indexing line after `session/new` and `session/load`, and the `--allow-indexing` family of options. */
   readonly indexing?: boolean;
+  /** With `indexing`: workspaces without a rule are asked about first (Auggie 1.3), by a form, or by a
+   *  permission request when the client has no elicitation. */
+  readonly indexingAsks?: boolean;
   /**
    * `session/load`, `session/resume` and `session/list` always answer and are advertised (no `--load`,
    * `--resume` or `--list`), as a bridge's are; a session is stored at `session/new`, as without a harness.

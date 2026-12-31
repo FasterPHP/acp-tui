@@ -466,3 +466,108 @@ describe.skipIf(WINDOWS)("Other indexing lines from Auggie", () => {
     expect(screen[top]).toBe(promptBox(s)[0]);
   }, 40000);
 });
+
+describe.skipIf(WINDOWS)("Auggie 1.3 asks about indexing itself", () => {
+  const question = (s: PtySession) => boxRows(s, "◊ Question").join("\n");
+  const answers = (w: ListWorld) => w.received("auggie").filter((e) => e.method === "indexing/answer").map((e) => e.params);
+  /** Chooses `digit` on Auggie's form and submits its review. */
+  async function choose(s: PtySession, digit: string): Promise<void> {
+    await s.waitFor(() => question(s).includes("Skip indexing for this session"), 20000);
+    await afterGuard();
+    s.sendKeys({ text: digit }, "Enter");
+    await s.waitFor(() => question(s).includes("Review your answers"), 5000);
+    s.sendKeys("Enter");
+    await s.waitFor(() => question(s) === "", 5000);
+  }
+
+  /** Sends a prompt and waits for its answer: every line sent before it has arrived by then. */
+  async function promptPastCard(s: PtySession, text: string): Promise<void> {
+    s.sendKeys({ text }, "Enter");
+    await s.waitFor("Hello from fake Auggie.", 10000);
+    await s.waitFor(READY, 5000);
+  }
+
+  test("Skipped: the form is shown whole with nothing running, and once it is answered acp-tui does not ask again", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1-3"] });
+    const s = start(w, repo, ["auggie"], { cols: 110, rows: 40 });
+    await s.waitFor(() => question(s).includes("Skip indexing for this session"), 20000);
+    const shown = question(s).replace(/[│\n]/g, " ").replace(/\s+/g, " ");
+    expect(shown).toContain("Your data always stays secure and private.");
+    expect(shown).toContain("https://docs.augmentcode.com/setup-augment/workspace-indexing");
+    expect(shown.split("Allow indexing for")).toHaveLength(2);
+    expect(shown).toMatch(/4 ○ Skip indexing for this session/);
+    expect(shown).not.toContain("[4]");
+    // A question outside any turn times nothing.
+    await Bun.sleep(1200);
+    expect(s.screenText().join("\n")).not.toMatch(RUNNING);
+    await choose(s, "4");
+    await s.waitFor(READY, 5000);
+    // The line that follows the answer has arrived once a prompt has been answered after it.
+    s.sendKeys({ text: "hello" }, "Enter");
+    await s.waitFor("Hello from fake Auggie.", 10000);
+    await s.waitFor(READY, 5000);
+    expect(answers(w)).toEqual([{ action: "accept", content: { choice: "[4] Skip indexing for this session" } }]);
+    expect(card(s)).toEqual([]);
+    expect(s.screenText().join("\n")).not.toContain("Indexing disabled");
+    expect(methods(w).filter((m) => m === "initialize")).toHaveLength(1);
+  }, 40000);
+
+  test("An added directory is asked about after the session's own, and neither is asked about again", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    const lib = w.dir("lib");
+    w.configure({ auggie: ["--scenario", "auggie-1-3", "--add-workspace", lib] });
+    const s = start(w, repo, ["auggie"], { cols: 110, rows: 40 });
+    for (const dir of [repo, lib]) {
+      await s.waitFor(() => question(s).includes(`Workspace: ${dir}`), 20000);
+      await afterGuard();
+      s.sendKeys({ text: "4" }, "Enter");
+      await s.waitFor(() => question(s).includes("Review your answers"), 5000);
+      s.sendKeys("Enter");
+    }
+    await s.waitFor(READY, 5000);
+    await promptPastCard(s, "hello");
+    expect(card(s)).toEqual([]);
+    expect(answers(w)).toHaveLength(2);
+  }, 40000);
+
+  test("A stored rule never to index: nobody asks, at the start or later", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1-3", "--indexing-deny", repo] });
+    const s = start(w, repo, ["auggie"], { cols: 110, rows: 40 });
+    await s.waitFor(READY, 20000);
+    s.sendKeys({ text: "hello" }, "Enter");
+    await s.waitFor("Hello from fake Auggie.", 10000);
+    await s.waitFor(READY, 5000);
+    expect(card(s)).toEqual([]);
+    expect(question(s)).toBe("");
+    expect(s.screenText().join("\n")).not.toContain("Indexing disabled");
+  }, 40000);
+
+  test("In a small pane the choices stay and the cut text says so", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1-3"] });
+    const s = start(w, repo);
+    await s.waitFor(() => question(s).includes("Skip indexing for this session"), 20000);
+    for (const label of ["1 ○ Always index", "2 ○ Never index", "3 ○ Index this workspace", "4 ○ Skip indexing"]) expect(question(s)).toContain(label);
+    if (!question(s).includes("secure and private.")) expect(question(s)).toContain("…");
+  }, 40000);
+
+  test("Tool titles and the cost: a turn's calls read once, and the status row shows the cost", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ auggie: ["--scenario", "auggie-1-3", "--allow-indexing"] }, { density: "compact" });
+    const s = start(w, repo, ["auggie"], { cols: 110, rows: 40 });
+    await s.waitFor(READY, 20000);
+    s.sendKeys({ text: "tools" }, "Enter");
+    await s.waitFor(/end turn/, 15000);
+    const screen = s.screenText().join("\n");
+    expect(screen).toContain("Run seq 1 3");
+    expect(screen).toContain("$0.01");
+    expect(screen).toContain("exit 1");
+  }, 40000);
+});
