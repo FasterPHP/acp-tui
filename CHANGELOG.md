@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
+
+acp-tui now works with Auggie 1.3, which asks for itself whether it may index a folder, and a harness's question is shown in full and, when it is a single question, answered with one Enter.
 
 ### Auggie 1.3
 
