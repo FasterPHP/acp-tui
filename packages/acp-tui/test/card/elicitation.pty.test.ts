@@ -226,6 +226,35 @@ describe("a form with one question: nothing selected at first, one Enter answers
     expect(await answered(run)).toEqual({ action: "accept", content: { strategy: "copy" } });
   }, 20000);
 
+  test("a default: marked but not selected, so Enter alone does not send it; Down selects it", async () => {
+    const run = await asked("only strategy copy");
+    expect(card(run.s).join("\n")).toContain("2 ● Copy, then swap");
+    run.s.sendKeys("Enter");
+    await run.s.waitFor("select an answer first", 3000);
+    expect(responses(run)).toEqual([]);
+    run.s.sendKeys("Down", "Enter");
+    expect(await answered(run)).toEqual({ action: "accept", content: { strategy: "copy" } });
+  }, 20000);
+
+  test("text that came filled in, or empty, is sent only by a second Enter", async () => {
+    const run = await asked("only notes later");
+    run.s.sendKeys("Enter");
+    await run.s.waitFor("enter again sends this answer", 3000);
+    expect(responses(run)).toEqual([]);
+    run.s.sendKeys("Enter");
+    expect(await answered(run)).toEqual({ action: "accept", content: { notes: "later" } });
+    await run.s.waitFor(READY, 5000);
+    run.s.sendKeys({ text: "only notes" }, "Enter");
+    await run.s.waitFor("Question 1 of 1", 5000);
+    await afterGuard();
+    run.s.sendKeys("Enter");
+    await run.s.waitFor("enter again sends no answer", 3000);
+    expect(responses(run)).toHaveLength(1);
+    run.s.sendKeys("Enter");
+    await run.s.waitFor(() => responses(run).length === 2, 5000);
+    expect(responses(run)[1]).toEqual({ action: "accept", content: {} });
+  }, 20000);
+
   test("several choices: Enter on a row that is not ticked sends nothing; ticked, it answers", async () => {
     const run = await asked("only checks");
     run.s.sendKeys("Down", "Enter");

@@ -216,6 +216,8 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
   const [ticked, setTicked] = createSignal<string[]>([]);
   const [error, setError] = createSignal<string | null>(null);
   const [declineArmed, setDeclineArmed] = createSignal(false);
+  /** A one-question form's text was typed in, or Enter was pressed on it as it came (its default, or empty). */
+  let draftSeen = false;
 
   const focused = () => store.ui.focus === "card";
   const question = () => questions[step()];
@@ -302,6 +304,9 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
       // No review follows, so an answer is only ever what the user selected or ticked.
       if (q.kind === "multi" && ticked().length === 0) problem = `tick an answer first (${actionLabel(keyMap, "elicitation", "toggle") ?? "its number"})`;
       else if (cursor() < 0) problem = "select an answer first";
+    } else if (only && problem === null && !draftSeen) {
+      draftSeen = true;
+      problem = `${actionLabel(keyMap, "elicitation", "confirm") ?? "enter"} again sends ${draft() === "" ? "no answer" : "this answer"}`;
     }
     if (problem) {
       setError(problem);
@@ -466,6 +471,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
     const q = question();
     if (!q || (q.kind !== "text" && q.kind !== "number")) return;
     if (key.name === "backspace") {
+      draftSeen = true;
       setDraft((d) => [...d].slice(0, -1).join(""));
       setError(null);
       key.preventDefault();
@@ -473,6 +479,7 @@ function RequestCard(props: ElicitationCardProps & { entry: Accessor<Elicitation
     }
     const typed = typedText(key);
     if (typed !== null) {
+      draftSeen = true;
       setDraft((d) => d + typed);
       setError(null);
       setDeclineArmed(false);
