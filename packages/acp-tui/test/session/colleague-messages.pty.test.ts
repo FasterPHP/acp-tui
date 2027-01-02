@@ -125,22 +125,36 @@ describe.skipIf(process.platform === "win32")("Harness needs a login", () => {
   }, 40000);
 });
 
-describe.skipIf(process.platform === "win32")("Claude adapter older than checked", () => {
-  const OLDER = `claude-agent-acp 0.94.0 is old; update it to ${CLAUDE_ADAPTER_VERSION}`;
+describe.skipIf(process.platform === "win32")("Claude adapter other than the one checked", () => {
+  const entry = (version: string) => ({ claude: ["--scenario", "basic", "--agent-info", `@agentclientprotocol/claude-agent-acp@${version}`] });
 
-  test("the notice is shown at the first start of the day, whole in a 63-column pane, and not at the second", async () => {
+  /** Starts Claude in a 63-column pane and says whether `text` is shown, whole. */
+  async function shows(w: ListWorld, repo: string, text: string, expected: boolean): Promise<void> {
+    const s = (session = w.start(["claude"], { cwd: repo, cols: 63, rows: 30 }));
+    await s.waitFor(READY, 20000);
+    if (expected) await s.waitFor(text, 5000);
+    else await Bun.sleep(500);
+    expect(s.screenText().join("\n").includes(text)).toBe(expected);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    await s.dispose();
+  }
+
+  test("an older one is told of at the first start of the day and not at the second", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
-    w.configure({ claude: ["--scenario", "basic", "--agent-info", "@agentclientprotocol/claude-agent-acp@0.94.0"] });
-    for (const shown of [true, false]) {
-      const s = (session = w.start(["claude"], { cwd: repo, cols: 63, rows: 30 }));
-      await s.waitFor(READY, 20000);
-      if (shown) await s.waitFor(OLDER, 5000);
-      else await Bun.sleep(500);
-      expect(s.screenText().join("\n").includes(OLDER)).toBe(shown);
-      s.sendKeys("Ctrl+D");
-      expect(await s.wait(10000)).toBe(0);
-      await s.dispose();
+    w.configure(entry("0.94.0"));
+    const text = `claude-agent-acp 0.94.0 is old; update it to ${CLAUDE_ADAPTER_VERSION}`;
+    await shows(w, repo, text, true);
+    await shows(w, repo, text, false);
+  }, 60000);
+
+  test("a newer one is told of once, and again for the next version", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    for (const [version, expected] of [["9.125.0", true], ["9.125.0", false], ["9.126.0", true]] as const) {
+      w.configure(entry(version));
+      await shows(w, repo, `claude-agent-acp ${version} is newer than the tested ${CLAUDE_ADAPTER_VERSION}`, expected);
     }
   }, 60000);
 });

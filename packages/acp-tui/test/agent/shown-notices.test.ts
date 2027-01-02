@@ -1,9 +1,9 @@
-// A notice shown at most once a local day, recorded in a file that is neither trusted nor needed.
+// Notices shown once a local day, or once for each version, recorded in a file that is neither trusted nor needed.
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { firstToday } from "../../src/agent/daily-notice.ts";
+import { firstFor, firstToday } from "../../src/agent/shown-notices.ts";
 
 const at = (text: string) => () => new Date(text).getTime();
 const path = () => join(mkdtempSync(join(tmpdir(), "acp-tui-notices-")), "state", "notices.json");
@@ -34,5 +34,16 @@ describe("firstToday", () => {
     const file = join(blocker, "notices.json");
     expect(firstToday("a", { file })).toBe(true);
     expect(firstToday("a", { file })).toBe(true);
+  });
+});
+
+describe("firstFor", () => {
+  test("true once for each value, beside the daily notices in the same file", () => {
+    const file = path();
+    expect(firstFor("newer", "0.125.0", { file })).toBe(true);
+    expect(firstToday("older", { file })).toBe(true);
+    expect(firstFor("newer", "0.125.0", { file })).toBe(false);
+    expect(firstFor("newer", "0.126.0", { file })).toBe(true);
+    expect(firstToday("older", { file })).toBe(false);
   });
 });

@@ -111,15 +111,29 @@ export function newerThanCheckedNotice(profile: HarnessProfile | null): string |
   return `auggie ${sanitise(profile.version, "approval")} is newer than acp-tui has been checked with (${profile.checkedThrough})`;
 }
 
-/** The notice for a Claude adapter older than acp-tui was checked with, or null, from the version it
- *  reports, so it holds however the adapter was installed: `claude-agent-acp 0.81.2 is old; update it
- *  to 0.120.1`, short enough to be whole on the border of a 63-column pane. Shown at most once a day
- *  (src/agent/daily-notice.ts). */
-export function olderClaudeAdapterNotice(agentInfo: AgentInfoLike | null | undefined): string | null {
+/** What to say of a Claude adapter that is not the version acp-tui was checked with. */
+export interface ClaudeAdapterNotice {
+  readonly kind: "older" | "newer";
+  /** The version it reports. */
+  readonly version: string;
+  readonly text: string;
+}
+
+/** The notice for a Claude adapter older or newer than acp-tui was checked with, or null, from the
+ *  version it reports, so it holds however the adapter was installed. Each text is whole on the
+ *  border of a 63-column pane. An older one is for the user to update, so it is shown once a day; a
+ *  newer one only says that the version was not tested, so once for each version
+ *  (src/agent/shown-notices.ts). */
+export function claudeAdapterNotice(agentInfo: AgentInfoLike | null | undefined): ClaudeAdapterNotice | null {
   if (!agentInfo || agentInfo.name !== CLAUDE_ADAPTER_PACKAGE_NAME) return null;
   const version = leadingSemver(agentInfo.version);
-  if (version === null || Bun.semver.order(version, CLAUDE_ADAPTER_VERSION) >= 0) return null;
-  return `claude-agent-acp ${sanitise(version, "approval")} is old; update it to ${CLAUDE_ADAPTER_VERSION}`;
+  if (version === null) return null;
+  const order = Bun.semver.order(version, CLAUDE_ADAPTER_VERSION);
+  if (order === 0) return null;
+  const named = `claude-agent-acp ${sanitise(version, "approval")}`;
+  return order < 0
+    ? { kind: "older", version, text: `${named} is old; update it to ${CLAUDE_ADAPTER_VERSION}` }
+    : { kind: "newer", version, text: `${named} is newer than the tested ${CLAUDE_ADAPTER_VERSION}` };
 }
 
 /** The generation as a message names it: `Auggie 0.x`. */

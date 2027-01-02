@@ -1,5 +1,6 @@
-// Notices shown at most once a day, whatever the number of starts: `notices.json` in acp-tui's state
-// directory holds, per notice, the local day it was last shown. The file is not trusted and never in
+// Notices shown once a day, or once for each new version, whatever the number of starts:
+// `notices.json` in acp-tui's state directory holds, per notice, the local day or the version it was
+// last shown for. The file is not trusted and never in
 // the way: unreadable, it reads as empty; unwritable, the notice is only shown again.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -7,7 +8,7 @@ import { stateDirectory } from "../platform/paths.ts";
 
 const FILE = "notices.json";
 
-export interface DailyNoticeOptions {
+export interface ShownNoticeOptions {
   /** Default: `notices.json` in acp-tui's state directory. */
   readonly file?: string;
   readonly now?: () => number;
@@ -29,17 +30,21 @@ function read(file: string): Record<string, string> {
   }
 }
 
-/** Whether `notice` has not been shown today; true records it as shown. */
-export function firstToday(notice: string, options: DailyNoticeOptions = {}): boolean {
+/** Whether `notice` was last shown for something other than `value`; true records it as shown for it. */
+export function firstFor(notice: string, value: string, options: ShownNoticeOptions = {}): boolean {
   const file = options.file ?? join(stateDirectory(), FILE);
-  const today = dayOf((options.now ?? Date.now)());
   const shown = read(file);
-  if (shown[notice] === today) return false;
+  if (shown[notice] === value) return false;
   try {
     mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    writeFileSync(file, `${JSON.stringify({ ...shown, [notice]: today })}\n`, { mode: 0o600 });
+    writeFileSync(file, `${JSON.stringify({ ...shown, [notice]: value })}\n`, { mode: 0o600 });
   } catch {
     // Not recorded: shown again at the next start.
   }
   return true;
+}
+
+/** Whether `notice` has not been shown today; true records it as shown. */
+export function firstToday(notice: string, options: ShownNoticeOptions = {}): boolean {
+  return firstFor(notice, dayOf((options.now ?? Date.now)()), options);
 }

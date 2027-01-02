@@ -9,7 +9,7 @@
   - A session also connects to claude.ai and the Claude app when your Claude settings have `remoteControlAtStartup` on.
   - A message sent while a command runs reaches Claude once that command has finished; the command is no longer moved to the background.
 - `acp-tui setup` and the first start use a `claude-agent-acp` you have installed yourself, when it is on the `PATH`: the `claude` entry is then `"command": "claude-agent-acp"`, with no version in it. An entry you already have is not changed. When such an entry's adapter is missing, the error gives its npm install command.
-- acp-tui says when the Claude adapter is older than the version it was checked with: when it starts Claude, at most once a day, and in `acp-tui config --check`, with the line to change.
+- acp-tui says when the Claude adapter is older than the version it was tested with: when it starts Claude, at most once a day, and in `acp-tui config --check`, with the line to change. It also says when the adapter is newer than that, once for each version.
 - `acp-tui setup` still recognises the commented `claude` line in a configuration file written by an earlier version, and writes the current adapter version when you enable it.
 
 ## 0.15.0
