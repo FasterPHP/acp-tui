@@ -115,7 +115,7 @@ describe("Claude adapter older than checked", () => {
   const notice = (version: unknown, name = CLAUDE_ADAPTER_PACKAGE_NAME) => olderClaudeAdapterNotice({ name, version });
 
   test("an older version is named with the checked one; an equal, newer or unreadable one says nothing", () => {
-    expect(notice("0.94.0")).toBe(`claude-agent-acp 0.94.0 is older than acp-tui has been checked with (${CLAUDE_ADAPTER_VERSION})`);
+    expect(notice("0.94.0")).toBe(`claude-agent-acp 0.94.0 is old; acp-tui expects ${CLAUDE_ADAPTER_VERSION}`);
     for (const version of [CLAUDE_ADAPTER_VERSION, "99.0.0", "beta", undefined]) expect(notice(version)).toBeNull();
   });
 

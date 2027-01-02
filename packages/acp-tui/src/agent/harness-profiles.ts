@@ -112,13 +112,13 @@ export function newerThanCheckedNotice(profile: HarnessProfile | null): string |
 }
 
 /** The notice for a Claude adapter older than acp-tui was checked with, or null, from the version it
- *  reports, so it holds however the adapter was installed: `claude-agent-acp 0.81.2 is older than
- *  acp-tui has been checked with (0.120.1)`. Shown at most once a day (src/agent/daily-notice.ts). */
+ *  reports, so it holds however the adapter was installed: `claude-agent-acp 0.81.2 is old; acp-tui
+ *  expects 0.120.1`, short enough to be whole on the border of a 63-column pane. Shown at most once a day (src/agent/daily-notice.ts). */
 export function olderClaudeAdapterNotice(agentInfo: AgentInfoLike | null | undefined): string | null {
   if (!agentInfo || agentInfo.name !== CLAUDE_ADAPTER_PACKAGE_NAME) return null;
   const version = leadingSemver(agentInfo.version);
   if (version === null || Bun.semver.order(version, CLAUDE_ADAPTER_VERSION) >= 0) return null;
-  return `claude-agent-acp ${sanitise(version, "approval")} is older than acp-tui has been checked with (${CLAUDE_ADAPTER_VERSION})`;
+  return `claude-agent-acp ${sanitise(version, "approval")} is old; acp-tui expects ${CLAUDE_ADAPTER_VERSION}`;
 }
 
 /** The generation as a message names it: `Auggie 0.x`. */

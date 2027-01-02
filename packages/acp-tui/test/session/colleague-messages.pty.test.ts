@@ -2,6 +2,7 @@
 // (spec tui-agent-session "Harness needs a login"), Auggie 1.x logging in, the notice for a harness
 // newer than checked ("Harness newer than checked") and the debug log events. No test launches a real `auggie`: the
 // program is reached only through a shell shim on a PATH of our own.
+import { CLAUDE_ADAPTER_VERSION } from "../../src/agent/command.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -125,14 +126,14 @@ describe.skipIf(process.platform === "win32")("Harness needs a login", () => {
 });
 
 describe.skipIf(process.platform === "win32")("Claude adapter older than checked", () => {
-  const OLDER = "claude-agent-acp 0.94.0 is older than acp-tui has been checked with";
+  const OLDER = `claude-agent-acp 0.94.0 is old; acp-tui expects ${CLAUDE_ADAPTER_VERSION}`;
 
-  test("the notice is shown at the first start of the day and not at the second", async () => {
+  test("the notice is shown at the first start of the day, whole in a 63-column pane, and not at the second", async () => {
     const w = listWorld();
     const repo = w.dir("repo");
     w.configure({ claude: ["--scenario", "basic", "--agent-info", "@agentclientprotocol/claude-agent-acp@0.94.0"] });
     for (const shown of [true, false]) {
-      const s = (session = w.start(["claude"], { cwd: repo, cols: 200, rows: 30 }));
+      const s = (session = w.start(["claude"], { cwd: repo, cols: 63, rows: 30 }));
       await s.waitFor(READY, 20000);
       if (shown) await s.waitFor(OLDER, 5000);
       else await Bun.sleep(500);
