@@ -599,7 +599,7 @@ export async function startOn(controller: ConnectedController, options: StartLau
     versionNoticed.add(info);
     const newer = newerThanCheckedNotice(controller.profile);
     if (newer !== null) notify(newer);
-    const older = options.notify ? olderClaudeAdapterNotice(info, command) : null;
+    const older = options.notify ? olderClaudeAdapterNotice(info) : null;
     if (older !== null && firstToday("older-claude-agent-acp", options.now ? { now: options.now } : {})) notify(older);
   }
 

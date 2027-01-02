@@ -112,21 +112,15 @@ describe("generationRefusal and olderEntryAdvice (auggie-1x-support task 9.2 and
 });
 
 describe("Claude adapter older than checked", () => {
-  const packaged = ["bunx", "--bun", `${CLAUDE_ADAPTER_PACKAGE_NAME}@0.94.0`];
-  const notice = (version: unknown, name = CLAUDE_ADAPTER_PACKAGE_NAME, command: readonly string[] = packaged) => olderClaudeAdapterNotice({ name, version }, command);
+  const notice = (version: unknown, name = CLAUDE_ADAPTER_PACKAGE_NAME) => olderClaudeAdapterNotice({ name, version });
 
   test("an older version is named with the checked one; an equal, newer or unreadable one says nothing", () => {
-    expect(notice("0.94.0")).toBe(`claude-agent-acp 0.94.0 is old; acp-tui expects ${CLAUDE_ADAPTER_VERSION}`);
+    expect(notice("0.94.0")).toBe(`claude-agent-acp 0.94.0 is old; update it to ${CLAUDE_ADAPTER_VERSION}`);
     for (const version of [CLAUDE_ADAPTER_VERSION, "99.0.0", "beta", undefined]) expect(notice(version)).toBeNull();
-  });
-
-  test("an installed adapter, also behind a wrapper, is to be updated with npm", () => {
-    for (const command of [["claude-agent-acp"], ["ms", "exec", "claude-agent-acp"]]) expect(notice("0.94.0", CLAUDE_ADAPTER_PACKAGE_NAME, command)).toBe("claude-agent-acp 0.94.0 is old; update it with npm");
-    expect(notice(CLAUDE_ADAPTER_VERSION, CLAUDE_ADAPTER_PACKAGE_NAME, ["claude-agent-acp"])).toBeNull();
   });
 
   test("another harness says nothing, whatever its version", () => {
     expect(notice("0.1.0", "auggie")).toBeNull();
-    expect(olderClaudeAdapterNotice(null, packaged)).toBeNull();
+    expect(olderClaudeAdapterNotice(null)).toBeNull();
   });
 });

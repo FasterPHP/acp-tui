@@ -126,7 +126,7 @@ describe.skipIf(process.platform === "win32")("Harness needs a login", () => {
 });
 
 describe.skipIf(process.platform === "win32")("Claude adapter older than checked", () => {
-  const OLDER = `claude-agent-acp 0.94.0 is old; acp-tui expects ${CLAUDE_ADAPTER_VERSION}`;
+  const OLDER = `claude-agent-acp 0.94.0 is old; update it to ${CLAUDE_ADAPTER_VERSION}`;
 
   test("the notice is shown at the first start of the day, whole in a 63-column pane, and not at the second", async () => {
     const w = listWorld();
