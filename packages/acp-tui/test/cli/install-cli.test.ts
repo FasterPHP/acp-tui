@@ -703,13 +703,17 @@ describe("install-cli --harness", () => {
   const stubIn = (bin: string) => join(bin, WINDOWS ? "acp-tui.cmd" : "acp-tui");
 
   // Skipped on Windows: it runs the POSIX sh stub it installs.
-  test.skipIf(WINDOWS)("through `bun run install-cli`: claude and codex in effect, codex the default; the file checks clean and the dist file stays the plain default", async () => {
+  test.skipIf(WINDOWS)("through `bun run install-cli`: claude and codex in effect, codex the default, claude running the adapter installed on the PATH; the file checks clean and the dist file stays the plain default", async () => {
     const home = scratch();
     const bin = join(home, "bin");
-    const result = await run(["bun", "run", "install-cli", "--dir", bin, "--harness", "claude,codex", "--default", "codex"], { cwd: ROOT, env: { HOME: home } });
+    // A stub of its own, so the entry does not depend on what this machine has installed.
+    const stubs = join(home, "stubs");
+    mkdirSync(stubs);
+    writeFileSync(join(stubs, "claude-agent-acp"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    const result = await run(["bun", "run", "install-cli", "--dir", bin, "--harness", "claude,codex", "--default", "codex"], { cwd: ROOT, env: { HOME: home, PATH: [stubs, process.env["PATH"] ?? ""].join(delimiter) } });
     expect(result.code).toBe(0);
     const file = configIn(home);
-    expect(readFileSync(file, "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "codex")));
+    expect(readFileSync(file, "utf8")).toBe(commentedDefault(process.platform, harnessChoice(["claude", "codex"], "codex"), true));
     expect(statSync(file).mode & 0o777).toBe(0o600);
     expect(result.stdout).toContain(`install-cli: created your configuration\n  ${tilde(file, home)}\n  harnesses  claude, codex\n  default    codex\n`);
     expect(readFileSync(join(dirname(file), DIST_FILE_NAME), "utf8")).toBe(distContent(JSON.parse(readFileSync(join(ROOT, "packages/acp-tui/package.json"), "utf8")).version, commentedDefault()));
