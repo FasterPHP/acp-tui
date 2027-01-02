@@ -26,6 +26,14 @@ export const EARLIER_CLAUDE_ADAPTER_VERSIONS: readonly string[] = ["0.94.0"];
 /** The pinned claude-agent-acp package the `claude` example runs. */
 export const CLAUDE_AGENT_PACKAGE = `${CLAUDE_ADAPTER_PACKAGE_NAME}@${CLAUDE_ADAPTER_VERSION}`;
 
+/** The adapter's program, when the user has installed it (npm puts it on the PATH). */
+export const CLAUDE_ADAPTER_PROGRAM = "claude-agent-acp";
+
+/** How to install the Claude adapter as a program of the user's own (`npm.cmd` on Windows). */
+export function claudeAdapterInstallHint(platform: NodeJS.Platform = process.platform): string {
+  return `${npmProgram("npm", platform)} install -g ${CLAUDE_ADAPTER_PACKAGE_NAME}`;
+}
+
 /** The exact adapter version an argument fixes (`<package>@0.94.0`), or null (a tag, a range, none). */
 export function fixedClaudeAdapterVersion(arg: string): string | null {
   const prefix = `${CLAUDE_ADAPTER_PACKAGE_NAME}@`;

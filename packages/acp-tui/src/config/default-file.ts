@@ -26,7 +26,7 @@ import { BLOCK_NAMES, DEFAULT_LAYOUT } from "../layout/layout.ts";
 import { MODULE_IDS, MODULES } from "../layout/modules.ts";
 import { KEY_ACTIONS, KEY_CONTEXTS } from "../keys/keymap.ts";
 import { CLAUDE_EXAMPLE_COMMAND } from "../agent/command.ts";
-import { AGENT_EXAMPLES, type AgentExample } from "../agent/examples.ts";
+import { AGENT_EXAMPLES, enabledAbout, enabledEntry, type AgentExample } from "../agent/examples.ts";
 import { TERMINAL_TABLE, type TerminalCapabilities } from "../renderer/capabilities.ts";
 import { describeSchema } from "./load.ts";
 import { shippedChoice, type HarnessChoice } from "./harness-choice.ts";
@@ -87,7 +87,7 @@ export function unbreakableGroups(text: string): string[] {
  * break in `text` starts a new line. A paragraph's first line starts with `first`, the lines after
  * it with `hang`.
  */
-function comment(text: string, indent: string, hang = "", first = ""): string[] {
+export function comment(text: string, indent: string, hang = "", first = ""): string[] {
   const prefix = `${indent}// `;
   const lines: string[] = [];
   for (const paragraph of text.split("\n")) {
@@ -218,6 +218,7 @@ export function agentBlock(name: string, entry: AgentExample["entry"], indent: s
  *  on it but the entries in effect and `default_agent_server`. */
 interface Rendering {
   readonly choice: HarnessChoice;
+  readonly ownClaudeAdapter: boolean;
 }
 
 /** An example's lines: in effect (one key per line) or commented out (one line), followed by its
@@ -230,7 +231,7 @@ function exampleLines(example: AgentExample, indent: string, ctx: Rendering): st
   const instead = `to use it in place of the ${example.name} entry above, comment out or delete that entry and remove the // in front of this line`;
   const alternative = suggestion ? ["", ...comment(capital([`${first}; ${instead}`, ...rest].join(". ")), indent), ...commentedOut([agentLine(example.name, suggestion.entry)], indent)] : [];
   if (!active) return [...comment(capital(example.about), indent), ...commentedOut([agentLine(example.name, example.entry)], indent), ...alternative];
-  return [...comment(example.about.charAt(0).toUpperCase() + example.about.slice(1), indent), ...agentBlock(example.name, example.entry, indent), ...alternative];
+  return [...comment(capital(enabledAbout(example, ctx.ownClaudeAdapter)), indent), ...agentBlock(example.name, enabledEntry(example, ctx.ownClaudeAdapter), indent), ...alternative];
 }
 
 type Special = (key: string, schema: AnySchema, indent: string, ctx: Rendering) => string[];
@@ -466,11 +467,12 @@ function headerLines(platform: NodeJS.Platform): string[] {
  * choice (install-harness-choice; `harness-choice.ts` builds and checks it), the chosen examples are
  * in effect under `agent_servers` (the default has none), and `default_agent_server` is the chosen
  * default; the shipped choice, or none, gives exactly what `acp-tui config --print-default` prints.
- * Apart from those entries and that line the text is the same for every choice.
+ * Apart from those entries and that line the text is the same for every choice. With
+ * `ownClaudeAdapter`, a `claude` entry in effect runs the adapter the user has installed.
  */
-export function commentedDefault(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice): string {
+export function commentedDefault(platform: NodeJS.Platform = process.platform, choice?: HarnessChoice, ownClaudeAdapter = false): string {
   const chosen = choice ?? shippedChoice();
-  const ctx: Rendering = { choice: chosen };
+  const ctx: Rendering = { choice: chosen, ownClaudeAdapter };
   const defaults = defaultConfig() as unknown as Record<SectionName, unknown>;
   const lines: string[] = [...headerLines(platform), "{"];
   (Object.keys(SECTIONS) as SectionName[]).forEach((section, i) => {

@@ -28,6 +28,7 @@ import type { WriterCheckOptions } from "../config/writers.ts";
 import type { Env, Platform } from "../platform/paths.ts";
 import type { HarnessDetection } from "./detect.ts";
 import { describeChange, manualLines, planSetup, type SetupChange, type SetupPlan } from "./edit.ts";
+import { ownClaudeAdapter } from "./detect.ts";
 import { createConfiguration, setupTarget, undoCommand, writeSetup, type WriteOptions } from "./write.ts";
 
 /** Where setup works and the seams tests use. */
@@ -137,10 +138,11 @@ export function planChoice(file: SetupFile, choice: HarnessChoice, options: Appl
   const { platform, env } = optionsFor(options);
   if (!file.exists) return { kind: "create", choice };
   const settled = settledChoice(file, choice);
-  const plan = planSetup(file.text!, settled, platform, { env, ...(options.fault ? { fault: options.fault } : {}) });
+  const own = ownClaudeAdapter({ env, platform });
+  const plan = planSetup(file.text!, settled, platform, { env, ownClaudeAdapter: own, ...(options.fault ? { fault: options.fault } : {}) });
   if (plan.ok) return plan.changes.length === 0 ? { kind: "nothing" } : { kind: "edit", choice: settled, plan };
   if (plan.reason !== "check") return { kind: "refused", lines: [`${shortPath(file.path, options)} ${plan.message}; nothing was written`] };
-  const manual = manualLines(addedHarnesses(file, settled), settled.defaultName);
+  const manual = manualLines(addedHarnesses(file, settled), settled.defaultName, own);
   return {
     kind: "refused",
     lines: [

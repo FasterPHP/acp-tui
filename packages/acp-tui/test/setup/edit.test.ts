@@ -9,7 +9,7 @@ import { AGENT_EXAMPLES, selectableExampleNames } from "../../src/agent/examples
 import { agentBlock, agentLine, commentedDefault } from "../../src/config/default-file.ts";
 import { harnessChoice, type HarnessChoice } from "../../src/config/harness-choice.ts";
 import { parseConfigText } from "../../src/config/load.ts";
-import { checkSetup, DEFAULT_EXAMPLE_COMMENT, describeChange, exampleLines, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
+import { checkSetup, DEFAULT_EXAMPLE_COMMENT, describeChange, exampleLines, manualLines, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.15.0"] as const;
@@ -182,6 +182,50 @@ describe("Enabling a harness in an existing file", () => {
     expect(result.text).toContain(block("claude").join("\n"));
     expect(block("claude").join("\n")).toContain(`claude-agent-acp@${CLAUDE_ADAPTER_VERSION}"`);
     expect(result.text.split("\n").filter((l) => /^\s*(\/\/ )?"claude": /.test(l))).toEqual(['    "claude": {']);
+  });
+
+  describe("the Claude adapter installed by the user", () => {
+    const own = (text: string, choice: HarnessChoice): SetupPlan => {
+      const result = planSetup(text, choice, "linux", { ownClaudeAdapter: true });
+      if (!result.ok) throw new Error(`refused: ${result.message}`);
+      return result;
+    };
+    const ENTRY = ['    "claude": {', '      "command": "claude-agent-acp",', '      "args": []', "    },"].join("\n");
+
+    test("the claude entry runs it, uncommented or added, and the change says so", () => {
+      const uncommented = own(fixture("0.15.0"), choose(["claude"]));
+      expect(uncommented.text).toContain(ENTRY);
+      expect(describeChange(uncommented.changes[0]!)).toBe("enabled claude: uncommented its example, running the claude-agent-acp you have installed");
+      const added = own('{\n  "agent_servers": {}\n}\n', choose(["claude", "codex"]));
+      expect(added.text).toContain(ENTRY);
+      expect(added.changes.filter((c) => c.kind === "enabled" && c.installed).map((c) => c.name)).toEqual(["claude"]);
+      expect(manualLines(["claude"], null, true).entries).toEqual(['"claude": { "command": "claude-agent-acp", "args": [] },']);
+    });
+
+    test("the example's comment, true only of bunx, is replaced when it is unedited, and kept when it is not or with bunx", () => {
+      const joined = (text: string) => text.replace(/\n\s*\/\/ /g, " ");
+      for (const version of VERSIONS) {
+        const words = joined(own(fixture(version), choose(["claude"])).text);
+        expect(words).not.toContain("adapter, run by bunx");
+        expect(words).toContain("Claude Code through the claude-agent-acp adapter you have installed, logged in with your Claude Code login.");
+      }
+      const edited = fixture("0.15.0").replace("Change args to run", "My note. Change args to run");
+      expect(edited).not.toBe(fixture("0.15.0"));
+      expect(joined(own(edited, choose(["claude"])).text)).toContain("My note.");
+      expect(joined(plan(fixture("0.15.0"), choose(["claude"])).text)).toContain("adapter, run by bunx");
+    });
+
+    test("an entry already in the file is not changed", () => {
+      const before = plan(fixture("0.15.0"), choose(["claude"])).text;
+      expect(own(before, { enabled: ["claude"], defaultName: null }).changes).toEqual([]);
+    });
+
+    test("a new file has the same entry; the example stays as it is when claude is not chosen", () => {
+      const fresh = commentedDefault("linux", choose(["claude"]), true);
+      expect(fresh).toContain(ENTRY);
+      expect(fresh).not.toContain("adapter, run by bunx");
+      expect(commentedDefault("linux", choose(["codex"]), true)).toBe(commentedDefault("linux", choose(["codex"])));
+    });
   });
 
   test("Edited example not matched", () => {

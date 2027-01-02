@@ -5,7 +5,7 @@
 // and login hints cannot be settings, so they stay here, keyed by the program the entry (or an ad
 // hoc command) runs, whatever the entry is called: the command's base name, or for the Claude
 // adapter run through `bunx` or `npx`, the package among the arguments.
-import { agyInstallHint, AGY_LOGIN_COMMAND, auggieInstallHint, auggieLoginCommand, BUN_INSTALL_HINT, CLAUDE_ADAPTER_PACKAGE_NAME, codexAcpInstallHint, opencodeInstallHint } from "./command.ts";
+import { agyInstallHint, AGY_LOGIN_COMMAND, auggieInstallHint, auggieLoginCommand, BUN_INSTALL_HINT, CLAUDE_ADAPTER_PACKAGE_NAME, claudeAdapterInstallHint, codexAcpInstallHint, opencodeInstallHint } from "./command.ts";
 
 /** What acp-tui can tell the user about a program it knows. */
 export interface ProgramHints {
@@ -31,7 +31,7 @@ export function programHints(platform: NodeJS.Platform = process.platform): Read
   return {
     auggie: { shortName: "auggie", installHint: auggieInstallHint(platform), loginHint: auggieLoginCommand(platform) },
     opencode: { shortName: "opencode", installHint: opencodeInstallHint(platform), loginHint: "opencode auth login" },
-    "claude-agent-acp": { shortName: "claude", installHint: BUN_INSTALL_HINT },
+    "claude-agent-acp": { shortName: "claude", installHint: claudeAdapterInstallHint(platform) },
     agy: { shortName: "agy", installHint: agyInstallHint(platform), loginHint: AGY_LOGIN_COMMAND },
     "codex-acp": { shortName: "codex", installHint: codexAcpInstallHint(platform), loginHint: "codex login" },
     "cursor-agent": { shortName: "cursor", loginHint: "cursor-agent login" },
@@ -67,5 +67,8 @@ export function programOf(command: string, args: readonly string[], platform: No
 
 /** The hints for a command, empty when acp-tui does not know its program. */
 export function hintsFor(command: string, args: readonly string[], platform: NodeJS.Platform = process.platform): ProgramHints {
-  return programHints(platform)[programOf(command, args, platform)] ?? {};
+  const hints = programHints(platform)[programOf(command, args, platform)] ?? {};
+  // The adapter named as a package is run by `bunx`, so what is missing is Bun; as a program of the
+  // user's own it is the adapter itself.
+  return args.some(namesClaudeAdapter) ? { ...hints, installHint: BUN_INSTALL_HINT } : hints;
 }

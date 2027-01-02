@@ -29,8 +29,8 @@
 // Nothing here loads OpenTUI or Solid: install-cli and the setup subcommand run without the renderer.
 import { createScanner, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser";
 import { CLAUDE_ADAPTER_PACKAGE_NAME, CLAUDE_AGENT_PACKAGE, EARLIER_CLAUDE_ADAPTER_VERSIONS } from "../agent/command.ts";
-import { AGENT_EXAMPLES, exampleServerEntry, type AgentExample } from "../agent/examples.ts";
-import { agentBlock, agentLine, DEFAULT_EXAMPLE_TEXT, EXAMPLE } from "../config/default-file.ts";
+import { AGENT_EXAMPLES, enabledAbout, enabledEntry, exampleServerEntry, type AgentExample } from "../agent/examples.ts";
+import { agentBlock, agentLine, comment, DEFAULT_EXAMPLE_TEXT, EXAMPLE } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
 import { harnessStateProblems } from "../config-command.ts";
 import { sameValue } from "../config/effective.ts";
@@ -41,7 +41,7 @@ import type { Env, Platform } from "../platform/paths.ts";
 
 /** What setup changed, for its report (design D9); `line` is the line in the new text. */
 export type SetupChange =
-  | { readonly kind: "enabled"; readonly name: string; readonly how: "uncommented" | "added"; readonly line: number }
+  | { readonly kind: "enabled"; readonly name: string; readonly how: "uncommented" | "added"; /** The entry runs the adapter the user has installed. */ readonly installed?: true; readonly line: number }
   | { readonly kind: "default"; readonly key: "default_agent_server" | "default_agent"; readonly name: string; readonly how: "set" | "uncommented" | "added"; readonly line: number };
 
 /** The edited text (with the file's byte order mark when it had one) and what changed; no change
@@ -71,6 +71,8 @@ export interface PlanOptions {
   /** Where the check reads HOME and XDG_CONFIG_HOME (for `~` in directories, and the file's
    *  name in problems); default `process.env`. */
   readonly env?: Env;
+  /** The `claude` entry runs the adapter the user has installed (`ownClaudeAdapter`, detect.ts). */
+  readonly ownClaudeAdapter?: boolean;
   /** Test only: changes the edited text before it is checked, so a test can see a failing check. */
   readonly fault?: (text: string) => string;
 }
@@ -171,17 +173,17 @@ function propertyBefore(object: Node, offset: number): Node | undefined {
 }
 
 /** The lines to add by hand for `names` and the default. */
-export function manualLines(names: readonly string[], defaultName: string | null): ManualLines {
+export function manualLines(names: readonly string[], defaultName: string | null, ownClaudeAdapter = false): ManualLines {
   const entries = names.map((name) => {
     const example = AGENT_EXAMPLES.find((e) => e.name === name);
-    return example === undefined ? `${JSON.stringify(name)}: { ... },` : agentLine(name, example.entry);
+    return example === undefined ? `${JSON.stringify(name)}: { ... },` : agentLine(name, enabledEntry(example, ownClaudeAdapter));
   });
   return { entries, defaultLine: defaultName === null ? null : `"default_agent_server": ${JSON.stringify(defaultName)},` };
 }
 
 /** A change as the report prints it (design D9), without the line number. */
 export function describeChange(change: SetupChange): string {
-  if (change.kind === "enabled") return `enabled ${change.name}: ${change.how === "uncommented" ? "uncommented its example" : "added under agent_servers"}`;
+  if (change.kind === "enabled") return `enabled ${change.name}: ${change.how === "uncommented" ? "uncommented its example" : "added under agent_servers"}${change.installed ? ", running the claude-agent-acp you have installed" : ""}`;
   return `${change.key} set to ${change.name}`;
 }
 
@@ -215,6 +217,9 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
   const serversNode = servers?.value;
   const existing = new Set(properties(serversNode).map((p) => p.key));
   const wanted = choice.enabled.filter((name) => !existing.has(name));
+
+  const own = options.ownClaudeAdapter ?? false;
+  const installed = (name: string): { installed?: true } => (own && name === "claude" ? { installed: true } : {});
 
   const edits: Edit[] = [];
   const pending: Pending[] = [];
@@ -262,10 +267,10 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     // The entry one key per line; a blank line after it when a comment or property sits directly below.
     const below = found + 1 < lines.count ? lines.get(found + 1) : "";
     const crowded = below.trim() !== "" && !/^[ \t]*\}/.test(below);
-    const text = agentBlock(name, example.entry, indent, stepFor(indent)).join(eol).slice(indent.length) + (crowded ? eol : "");
+    const text = agentBlock(name, enabledEntry(example, own), indent, stepFor(indent)).join(eol).slice(indent.length) + (crowded ? eol : "");
     const edit: Edit = { offset: lines.start(found) + indent.length, length: line.length - indent.length, text };
     edits.push(edit);
-    pending.push({ change: { kind: "enabled", name, how: "uncommented" }, edit, at: 0 });
+    pending.push({ change: { kind: "enabled", name, how: "uncommented", ...installed(name) }, edit, at: 0 });
     // The first line of the comment block above it, stopping at another commented entry.
     let top = -1;
     for (let j = found - 1; j >= 0; j--) {
@@ -275,6 +280,13 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     }
     if (top >= 0) {
       const above = lines.get(top);
+      const words = Array.from({ length: found - top }, (_, i) => lines.get(top + i).replace(/^[ \t]*\/\/ ?/, "").trim()).join(" ");
+      // The example's comment speaks of `bunx`; the installed adapter has its own, unless the user edited it.
+      if (own && name === "claude" && (words === example.about || words === `${EXAMPLE} ${example.about}`)) {
+        edits.push({ offset: lines.start(top), length: lines.start(found) - lines.start(top), text: comment(enabledAbout(example, own), indent).map((l) => l + eol).join("") });
+        addComma(serversNode!, lines.start(found));
+        continue;
+      }
       const prefix = /^[ \t]*\/\/ ?/.exec(above)![0];
       const rest = above.slice(prefix.length);
       // `Example, not active: OpenAI Codex` reads `OpenAI Codex`, the first letter capitalised.
@@ -358,7 +370,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     for (const name of names) {
       if (out.length > 0) out.push("");
       firsts.push(out.length);
-      out.push(...agentBlock(name, exampleOf(name).entry, indent, step));
+      out.push(...agentBlock(name, enabledEntry(exampleOf(name), own), indent, step));
     }
     return { lines: out, firsts };
   };
@@ -395,7 +407,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     });
     const edit: Edit = { offset: lines.start(top), length: 0, text };
     edits.push(edit);
-    names.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[firsts[i]! + (blankFirst ? 1 : 0)]! + indent.length }));
+    names.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added", ...installed(name) }, edit, at: starts[firsts[i]! + (blankFirst ? 1 : 0)]! + indent.length }));
   }
   if (after.length > 0) {
     const last = entries.at(-1)!;
@@ -416,7 +428,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     const edit: Edit = { offset: insertAt, length: 0, text };
     addComma(serversNode!, insertAt);
     edits.push(edit);
-    after.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[firsts[i]! + 1]! + indent.length }));
+    after.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added", ...installed(name) }, edit, at: starts[firsts[i]! + 1]! + indent.length }));
   }
 
   const rootInserted: string[] = [];
@@ -436,11 +448,11 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
       const crowded = aloneBrace && braceLine < closeLine && below.trim() !== "" && !/^[ \t]*\}/.test(below);
       const { edit, starts } = afterBrace(serversNode.offset, [...block, ...(crowded ? [""] : [])], keyIndent);
       edits.push(edit);
-      atBrace.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added" }, edit, at: starts[firsts[i]!]! + indent.length }));
+      atBrace.forEach((name, i) => pending.push({ change: { kind: "enabled", name, how: "added", ...installed(name) }, edit, at: starts[firsts[i]!]! + indent.length }));
     } else {
       rootInserted.push(`${rootIndent}"agent_servers": {`);
       const { lines: block, firsts } = blocksFor(atBrace, rootIndent + step, step);
-      atBrace.forEach((name, i) => rootReports.push({ change: { kind: "enabled", name, how: "added" }, index: rootInserted.length + firsts[i]! }));
+      atBrace.forEach((name, i) => rootReports.push({ change: { kind: "enabled", name, how: "added", ...installed(name) }, index: rootInserted.length + firsts[i]! }));
       rootInserted.push(...block, `${rootIndent}},`);
     }
   }
@@ -474,9 +486,9 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
     .sort((a, b) => (a.kind === b.kind ? a.line - b.line : a.kind === "enabled" ? -1 : 1));
   const edited = options.fault ? options.fault(bom + out) : bom + out;
   const added = wanted;
-  const failures = checkSetup(text, edited, { added, defaultName }, { platform, ...(options.env ? { env: options.env } : {}) });
+  const failures = checkSetup(text, edited, { added, defaultName, ownClaudeAdapter: own }, { platform, ...(options.env ? { env: options.env } : {}) });
   if (failures.length > 0) {
-    const manual = manualLines(added, defaultName);
+    const manual = manualLines(added, defaultName, own);
     return { ok: false, reason: "check", failures, manual, message: `could not be changed safely (${failures.join("; ")})` };
   }
   return { ok: true, text: edited, changes };
@@ -505,7 +517,7 @@ export function checkedProblems(text: string, platform: Platform, env: Env): Con
 export function checkSetup(
   before: string,
   after: string,
-  expected: { readonly added: readonly string[]; readonly defaultName: string | null },
+  expected: { readonly added: readonly string[]; readonly defaultName: string | null; readonly ownClaudeAdapter?: boolean },
   options: { readonly platform?: Platform; readonly env?: Env } = {},
 ): string[] {
   const platform = options.platform ?? process.platform;
@@ -531,7 +543,7 @@ export function checkSetup(
   for (const name of expected.added) {
     const example = AGENT_EXAMPLES.find((e) => e.name === name);
     if (example === undefined || !(name in newServers)) continue;
-    if (!sameValue(newServers[name], exampleServerEntry(example.entry))) failures.push(`the ${name} entry is not its example`);
+    if (!sameValue(newServers[name], exampleServerEntry(enabledEntry(example, expected.ownClaudeAdapter)))) failures.push(`the ${name} entry is not its example`);
   }
 
   const wantDefault = expected.defaultName ?? old.sections.default_agent_server;
