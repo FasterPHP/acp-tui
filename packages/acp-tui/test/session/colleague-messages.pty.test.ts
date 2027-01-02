@@ -2,6 +2,7 @@
 // (spec tui-agent-session "Harness needs a login"), Auggie 1.x logging in, the notice for a harness
 // newer than checked ("Harness newer than checked") and the debug log events. No test launches a real `auggie`: the
 // program is reached only through a shell shim on a PATH of our own.
+import { CLAUDE_ADAPTER_VERSION } from "../../src/agent/command.ts";
 import { afterEach, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -122,6 +123,40 @@ describe.skipIf(process.platform === "win32")("Harness needs a login", () => {
     // The session in use is untouched: no session/new went to the other harness's process twice.
     expect(w.received("other").filter((e) => e.method === "session/new")).toHaveLength(1);
   }, 40000);
+});
+
+describe.skipIf(process.platform === "win32")("Claude adapter other than the one checked", () => {
+  const entry = (version: string) => ({ claude: ["--scenario", "basic", "--agent-info", `@agentclientprotocol/claude-agent-acp@${version}`] });
+
+  /** Starts Claude in a 63-column pane and says whether `text` is shown, whole. */
+  async function shows(w: ListWorld, repo: string, text: string, expected: boolean): Promise<void> {
+    const s = (session = w.start(["claude"], { cwd: repo, cols: 63, rows: 30 }));
+    await s.waitFor(READY, 20000);
+    if (expected) await s.waitFor(text, 5000);
+    else await Bun.sleep(500);
+    expect(s.screenText().join("\n").includes(text)).toBe(expected);
+    s.sendKeys("Ctrl+D");
+    expect(await s.wait(10000)).toBe(0);
+    await s.dispose();
+  }
+
+  test("an older one is told of at the first start of the day and not at the second", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure(entry("0.94.0"));
+    const text = `claude-agent-acp 0.94.0 is old; update it to ${CLAUDE_ADAPTER_VERSION}`;
+    await shows(w, repo, text, true);
+    await shows(w, repo, text, false);
+  }, 60000);
+
+  test("a newer one is told of once, and again for the next version", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    for (const [version, expected] of [["9.125.0", true], ["9.125.0", false], ["9.126.0", true]] as const) {
+      w.configure(entry(version));
+      await shows(w, repo, `claude-agent-acp ${version} is newer than the tested ${CLAUDE_ADAPTER_VERSION}`, expected);
+    }
+  }, 60000);
 });
 
 describe.skipIf(process.platform === "win32")("Harness newer than checked", () => {

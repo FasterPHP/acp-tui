@@ -1,7 +1,8 @@
 // Harness profiles keyed on `agentInfo` (spec tui-agent-session "Harness profiles recognised from
 // initialize" and "Harness newer than checked"), as pure rules.
+import { CLAUDE_ADAPTER_PACKAGE_NAME, CLAUDE_ADAPTER_VERSION } from "../../src/agent/command.ts";
 import { describe, expect, test } from "bun:test";
-import { generationRefusal, HARNESS_PROFILES, leadingSemver, newerThanCheckedNotice, olderEntryAdvice, profileFor } from "../../src/agent/harness-profiles.ts";
+import { generationRefusal, HARNESS_PROFILES, leadingSemver, claudeAdapterNotice, newerThanCheckedNotice, olderEntryAdvice, profileFor } from "../../src/agent/harness-profiles.ts";
 
 describe("profileFor", () => {
   test("auggie 0.x with a commit in the version", () => {
@@ -107,5 +108,21 @@ describe("generationRefusal and olderEntryAdvice (auggie-1x-support task 9.2 and
     expect(olderEntryAdvice(null, text)).toBeNull();
     expect(olderEntryAdvice(one, "Internal error: No API key found")).toBeNull();
     expect(olderEntryAdvice(one, "Resource not found")).toBeNull();
+  });
+});
+
+describe("Claude adapter other than the one checked", () => {
+  const notice = (version: unknown, name = CLAUDE_ADAPTER_PACKAGE_NAME) => claudeAdapterNotice({ name, version });
+
+  test("an older version is to be updated, a newer one, a preview included, is not tested; both fit a 63-column pane", () => {
+    expect(notice("0.94.0")).toEqual({ kind: "older", version: "0.94.0", text: `claude-agent-acp 0.94.0 is old; update it to ${CLAUDE_ADAPTER_VERSION}` });
+    expect(notice("99.125.0")).toEqual({ kind: "newer", version: "99.125.0", text: `claude-agent-acp 99.125.0 is newer than the tested ${CLAUDE_ADAPTER_VERSION}` });
+    expect(notice(`${CLAUDE_ADAPTER_VERSION.replace(/\d+$/, (n) => String(Number(n) + 1))}-preview.3`)?.kind).toBe("newer");
+  });
+
+  test("the checked version, an unreadable one and another harness say nothing", () => {
+    for (const version of [CLAUDE_ADAPTER_VERSION, "beta", undefined]) expect(notice(version)).toBeNull();
+    expect(notice("0.1.0", "auggie")).toBeNull();
+    expect(claudeAdapterNotice(null)).toBeNull();
   });
 });

@@ -210,7 +210,7 @@ Where it does not ask, or when you tick nothing or cancel, acp-tui stops before 
 
 Ctrl+D while the harness is still starting exits at once and ends it; so does Ctrl+C while `acp-tui: finding session…` is shown (exit status 130).
 
-`auggie` runs `auggie --acp` from your `PATH`, so install it first (`npm install -g @augmentcode/auggie`, which needs Node 20.6 or later, then run `auggie auth login` once; for Auggie 0.x install `@augmentcode/auggie@v0-release` and run `auggie login`). `opencode` runs `opencode acp`: install OpenCode with `npm install -g @opencode/cli` (or follow opencode.ai/docs) and log in once with `opencode auth login`. `claude` runs `@agentclientprotocol/claude-agent-acp@0.94.0` through `bunx` (which comes with Bun) and uses your Claude Code login. If a program acp-tui knows is not installed, starting it says so and gives the install command (for the Claude adapter, that `bunx` comes with Bun; for Antigravity CLI, its install script and `agy acp --login`); if you are not logged in, acp-tui says the harness needs you to log in (run `auggie auth login` for Auggie 1.x, `auggie login` for 0.x or `opencode auth login` in a terminal, then start acp-tui again). These hints follow the program an entry runs, whatever you call the entry. A notice appears when the Auggie that runs is newer than acp-tui has been checked with (1.2.x and 0.37.x). The session list offers exactly your entries under "New session with". The commented default carries one example per harness below, each with the source its command was checked against on 13 October 2026; install the harness before you uncomment it. To start Claude, uncomment its entry (with other harnesses enabled too, also set `"default_agent_server": "claude"`); for a new file, `bun run install-cli --harness claude` does both.
+`auggie` runs `auggie --acp` from your `PATH`, so install it first (`npm install -g @augmentcode/auggie`, which needs Node 20.6 or later, then run `auggie auth login` once; for Auggie 0.x install `@augmentcode/auggie@v0-release` and run `auggie login`). `opencode` runs `opencode acp`: install OpenCode with `npm install -g @opencode/cli` (or follow opencode.ai/docs) and log in once with `opencode auth login`. `claude` runs `@agentclientprotocol/claude-agent-acp@0.120.1` through `bunx` (which comes with Bun) and uses your Claude Code login. If a program acp-tui knows is not installed, starting it says so and gives the install command (for the Claude adapter, that `bunx` comes with Bun; for Antigravity CLI, its install script and `agy acp --login`); if you are not logged in, acp-tui says the harness needs you to log in (run `auggie auth login` for Auggie 1.x, `auggie login` for 0.x or `opencode auth login` in a terminal, then start acp-tui again). These hints follow the program an entry runs, whatever you call the entry. A notice appears when the Auggie that runs is newer than acp-tui has been checked with (1.2.x and 0.37.x). The session list offers exactly your entries under "New session with". The commented default carries one example per harness below, each with the source its command was checked against on 13 October 2026; install the harness before you uncomment it. To start Claude, uncomment its entry (with other harnesses enabled too, also set `"default_agent_server": "claude"`); for a new file, `bun run install-cli --harness claude` does both.
 
 The names in the table are examples until you uncomment them: `acp-tui agy` (or `--harness agy`) does not run `agy` as a command, since that would start the program's own terminal interface. It stops and says the harness is not configured, naming your configuration file and, for an example that is only a command and its arguments, the command that does run it (`acp-tui -- agy acp`, or `acp-tui . -- agy acp` for a package install). To use one, uncomment its entry in `agent_servers` (or copy its line from the table), then name it. A directory of that name still wins (`acp-tui goose` in a directory holding `goose/` starts there).
 
@@ -218,7 +218,7 @@ The names in the table are examples until you uncomment them: `acp-tui agy` (or 
 | --- | --- | --- | --- |
 | `agy` | Google's Antigravity CLI (`curl -fsSL https://antigravity.google/cli/install.sh \| bash`, then `agy acp --login`) | `agy acp` | antigravity.google/docs/cli/acp |
 | `auggie` | Augment Code's Auggie (`npm install -g @augmentcode/auggie`, then `auggie auth login`) | `auggie --acp`, with `additional_directory_args` `["--add-workspace", "{dir}"]` | docs.augmentcode.com/cli/acp |
-| `claude` | Claude Code through claude-agent-acp, with `startup_timeout_seconds` 120 | `bunx --bun @agentclientprotocol/claude-agent-acp@0.94.0` | npm `@agentclientprotocol/claude-agent-acp`; `ANTHROPIC_MODEL`: code.claude.com/docs/en/settings |
+| `claude` | Claude Code through claude-agent-acp, with `startup_timeout_seconds` 120 | `bunx --bun @agentclientprotocol/claude-agent-acp@0.120.1` | npm `@agentclientprotocol/claude-agent-acp`; `ANTHROPIC_MODEL`: code.claude.com/docs/en/settings |
 | `codex` | OpenAI Codex through codex-acp (`npm install -g @agentclientprotocol/codex-acp`) | `codex-acp` | github.com/agentclientprotocol/codex-acp |
 | `copilot` | GitHub Copilot CLI | `copilot --acp` | github.blog changelog, 28 January 2026 |
 | `cursor` | Cursor's CLI | `cursor-agent acp` | cursor.com/docs/cli/acp |
@@ -249,7 +249,7 @@ A model or provider without an ACP agent of its own, such as DeepSeek, is reache
 ```jsonc config
 {
   "agent_servers": {
-    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"], "env": { "ANTHROPIC_MODEL": "opus" }, "startup_timeout_seconds": 120 },
+    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.120.1"], "env": { "ANTHROPIC_MODEL": "opus" }, "startup_timeout_seconds": 120 },
     "auggie": { "command": "auggie", "args": ["--acp"], "additional_directory_args": ["--add-workspace", "{dir}"] },
     "pi": { "command": "pi-acp", "args": [] },
     "deepseek": { "command": "opencode", "args": ["acp"], "env": { "OPENCODE_CONFIG": "/home/you/.config/opencode/deepseek.json" } },
@@ -262,7 +262,7 @@ To run your own Claude Code instead of the one the adapter ships with, point the
 ```jsonc config
 {
   "agent_servers": {
-    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"], "env": { "CLAUDE_CODE_EXECUTABLE": "/home/you/.local/bin/claude" }, "startup_timeout_seconds": 120 },
+    "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.120.1"], "env": { "CLAUDE_CODE_EXECUTABLE": "/home/you/.local/bin/claude" }, "startup_timeout_seconds": 120 },
   },
 }
 ```
@@ -345,7 +345,7 @@ Two things are needed: a `paseo_provider` on the harness's entry, and the `paseo
   "agent_servers": {
     "claude": {
       "command": "bunx",
-      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"],
+      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.120.1"],
       "paseo_provider": "claude",
       "paseo_fallback": "direct",
       "startup_timeout_seconds": 120,
@@ -370,7 +370,7 @@ With this, `acp-tui claude` runs `paseo-acp-bridge --provider claude`. `paseo_fa
   "agent_servers": {
     "claude": {
       "command": "bunx",
-      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"],
+      "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.120.1"],
       "paseo_provider": "claude",
       "paseo_start": "on_move",
       "startup_timeout_seconds": 120,

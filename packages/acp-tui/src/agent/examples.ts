@@ -6,7 +6,7 @@
 // harness. `bun run install-cli --harness <name>` puts the chosen ones in effect.
 import { shortenHome } from "../layout/segments.ts";
 import { userHome, type Platform } from "../platform/paths.ts";
-import { AUGGIE_INSTALL_HINT, CLAUDE_EXAMPLE_COMMAND, CLAUDE_STARTUP_TIMEOUT_SECONDS, AGY_INSTALL_HINT, OPENCODE_INSTALL_HINT } from "./command.ts";
+import { AUGGIE_INSTALL_HINT, CLAUDE_ADAPTER_PACKAGE_NAME, CLAUDE_ADAPTER_PROGRAM, CLAUDE_EXAMPLE_COMMAND, CLAUDE_STARTUP_TIMEOUT_SECONDS, AGY_INSTALL_HINT, OPENCODE_INSTALL_HINT } from "./command.ts";
 import { adHocCommand, installKind, type InstallKind } from "../install-kind.ts";
 
 /** An example's `agent_servers` entry, as the default file writes it (the setting names in camel case). */
@@ -52,6 +52,10 @@ export interface HarnessDetectionRule {
   readonly adapts?: string;
 }
 
+/** The end of the `claude` entry's comment, however the adapter is run. */
+const CLAUDE_MODEL_ABOUT =
+  'To choose the model, add an env entry such as "env": { "ANTHROPIC_MODEL": "opus" }; CLAUDE_CODE_EXECUTABLE there runs your own Claude Code. Sources: npm @agentclientprotocol/claude-agent-acp, and code.claude.com/docs/en/settings for ANTHROPIC_MODEL.';
+
 /** Auggie's arguments for additional directories (`additional_directory_args`): `--add-workspace`
  *  once per directory. Inferred from Auggie 0.36.0's bundle (harness-feedback D10). */
 export const AUGGIE_DIRECTORY_ARGS: readonly string[] = ["--add-workspace", "{dir}"];
@@ -85,7 +89,7 @@ export const AGENT_EXAMPLES: readonly AgentExample[] = [
   },
   {
     name: "claude",
-    about: `Claude Code through the claude-agent-acp adapter, run by bunx (which comes with Bun) and logged in with your Claude Code login. Its start-up timeout is ${CLAUDE_STARTUP_TIMEOUT_SECONDS} seconds because bunx may download the adapter first. Change args to run another version. To choose the model, add an env entry such as "env": { "ANTHROPIC_MODEL": "opus" }; CLAUDE_CODE_EXECUTABLE there runs your own Claude Code. Sources: npm @agentclientprotocol/claude-agent-acp, and code.claude.com/docs/en/settings for ANTHROPIC_MODEL.`,
+    about: `Claude Code through the claude-agent-acp adapter, run by bunx (which comes with Bun) and logged in with your Claude Code login. Its start-up timeout is ${CLAUDE_STARTUP_TIMEOUT_SECONDS} seconds because bunx may download the adapter first. Change args to run another version. ${CLAUDE_MODEL_ABOUT}`,
     entry: { command: CLAUDE_EXAMPLE_COMMAND[0]!, args: CLAUDE_EXAMPLE_COMMAND.slice(1), startupTimeoutSeconds: CLAUDE_STARTUP_TIMEOUT_SECONDS },
     label: "Claude Code",
     detect: { programs: ["claude"] },
@@ -159,6 +163,22 @@ export function exampleServerEntry(entry: AgentExampleEntry): Record<string, unk
     ...(entry.additionalDirectories !== undefined ? { additional_directories: [...entry.additionalDirectories] } : {}),
     ...(entry.startupTimeoutSeconds !== undefined ? { startup_timeout_seconds: entry.startupTimeoutSeconds } : {}),
   };
+}
+
+/** The `claude` entry for an adapter the user has installed: no version in the file, so updating it
+ *  is npm's, and no longer timeout, since nothing is downloaded at start. */
+export const INSTALLED_CLAUDE_ENTRY: AgentExampleEntry = { command: CLAUDE_ADAPTER_PROGRAM, args: [] };
+const INSTALLED_CLAUDE_ABOUT = `Claude Code through the claude-agent-acp adapter you have installed, logged in with your Claude Code login. Update it with npm install -g ${CLAUDE_ADAPTER_PACKAGE_NAME}. ${CLAUDE_MODEL_ABOUT}`;
+
+/** The entry setup puts in effect for an example: the example's, or for `claude` the installed
+ *  adapter's when the user has one (`ownClaudeAdapter`, src/setup/detect.ts). */
+export function enabledEntry(example: Pick<AgentExample, "name" | "entry">, ownClaudeAdapter = false): AgentExampleEntry {
+  return ownClaudeAdapter && example.name === "claude" ? INSTALLED_CLAUDE_ENTRY : example.entry;
+}
+
+/** The comment above an example in effect, as `enabledEntry`: the `claude` example's speaks of `bunx`. */
+export function enabledAbout(example: Pick<AgentExample, "name" | "about">, ownClaudeAdapter = false): string {
+  return ownClaudeAdapter && example.name === "claude" ? INSTALLED_CLAUDE_ABOUT : example.about;
 }
 
 /** An example harness a word or `--harness` may name, for the refusal "Example harnesses are not

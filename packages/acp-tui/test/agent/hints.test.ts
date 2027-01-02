@@ -76,6 +76,9 @@ describe("hintsFor", () => {
   test("the Claude adapter has an install hint (Bun) and no login hint", () => {
     const hints = hintsFor("bunx", ["--bun", `${CLAUDE_ADAPTER_PACKAGE_NAME}@0.94.0`], "linux");
     expect(hints).toEqual({ shortName: "claude", installHint: BUN_INSTALL_HINT });
+    // As a program of the user's own, what is missing is the adapter, not Bun.
+    expect(hintsFor("claude-agent-acp", [], "linux")).toEqual({ shortName: "claude", installHint: "npm install -g @agentclientprotocol/claude-agent-acp" });
+    expect(hintsFor("C:\\npm\\claude-agent-acp.cmd", [], "win32").installHint).toBe("npm.cmd install -g @agentclientprotocol/claude-agent-acp");
     expect(hints.loginHint).toBeUndefined();
   });
 

@@ -22,6 +22,7 @@
 //
 // Pure: no file is read here (see sources.ts and store.ts).
 import { findNodeAtLocation, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser";
+import { CLAUDE_ADAPTER_VERSION, fixedClaudeAdapterVersion } from "../agent/command.ts";
 import type { z } from "zod";
 import { checkOverrides, type GlyphSetName } from "../conversation/glyphs.ts";
 import { resolveDirectories } from "./directories.ts";
@@ -649,6 +650,7 @@ export function parseConfigText(source: string | null, file: string, options: Pa
           const entry = withOldFallback(loader, entryNode!, [written, name], valueOf(entryNode) as Record<string, unknown>);
           entries[name] = withEntryDirectories(loader, entryNode!, [written, name], name, entry, { file, kind, home: options.home ?? homeDirectory(), platform });
           validAgents.add(name);
+          noticeOlderAdapter(loader, entryNode!, [written, name]);
           if (platform === "win32") {
             const args = findNodeAtLocation(entryNode!, ["args"]);
             (args?.children ?? []).forEach((argNode, i) => {
@@ -721,6 +723,15 @@ function withOldFallback(loader: Loader, entryNode: Node, path: readonly (string
   }
   loader.notice(keyNode, [...path, "fallback"], "is the old name of paseo_fallback, which it still works as; rename it", "paseo_fallback");
   return { ...rest, paseo_fallback: fallback };
+}
+
+/** A notice for an entry that fixes the Claude adapter at an older version than acp-tui was checked with. */
+function noticeOlderAdapter(loader: Loader, entryNode: Node, path: readonly (string | number)[]): void {
+  (findNodeAtLocation(entryNode, ["args"])?.children ?? []).forEach((argNode, i) => {
+    const version = fixedClaudeAdapterVersion(String(argNode.value));
+    if (version === null || Bun.semver.order(version, CLAUDE_ADAPTER_VERSION) >= 0) return;
+    loader.notice(argNode, [...path, "args", i], `runs claude-agent-acp ${version}; acp-tui is checked with ${CLAUDE_ADAPTER_VERSION}`);
+  });
 }
 
 /**

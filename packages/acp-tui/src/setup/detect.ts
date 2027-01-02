@@ -8,7 +8,7 @@
 // No OpenTUI here, nor anything that loads it: install-cli and `acp-tui setup` import this module
 // (test/setup/import-graph.test.ts).
 import { AGENT_EXAMPLES, harnessesByPopularity } from "../agent/examples.ts";
-import { piAcpInstallHint } from "../agent/command.ts";
+import { CLAUDE_ADAPTER_PROGRAM, piAcpInstallHint } from "../agent/command.ts";
 import { programHints } from "../agent/hints.ts";
 import { resolveProgram, type Env, type WhichFunction } from "../agent/which.ts";
 
@@ -83,6 +83,12 @@ export function detectHarnesses(options: DetectOptions = {}): HarnessDetection[]
     detections.push({ name, label, state: "not-found", missing, ...(hint !== undefined ? { installHint: hint } : {}) });
   }
   return detections;
+}
+
+/** Whether the user has the Claude adapter as a program of their own on the `PATH` (npm's global
+ *  install, or a wrapper that runs one elsewhere): setup's `claude` entry then runs it. */
+export function ownClaudeAdapter(options: DetectOptions = {}): boolean {
+  return resolveProgram(CLAUDE_ADAPTER_PROGRAM, { env: options.env, platform: options.platform ?? process.platform, home: options.home, which: options.which }) !== null;
 }
 
 /** The names detection found installed, by popularity: the checklist's pre-ticked harnesses. */
