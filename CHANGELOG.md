@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Claude Code
+
+- **Changed:** the `claude` entry that setup writes runs `claude-agent-acp` 0.120.1 (before, 0.94.0). An entry you already have is not changed: to update, change the version in its `args`. With the new version:
+  - Claude starts in Auto mode when your Claude settings name no mode, as Claude Code itself does, and asks for permission less often. To be asked as before, put `"permissions": { "defaultMode": "default" }` in `~/.claude/settings.json`.
+  - A session also connects to claude.ai and the Claude app when your Claude settings have `remoteControlAtStartup` on.
+  - A message sent while a command runs reaches Claude once that command has finished; the command is no longer moved to the background.
+- acp-tui says when the Claude adapter is older than the version it was checked with: when it starts Claude, at most once a day, and in `acp-tui config --check`, with the line to change.
+- `acp-tui setup` still recognises the commented `claude` line in a configuration file written by an earlier version, and writes the current adapter version when you enable it.
+
 ## 0.15.0
 
 acp-tui now works with Auggie 1.3, which asks for itself whether it may index a folder, and a harness's question is shown in full and, when it is a single question, answered with one Enter.

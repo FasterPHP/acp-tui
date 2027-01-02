@@ -6,11 +6,15 @@ acp-tui works the same way with every ACP harness. This page collects what is pa
 
 ## Claude Code
 
-Checked with `claude-agent-acp` 0.94.0, the version the `claude` entry pins.
+Checked with `claude-agent-acp` 0.120.1, the version the `claude` entry pins.
 
 - The entry runs the adapter through `bunx`, which comes with Bun and downloads it on first use; that is why its start-up timeout is 120 seconds.
 - Install Claude Code with `curl -fsSL https://claude.ai/install.sh | bash`, then run `claude` and sign in once (`/login`) before you start acp-tui; it uses that login. The ACP adapter (`claude-agent-acp`) is fetched automatically on first run, so it needs no install.
 - While it runs, the terminal tab reads `claude` rather than the directory's name: Claude Code names the tab itself.
+- **Keeping the adapter current.** The version is exact, so a new release never runs unseen; a new acp-tui may name a newer one, but never changes an entry you already have. When the adapter that runs is older than the one checked, acp-tui says so when it starts Claude, at most once a day, and `acp-tui config --check` names the line. To update, change the version in the entry's `args`.
+- To look after the adapter yourself, install it with npm, which can pass over releases younger than some days (npm 11.10 or later): `NPM_CONFIG_MIN_RELEASE_AGE=3 npm install -g @agentclientprotocol/claude-agent-acp`. Then use `"command": "claude-agent-acp", "args": []`, and repeat the command to update. The same works for a Paseo provider that runs the adapter: acp-tui does not read Paseo's configuration, so it cannot tell you when that one is old.
+- **Auto mode.** Since adapter 0.101, as in Claude Code itself, a session starts in Auto mode when your Claude settings name no mode, and Claude then asks for permission less often. Shift+Tab changes the mode of a session; `"permissions": { "defaultMode": "default" }` in `~/.claude/settings.json` starts every session asking.
+- **Remote Control.** Since adapter 0.113, a session also connects to claude.ai and the Claude app when your Claude settings have `remoteControlAtStartup` on. `/remote-control off` disconnects it.
 - To choose the model, add `"env": { "ANTHROPIC_MODEL": "opus" }` to the entry.
 
 ## Codex

@@ -43,7 +43,8 @@ import { existsSync, statSync } from "node:fs";
 import { sanitise, type SessionOpenMode } from "acp-model";
 import type { SessionInfo } from "@agentclientprotocol/sdk";
 import { LoginRequiredError } from "../agent/login.ts";
-import { generationRefusal, newerThanCheckedNotice, olderEntryAdvice } from "../agent/harness-profiles.ts";
+import { firstToday } from "../agent/daily-notice.ts";
+import { generationRefusal, newerThanCheckedNotice, olderClaudeAdapterNotice, olderEntryAdvice } from "../agent/harness-profiles.ts";
 import { findAgent, loadAgentCatalogue, type AgentCatalogue } from "../agent/catalogue.ts";
 import type { ElicitationHandler } from "../agent/client-handler.ts";
 import type { HarnessActivity } from "../agent/harness-activity.ts";
@@ -598,6 +599,8 @@ export async function startOn(controller: ConnectedController, options: StartLau
     versionNoticed.add(info);
     const newer = newerThanCheckedNotice(controller.profile);
     if (newer !== null) notify(newer);
+    const older = options.notify ? olderClaudeAdapterNotice(info) : null;
+    if (older !== null && firstToday("older-claude-agent-acp", options.now ? { now: options.now } : {})) notify(older);
   }
 
   // Delivery (spec tui-sessions "Additional directories sent to the harness"): the template, when

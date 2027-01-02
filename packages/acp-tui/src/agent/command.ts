@@ -4,16 +4,35 @@
 // (src/agent/examples.ts `DEFAULT_AGENT_SERVERS`), read as if written when the user has no file.
 // This module keeps the constants the examples and the hints by program (src/agent/hints.ts) share.
 //
-// The Claude adapter: version checked against the npm registry on 21 October 2026,
-// @agentclientprotocol/claude-agent-acp 0.94.0 is the "latest" dist-tag (raised from 0.81.2).
+// The Claude adapter: an exact version, the one acp-tui was checked with against the real adapter
+// (0.120.1 on 2 January 2027), never `@latest`, so nobody runs a release unseen. It is raised
+// before a release of acp-tui, once the newest release at least 3 days old has passed the check.
 // The `claude` example runs it as `bunx --bun <package>`: `--bun` runs the adapter under Bun even
 // though its bin starts with `#!/usr/bin/env node`, because the `node` on a user's PATH may be a
 // shim that cannot see the package (on Marcus's Mac it runs Node in a Docker container, so the
 // adapter failed with "Cannot find module", 13 October 2026). The launcher puts `~/.bun/bin` on
 // the PATH, so `bunx` is found there.
 
+/** The Claude adapter's npm package, without a version; also the name it reports in `initialize`. */
+export const CLAUDE_ADAPTER_PACKAGE_NAME = "@agentclientprotocol/claude-agent-acp";
+
+/** The adapter version acp-tui was checked with. */
+export const CLAUDE_ADAPTER_VERSION = "0.120.1";
+
+/** The versions the `claude` example ran in earlier releases of acp-tui: when CLAUDE_ADAPTER_VERSION
+ *  is raised, the old one goes here, so setup still knows the example in files written before. */
+export const EARLIER_CLAUDE_ADAPTER_VERSIONS: readonly string[] = ["0.94.0"];
+
 /** The pinned claude-agent-acp package the `claude` example runs. */
-export const CLAUDE_AGENT_PACKAGE = "@agentclientprotocol/claude-agent-acp@0.94.0";
+export const CLAUDE_AGENT_PACKAGE = `${CLAUDE_ADAPTER_PACKAGE_NAME}@${CLAUDE_ADAPTER_VERSION}`;
+
+/** The exact adapter version an argument fixes (`<package>@0.94.0`), or null (a tag, a range, none). */
+export function fixedClaudeAdapterVersion(arg: string): string | null {
+  const prefix = `${CLAUDE_ADAPTER_PACKAGE_NAME}@`;
+  if (!arg.startsWith(prefix)) return null;
+  const version = arg.slice(prefix.length);
+  return /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version) ? version : null;
+}
 
 /** The `claude` example's command, the same on every machine: `bunx`, found on the PATH. */
 export const CLAUDE_EXAMPLE_COMMAND: readonly string[] = ["bunx", "--bun", CLAUDE_AGENT_PACKAGE];

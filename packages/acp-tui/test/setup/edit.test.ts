@@ -4,16 +4,19 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { CLAUDE_ADAPTER_VERSION } from "../../src/agent/command.ts";
 import { AGENT_EXAMPLES, selectableExampleNames } from "../../src/agent/examples.ts";
 import { agentBlock, agentLine, commentedDefault } from "../../src/config/default-file.ts";
 import { harnessChoice, type HarnessChoice } from "../../src/config/harness-choice.ts";
 import { parseConfigText } from "../../src/config/load.ts";
-import { checkSetup, describeChange, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
+import { checkSetup, DEFAULT_EXAMPLE_COMMENT, describeChange, exampleLines, planSetup, type SetupPlan, type SetupRefusal } from "../../src/setup/edit.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
-const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0"] as const;
+const VERSIONS = ["0.2.0", "0.3.0", "0.4.0", "0.5.0", "0.6.0", "0.7.0", "0.8.0", "0.15.0"] as const;
 const fixture = (version: string): string => readFileSync(join(FIXTURES, `print-default-${version}.jsonc`), "utf8");
 
+/** Every line that counts as the example: the current one and those of earlier adapter versions. */
+const lines = (name: string): readonly string[] => exampleLines(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry);
 const line = (name: string): string => agentLine(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry);
 /** The entry as setup writes it, one key per line, at `indent` and a two-space step. */
 const block = (name: string, indent = "    "): string[] => agentBlock(name, AGENT_EXAMPLES.find((e) => e.name === name)!.entry, indent, "  ");
@@ -52,13 +55,14 @@ function lineDiff(a: readonly string[], b: readonly string[]): { removed: string
  *  commented example lines and the entries' lines one key per line, the first line of an example's
  *  comment without `Example, not active: `, blank lines, the commented default and its comment. */
 function allowedChange(text: string, names: readonly string[], defaultName: string): (l: string, side: "removed" | "added") => boolean {
-  const entries = names.map(line);
+  const entries = names.flatMap(lines);
   const blocks = new Set(names.flatMap((n) => block(n, "").map((l) => l.trim().replace(/,$/, ""))));
   return (l, side) => {
     const t = l.trim();
     if (entries.some((e) => t === e || t === `// ${e}`)) return true;
     if (side === "added" && (t === "" || t === "}," || t === "}" || blocks.has(t.replace(/,$/, "")))) return true;
     if (side === "removed" && t.startsWith("// Example, not active: ")) return true;
+    if (side === "removed" && t === DEFAULT_EXAMPLE_COMMENT) return true;
     // The comment's first line without the prefix, its first letter capitalised.
     if (side === "added" && t.startsWith("// ")) {
       const rest = t.slice(3);
@@ -168,6 +172,16 @@ describe("Enabling a harness in an existing file", () => {
     expect(lines[lines.indexOf("    // Mine.") - 1]).toBe("");
     const parsed = parseConfigText(result.text, "config.jsonc", { platform: "linux", knownAgents: [] });
     expect(Object.keys(parsed.sections.agent_servers as object)).toEqual(["agy", "auggie", "claude", "codex", "pi", "zed"]);
+  });
+
+  test("File of an earlier acp-tui: its commented claude line becomes the entry with the current adapter version", () => {
+    const before = fixture("0.15.0");
+    expect(before).toContain('    // "claude": { "command": "bunx", "args": ["--bun", "@agentclientprotocol/claude-agent-acp@0.94.0"]');
+    const result = plan(before, choose(["claude"]));
+    expect(result.changes[0]).toMatchObject({ kind: "enabled", name: "claude", how: "uncommented" });
+    expect(result.text).toContain(block("claude").join("\n"));
+    expect(block("claude").join("\n")).toContain(`claude-agent-acp@${CLAUDE_ADAPTER_VERSION}"`);
+    expect(result.text.split("\n").filter((l) => /^\s*(\/\/ )?"claude": /.test(l))).toEqual(['    "claude": {']);
   });
 
   test("Edited example not matched", () => {
@@ -301,11 +315,11 @@ describe("Setup changes only what it must", () => {
           expectInEffect(result.text, [name], name);
           const enabled = result.changes.find((c) => c.kind === "enabled");
           if (active.includes(name)) expect(enabled).toBeUndefined();
-          else expect(enabled?.how).toBe(before.includes(`    // ${line(name)}\n`) ? "uncommented" : "added");
+          else expect(enabled?.how).toBe(lines(name).some((l) => before.includes(`    // ${l}\n`)) ? "uncommented" : "added");
           // Every reported line is where the change is.
-          const lines = result.text.split("\n");
+          const rows = result.text.split("\n");
           for (const change of result.changes) {
-            const at = lines[change.line - 1]!.trim();
+            const at = rows[change.line - 1]!.trim();
             expect(at.startsWith(change.kind === "enabled" ? `"${change.name}": ` : `"${change.key}": `)).toBe(true);
           }
         });
@@ -325,7 +339,7 @@ describe("Setup changes only what it must", () => {
       // Cursor's example ran `agent` up to 0.6.0 and runs `cursor-agent` now, so its old commented
       // line is no longer the example: setup leaves it as it is and adds the entry.
       for (const version of VERSIONS.slice(0, 5)) expect(how(version, "cursor")).toBe("added");
-      for (const version of ["0.7.0", "0.8.0"]) for (const name of names) expect(how(version, name)).toBe("uncommented");
+      for (const version of ["0.7.0", "0.8.0", "0.15.0"]) for (const name of names) expect(how(version, name)).toBe("uncommented");
       for (const name of names.filter((n) => n !== "cursor")) expect(how("0.6.0", name)).toBe("uncommented");
       for (const name of names.filter((n) => n !== "cursor")) expect(how("0.5.0", name)).toBe("uncommented");
       for (const version of ["0.2.0", "0.3.0", "0.4.0"]) {

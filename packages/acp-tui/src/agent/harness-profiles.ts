@@ -11,7 +11,7 @@
 // 7c61e5bb)`; 1.x reports `Auggie Coding Agent` and plain semver (`1.2.2`,
 // `1.3.0-prerelease.202611181212`).
 import { sanitise } from "acp-model";
-import { auggieAuthLoginCommand, auggieLoginCommand } from "./command.ts";
+import { auggieAuthLoginCommand, auggieLoginCommand, CLAUDE_ADAPTER_PACKAGE_NAME, CLAUDE_ADAPTER_VERSION } from "./command.ts";
 
 /** The identity of a profile: one per generation. */
 export type HarnessProfileId = "auggie-0" | "auggie-1";
@@ -109,6 +109,16 @@ export function newerThanCheckedNotice(profile: HarnessProfile | null): string |
   if (profile === null) return null;
   if (Bun.semver.order(profile.version, profile.newerFrom) < 0) return null;
   return `auggie ${sanitise(profile.version, "approval")} is newer than acp-tui has been checked with (${profile.checkedThrough})`;
+}
+
+/** The notice for a Claude adapter older than acp-tui was checked with, or null, from the version it
+ *  reports, so it holds however the adapter was installed: `claude-agent-acp 0.81.2 is older than
+ *  acp-tui has been checked with (0.120.1)`. Shown at most once a day (src/agent/daily-notice.ts). */
+export function olderClaudeAdapterNotice(agentInfo: AgentInfoLike | null | undefined): string | null {
+  if (!agentInfo || agentInfo.name !== CLAUDE_ADAPTER_PACKAGE_NAME) return null;
+  const version = leadingSemver(agentInfo.version);
+  if (version === null || Bun.semver.order(version, CLAUDE_ADAPTER_VERSION) >= 0) return null;
+  return `claude-agent-acp ${sanitise(version, "approval")} is older than acp-tui has been checked with (${CLAUDE_ADAPTER_VERSION})`;
 }
 
 /** The generation as a message names it: `Auggie 0.x`. */

@@ -124,6 +124,26 @@ describe.skipIf(process.platform === "win32")("Harness needs a login", () => {
   }, 40000);
 });
 
+describe.skipIf(process.platform === "win32")("Claude adapter older than checked", () => {
+  const OLDER = "claude-agent-acp 0.94.0 is older than acp-tui has been checked with";
+
+  test("the notice is shown at the first start of the day and not at the second", async () => {
+    const w = listWorld();
+    const repo = w.dir("repo");
+    w.configure({ claude: ["--scenario", "basic", "--agent-info", "@agentclientprotocol/claude-agent-acp@0.94.0"] });
+    for (const shown of [true, false]) {
+      const s = (session = w.start(["claude"], { cwd: repo, cols: 200, rows: 30 }));
+      await s.waitFor(READY, 20000);
+      if (shown) await s.waitFor(OLDER, 5000);
+      else await Bun.sleep(500);
+      expect(s.screenText().join("\n").includes(OLDER)).toBe(shown);
+      s.sendKeys("Ctrl+D");
+      expect(await s.wait(10000)).toBe(0);
+      await s.dispose();
+    }
+  }, 60000);
+});
+
 describe.skipIf(process.platform === "win32")("Harness newer than checked", () => {
   const NEWER = "auggie 1.4.0-prerelease.202701051212 is newer than acp-tui has been checked with (1.3.x)";
 

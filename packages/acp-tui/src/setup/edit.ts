@@ -28,7 +28,8 @@
 //
 // Nothing here loads OpenTUI or Solid: install-cli and the setup subcommand run without the renderer.
 import { createScanner, parseTree, printParseErrorCode, type Node, type ParseError } from "jsonc-parser";
-import { AGENT_EXAMPLES, exampleServerEntry } from "../agent/examples.ts";
+import { CLAUDE_ADAPTER_PACKAGE_NAME, CLAUDE_AGENT_PACKAGE, EARLIER_CLAUDE_ADAPTER_VERSIONS } from "../agent/command.ts";
+import { AGENT_EXAMPLES, exampleServerEntry, type AgentExample } from "../agent/examples.ts";
 import { agentBlock, agentLine, DEFAULT_EXAMPLE_TEXT, EXAMPLE } from "../config/default-file.ts";
 import type { HarnessChoice } from "../config/harness-choice.ts";
 import { harnessStateProblems } from "../config-command.ts";
@@ -105,6 +106,13 @@ const COMMENTED_DEFAULT = /^([ \t]*)\/\/ ?"default_agent_server": "[^"\\]*",$/;
 
 function bomOf(text: string): string {
   return text.startsWith("\uFEFF") ? "\uFEFF" : "";
+}
+
+/** An example's line as this acp-tui writes it, and as earlier ones did with another adapter version. */
+export function exampleLines(name: string, entry: AgentExample["entry"]): readonly string[] {
+  const current = agentLine(name, entry);
+  if (!current.includes(CLAUDE_AGENT_PACKAGE)) return [current];
+  return [current, ...EARLIER_CLAUDE_ADAPTER_VERSIONS.map((version) => current.replaceAll(CLAUDE_AGENT_PACKAGE, `${CLAUDE_ADAPTER_PACKAGE_NAME}@${version}`))];
 }
 
 /** The file's line ending: CRLF when its first line ends so, else LF; a file of one line takes
@@ -229,7 +237,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
   // Enabling: the example line where it is, else an insertion.
   for (const name of wanted) {
     const example = exampleOf(name);
-    const target = agentLine(name, example.entry);
+    const targets = exampleLines(name, example.entry);
     let found = -1;
     if (serversNode !== undefined) {
       const entryValues = (serversNode.children ?? []).map((p) => p.children?.[1]);
@@ -238,7 +246,7 @@ export function planSetup(text: string, choice: HarnessChoice, platform: Platfor
       for (let i = first; i < last && found < 0; i++) {
         if (used.has(i)) continue;
         const match = COMMENTED.exec(lines.get(i));
-        if (match === null || match[2] !== target) continue;
+        if (match === null || !targets.includes(match[2]!)) continue;
         const start = lines.start(i) + match[1]!.length;
         if (insideAny(start, entryValues)) continue;
         found = i;

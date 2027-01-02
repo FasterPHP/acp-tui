@@ -1,7 +1,8 @@
 // Harness profiles keyed on `agentInfo` (spec tui-agent-session "Harness profiles recognised from
 // initialize" and "Harness newer than checked"), as pure rules.
+import { CLAUDE_ADAPTER_PACKAGE_NAME, CLAUDE_ADAPTER_VERSION } from "../../src/agent/command.ts";
 import { describe, expect, test } from "bun:test";
-import { generationRefusal, HARNESS_PROFILES, leadingSemver, newerThanCheckedNotice, olderEntryAdvice, profileFor } from "../../src/agent/harness-profiles.ts";
+import { generationRefusal, HARNESS_PROFILES, leadingSemver, newerThanCheckedNotice, olderClaudeAdapterNotice, olderEntryAdvice, profileFor } from "../../src/agent/harness-profiles.ts";
 
 describe("profileFor", () => {
   test("auggie 0.x with a commit in the version", () => {
@@ -107,5 +108,19 @@ describe("generationRefusal and olderEntryAdvice (auggie-1x-support task 9.2 and
     expect(olderEntryAdvice(null, text)).toBeNull();
     expect(olderEntryAdvice(one, "Internal error: No API key found")).toBeNull();
     expect(olderEntryAdvice(one, "Resource not found")).toBeNull();
+  });
+});
+
+describe("Claude adapter older than checked", () => {
+  const notice = (version: unknown, name = CLAUDE_ADAPTER_PACKAGE_NAME) => olderClaudeAdapterNotice({ name, version });
+
+  test("an older version is named with the checked one; an equal, newer or unreadable one says nothing", () => {
+    expect(notice("0.94.0")).toBe(`claude-agent-acp 0.94.0 is older than acp-tui has been checked with (${CLAUDE_ADAPTER_VERSION})`);
+    for (const version of [CLAUDE_ADAPTER_VERSION, "99.0.0", "beta", undefined]) expect(notice(version)).toBeNull();
+  });
+
+  test("another harness says nothing, whatever its version", () => {
+    expect(notice("0.1.0", "auggie")).toBeNull();
+    expect(olderClaudeAdapterNotice(null)).toBeNull();
   });
 });

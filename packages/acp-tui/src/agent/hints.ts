@@ -5,7 +5,7 @@
 // and login hints cannot be settings, so they stay here, keyed by the program the entry (or an ad
 // hoc command) runs, whatever the entry is called: the command's base name, or for the Claude
 // adapter run through `bunx` or `npx`, the package among the arguments.
-import { agyInstallHint, AGY_LOGIN_COMMAND, auggieInstallHint, auggieLoginCommand, BUN_INSTALL_HINT, codexAcpInstallHint, opencodeInstallHint } from "./command.ts";
+import { agyInstallHint, AGY_LOGIN_COMMAND, auggieInstallHint, auggieLoginCommand, BUN_INSTALL_HINT, CLAUDE_ADAPTER_PACKAGE_NAME, codexAcpInstallHint, opencodeInstallHint } from "./command.ts";
 
 /** What acp-tui can tell the user about a program it knows. */
 export interface ProgramHints {
@@ -20,7 +20,7 @@ export interface ProgramHints {
 }
 
 /** The Claude adapter's package, recognised among a command's arguments with or without a version. */
-export const CLAUDE_ADAPTER_PACKAGE_NAME = "@agentclientprotocol/claude-agent-acp";
+export { CLAUDE_ADAPTER_PACKAGE_NAME };
 
 /** The programs acp-tui knows, by name, with the commands as the user types them on `platform`
  *  (on Windows `npm.cmd` and `auggie.cmd`, src/agent/command.ts). The Claude adapter has no login
